@@ -92,6 +92,10 @@ pub(crate) fn upload_lint_reads(name: &str, file: &RepoPath) -> RenderedStep {
     }
 }
 
+pub(crate) fn lint_reads_id(lint_job: &velnor_model::JobId) -> String {
+    format!("needs.{lint_job}.outputs.lint_reads_artifact_id")
+}
+
 pub(crate) fn download_lint_reads(
     lint_job: &velnor_model::JobId,
     directory: &RepoPath,
@@ -102,9 +106,7 @@ pub(crate) fn download_lint_reads(
         with: vec![
             (
                 "artifact-ids".to_owned(),
-                Value::Expr(format!(
-                    "${{{{ needs.{lint_job}.outputs.lint_reads_artifact_id }}}}"
-                )),
+                Value::Expr(format!("${{{{ {} }}}}", lint_reads_id(lint_job))),
             ),
             ("path".to_owned(), Value::Text(directory.to_string())),
         ],
@@ -117,9 +119,7 @@ pub(crate) fn require_lint_reads(lint_job: &velnor_model::JobId) -> RenderedStep
         name: "Require lint-job reads artifact id".to_owned(),
         env: vec![(
             "VELNOR_EVIDENCE_ARTIFACT_ID".to_owned(),
-            Value::Expr(format!(
-                "${{{{ needs.{lint_job}.outputs.lint_reads_artifact_id }}}}"
-            )),
+            Value::Expr(format!("${{{{ {} }}}}", lint_reads_id(lint_job))),
         )],
         run: Some("velnor-ci validate-artifact-id".to_owned()),
         ..RenderedStep::generated()

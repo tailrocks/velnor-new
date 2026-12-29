@@ -10,6 +10,7 @@ use velnor_model::{
     CommitSha,
     HelperRelease,
     HelperVersion,
+    LintSyntax,
     Platform,
     RELEASE_CONFIG_PATH,
     RELEASE_WORKFLOW_PATH,
@@ -107,8 +108,15 @@ fn render_with(
         return Err(GenerateError::HelperTooOld(helper.version().clone()));
     }
     velnor_gen::check_config_keys(view, helper.version())?;
-    let mut files = render_release(&plan, &helper, "main", None, tools.as_ref())
-        .map_err(GenerateError::Rules)?;
+    let mut files = render_release(
+        &plan,
+        &helper,
+        "main",
+        None,
+        tools.as_ref(),
+        LintSyntax::Jactionlint,
+    )
+    .map_err(GenerateError::Rules)?;
     files.retain(|path, _| *path == RELEASE_WORKFLOW_PATH);
     Ok(files)
 }

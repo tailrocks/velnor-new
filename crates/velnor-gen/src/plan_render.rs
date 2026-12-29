@@ -72,7 +72,8 @@ pub(crate) fn plan_and_render(
     if full.jobs.is_empty() {
         return Ok((full, BTreeMap::new(), Vec::new()));
     }
-    let violations = match render_with_mise(&full, mise) {
+    let syntax = facts.config.lint_syntax();
+    let violations = match render_with_mise(&full, mise, syntax) {
         Ok(files) => return Ok((full, files, Vec::new())),
         Err(violations) => violations,
     };
@@ -87,7 +88,7 @@ pub(crate) fn plan_and_render(
     if reduced.jobs.is_empty() {
         return Ok((reduced, BTreeMap::new(), Vec::new()));
     }
-    let files = render_with_mise(&reduced, mise)
+    let files = render_with_mise(&reduced, mise, syntax)
         .map_err(|violations| render_failure(with_roots(violations, roots)))?;
     let note = format!(
         "the delta cache layer was left out because the workflow with it would be {bytes} bytes, above the {MAX_WORKFLOW_BYTES}-byte limit GitHub sets on a workflow file"
@@ -154,7 +155,10 @@ pub(crate) fn routed(
     if routing != Routing::Unchanged {
         read_own_anchors(facts, &mut plan.jobs, |job| routing.route(job.as_str()));
         plan.routing = routing;
-        files.extend(render_with_mise(plan, mise).map_err(GenerateError::Rules)?);
+        files.extend(
+            render_with_mise(plan, mise, facts.config.lint_syntax())
+                .map_err(GenerateError::Rules)?,
+        );
     }
     Ok(listed)
 }

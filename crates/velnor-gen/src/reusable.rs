@@ -66,14 +66,15 @@ pub(crate) fn reusable_workflows(
         plan.reserve_gate(config.gate_runner.as_str())
             .map_err(GenerateError::Workflows)?;
     }
-    let mut files = render_reusable(&plan, helper).map_err(GenerateError::Rules)?;
+    let syntax = config.lint_syntax();
+    let mut files = render_reusable(&plan, helper, syntax).map_err(GenerateError::Rules)?;
     let mut routed = false;
     for (workflow, (path, text)) in plan.workflows.iter_mut().zip(&files) {
         workflow.routing = job_authority::routing(listed, &repo_path(path)?, text);
         routed |= workflow.routing != Routing::Unchanged;
     }
     if routed {
-        files = render_reusable(&plan, helper).map_err(GenerateError::Rules)?;
+        files = render_reusable(&plan, helper, syntax).map_err(GenerateError::Rules)?;
     }
     let files = files
         .into_iter()

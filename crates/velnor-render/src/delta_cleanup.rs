@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use crate::GENERATED_HEADER;
-use crate::release::LINT_IGNORE;
 use crate::rules::{RenderedJob, RenderedStep, Value};
 use crate::steps::install_helper;
 use crate::workflow::{ShellcheckMarks, yaml_job};
 use crate::yaml::{Yaml, emit, entry, text};
 use velnor_model::helper_gates::{DELTA_CLEANUP_HELPER, DELTA_SWEEP_HELPER};
-use velnor_model::{CACHE_TRIM_WORKFLOW_PATH, HelperRelease, RepoPath, RunnerLabel, WORKFLOW_PATH};
+use velnor_model::{
+    CACHE_TRIM_WORKFLOW_PATH, HelperRelease, LintSyntax, RepoPath, RunnerLabel, WORKFLOW_PATH,
+};
 
 pub const DELTA_CLEANUP_PATH: RepoPath = CACHE_TRIM_WORKFLOW_PATH;
 
@@ -17,6 +18,7 @@ pub fn delta_cleanup(
     helper: &HelperRelease,
     workflow: &str,
     runner: &RunnerLabel,
+    syntax: LintSyntax,
 ) -> Option<String> {
     if !helper.version().at_least(DELTA_CLEANUP_HELPER)
         || helper.version().at_least(DELTA_SWEEP_HELPER)
@@ -69,7 +71,7 @@ pub fn delta_cleanup(
                 Yaml::Map(vec![entry(
                     "workflow_run",
                     Yaml::Noted(
-                        LINT_IGNORE.to_owned(),
+                        syntax.ignore("dangerous-triggers"),
                         Box::new(Yaml::Map(vec![
                             entry("workflows", Yaml::Seq(vec![text(workflow)])),
                             entry("types", Yaml::Seq(vec![text("completed")]))
@@ -88,7 +90,7 @@ pub fn delta_cleanup(
                     entry("cancel-in-progress", Yaml::Bool(false))
                 ])
             ),
-            entry("jobs", Yaml::Map(vec![entry("rust-trim", yaml_job(&job, ShellcheckMarks::Jobs))])),
-        ])
+            entry("jobs", Yaml::Map(vec![entry("rust-trim", yaml_job(&job, ShellcheckMarks::Jobs, syntax))])),
+        ], syntax)
     ))
 }

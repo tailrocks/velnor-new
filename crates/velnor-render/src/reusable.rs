@@ -3,7 +3,7 @@
 
 use velnor_model::helper_gates::MBX_REMOTE_ACTION_HELPER;
 
-use velnor_model::HelperRelease;
+use velnor_model::{HelperRelease, LintSyntax};
 use velnor_workflows::{
     Action, Body, CallTarget, CallValue, Concurrency, Env, Job, Matrix, MatrixSource, Step,
     Workflow, WorkflowsPlan,
@@ -38,16 +38,18 @@ pub const REUSABLE_HEADER: &str =
 pub fn render_reusable(
     plan: &WorkflowsPlan,
     helper: &HelperRelease,
+    syntax: LintSyntax,
 ) -> Result<Vec<(String, String)>, Vec<RuleViolation>> {
     plan.workflows
         .iter()
-        .map(|workflow| render_one(workflow, helper))
+        .map(|workflow| render_one(workflow, helper, syntax))
         .collect()
 }
 
 fn render_one(
     workflow: &Workflow,
     helper: &HelperRelease,
+    syntax: LintSyntax,
 ) -> Result<(String, String), Vec<RuleViolation>> {
     let rendered = RenderedWorkflow {
         jobs: workflow
@@ -83,11 +85,11 @@ fn render_one(
             rendered
                 .jobs
                 .iter()
-                .map(|job| (job.id.clone(), yaml_job(job, ShellcheckMarks::Jobs)))
+                .map(|job| (job.id.clone(), yaml_job(job, ShellcheckMarks::Jobs, syntax)))
                 .collect(),
         ),
     ));
-    let file = crate::seal(REUSABLE_HEADER, &emit(&document));
+    let file = crate::seal(REUSABLE_HEADER, &emit(&document, syntax));
     if file.len() > MAX_WORKFLOW_BYTES {
         return Err(vec![crate::rule_messages::size_report::too_large(
             &format!(".github/workflows/{}.yml", workflow.file),
