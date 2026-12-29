@@ -24,6 +24,7 @@ mod preflight;
 pub(crate) mod private;
 mod shell;
 mod sink;
+mod spawn;
 mod step;
 mod step_info;
 mod timeout;
@@ -46,6 +47,7 @@ pub use inputs::Inputs;
 pub use job::run_job;
 pub(crate) use private::append;
 pub use sink::{LogSink, StdoutSink};
+pub(crate) use spawn::ExecSpec;
 pub use tool_cache::{TOOL_CACHE_VARIABLES, tool_cache_from_env};
 
 use crate::expr::ExprError;

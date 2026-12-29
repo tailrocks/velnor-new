@@ -10,6 +10,7 @@ mod depth;
 mod git;
 mod mise;
 mod mise_committed;
+mod mise_exec;
 mod mise_lock;
 mod mise_lock_urls;
 mod mise_mbx;
@@ -17,6 +18,7 @@ mod mise_policy;
 mod mise_registry;
 mod umask;
 
+pub(crate) use mise_exec::{MiseExecArgs, run as run_mise_exec};
 pub(crate) use umask::Umask;
 
 use std::sync::Arc;

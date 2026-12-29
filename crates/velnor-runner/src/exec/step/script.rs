@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 use uuid::Uuid;
 
+use super::super::spawn::ExecSpec;
 use super::{Limits, ProcessSpec, run};
 use crate::exec::output::Output;
 use crate::exec::shell;
@@ -50,6 +51,7 @@ pub(in crate::exec) async fn run_script(
                 dir: &step.dir,
                 env: &step.env,
                 isolated: false,
+                exec: ExecSpec::direct(),
                 inherit: Some(&script),
             };
             run(&spec, limits, out).await

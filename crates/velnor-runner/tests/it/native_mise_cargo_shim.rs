@@ -108,6 +108,7 @@ fn mise_action_writes_the_cargo_shim_after_its_last_mise_invocation() -> Result<
     world.plant_pinned_mbx()?;
     let marker = world.root.join("shim-seen-by-mise");
     let hook = world.root.join("hook.sh");
+    world.allow_mise_writes(world.root.clone());
     std::fs::write(
         &hook,
         format!(

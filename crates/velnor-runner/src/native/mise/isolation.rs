@@ -51,11 +51,18 @@ fn io(action: &str, path: &Path) -> impl FnOnce(std::io::Error) -> ExecError {
     move |source| ExecError::io(context, source)
 }
 
+fn one_component(name: &str) -> bool {
+    if name.is_empty() || name.contains('/') || name.contains('\0') {
+        return false;
+    }
+    let mut parts = Path::new(name).components();
+    matches!(parts.next(), Some(std::path::Component::Normal(part)) if part == name)
+        && parts.next().is_none()
+}
+
 #[cfg(feature = "test-support")]
 fn declared_name() -> Option<String> {
-    std::env::var("VELNOR_TEST_ISOLATION_NAME")
-        .ok()
-        .filter(|name| !name.is_empty())
+    std::env::var("VELNOR_TEST_ISOLATION_NAME").ok()
 }
 
 #[cfg(not(feature = "test-support"))]
@@ -79,7 +86,15 @@ fn plant_declared(temp: &PinnedTemp, name: &str) -> Result<(), ExecError> {
 
 impl Isolation {
     pub(super) fn create(temp: &PinnedTemp, accepted: &AcceptedConfig) -> Result<Self, ExecError> {
-        let name = declared_name().unwrap_or_else(|| format!("velnor-mise-{}", Uuid::new_v4()));
+        let name = match declared_name() {
+            Some(name) if one_component(&name) => name,
+            Some(_) => {
+                return Err(ExecError::Invalid(
+                    "mise policy: isolation name must be one path component".to_owned(),
+                ));
+            }
+            None => format!("velnor-mise-{}", Uuid::new_v4()),
+        };
         let shown = temp.control_shown().join(&name);
         let parent = temp
             .control_dir()
@@ -90,7 +105,7 @@ impl Isolation {
         let root = parent
             .create_private_child(&name)
             .map_err(io("create", &shown))?;
-        for name in ["config", "home", "system", "cache"] {
+        for name in ["config", "home", "system", "cache", "tmp"] {
             let directory = shown.join(name);
             root.create_private_child(name)
                 .map_err(io("create", &directory))?;
@@ -113,6 +128,11 @@ impl Isolation {
             shown,
             removed: false,
         })
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn write_dirs(&self) -> [PathBuf; 4] {
+        ["home", "system", "cache", "tmp"].map(|name| self.shown.join(name))
     }
 
     pub(super) fn config_dir(&self) -> PathBuf {
@@ -139,6 +159,7 @@ impl Isolation {
             ("MISE_CACHE_DIR", format!("{root}/cache")),
             ("MISE_AUTO_INSTALL", "false".to_owned()),
             ("MISE_YES", "1".to_owned()),
+            ("TMPDIR", format!("{root}/tmp")),
             ("MISE_CARGO_HOME", text(&store.cargo_home)),
             ("MISE_RUSTUP_HOME", text(&store.rustup_home)),
         ]

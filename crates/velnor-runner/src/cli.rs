@@ -15,7 +15,7 @@ use crate::context_value::ordinal_ignore_case_eq;
 use crate::exec::{JobCancel, JobResult, RunOptions, StdoutSink, run_job, tool_cache_from_env};
 use crate::job_message::AgentJobRequestMessage;
 use crate::lifecycle::{AdapterSource, RunJitOptions, SessionTimeouts, StageHook, run_jit};
-use crate::native::Umask;
+use crate::native::{MiseExecArgs, Umask, run_mise_exec};
 use crate::protocol::{BLOCK_BUDGET, RetryDelays, RunnerOs};
 use crate::sandbox::{ApplyArgs, CleanupArgs, SandboxArgs};
 use crate::secret::Secret;
@@ -74,6 +74,8 @@ pub enum Command {
     SandboxCleanup(CleanupArgs),
     #[command(name = "sandbox-apply", hide = true)]
     SandboxApply(ApplyArgs),
+    #[command(name = "mise-exec", hide = true)]
+    MiseExec(MiseExecArgs),
 }
 
 #[derive(Debug, Args)]
@@ -339,6 +341,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
         Command::Sandbox(args) => with_runtime(crate::sandbox::run(args)),
         Command::SandboxCleanup(args) => crate::sandbox::cleanup(args),
         Command::SandboxApply(args) => crate::sandbox::apply(args),
+        Command::MiseExec(args) => run_mise_exec(args),
     }
 }
 

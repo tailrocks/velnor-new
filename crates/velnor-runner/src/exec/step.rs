@@ -5,13 +5,12 @@ use std::fs::File;
 use std::future::Future;
 use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
-use std::process::{ExitStatus, Stdio};
+use std::process::ExitStatus;
 use std::time::Duration;
 
-use rustix::io::{FdFlags, fcntl_getfd, fcntl_setfd};
 use rustix::process::Pid;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, BufReader};
-use tokio::process::{Child, Command};
+use tokio::process::Child;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
@@ -19,9 +18,9 @@ use super::adapter::ProcessOutcome;
 use super::cancel::{GroupGuard, Groups, group_of, terminate};
 use super::lines::split_lines;
 use super::output::{LINE_LIMIT, Output};
+use super::spawn::{ExecSpec, spawn};
 use super::timeout::{Timeout, interrupted, stop_result};
 use super::{AnnotationLevel, ExecError, JobCancel, StepResult};
-use crate::broker::isolate;
 
 mod script;
 pub(super) use script::{ScriptStep, run_script};
@@ -39,6 +38,7 @@ pub(super) struct ProcessSpec<'a> {
     pub(super) dir: &'a Path,
     pub(super) env: &'a [(String, String)],
     pub(super) isolated: bool,
+    pub(super) exec: ExecSpec<'a>,
     pub(super) inherit: Option<&'a File>,
 }
 
@@ -51,31 +51,6 @@ pub(super) struct Limits<'a> {
 enum Ending {
     Exited(ExitStatus),
     Interrupted,
-}
-
-fn spawn(spec: &ProcessSpec<'_>) -> std::io::Result<Child> {
-    let mut command = Command::new(spec.program);
-    command.args(spec.args).current_dir(spec.dir).env_clear();
-    if spec.isolated {
-        isolate(command.as_std_mut());
-    }
-    command
-        .envs(spec.env.iter().map(|(name, value)| (name, value)))
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0)
-        .kill_on_drop(true);
-    let Some(inherit) = spec.inherit else {
-        return command.spawn();
-    };
-    let flags = fcntl_getfd(inherit).map_err(std::io::Error::from)?;
-    fcntl_setfd(inherit, FdFlags::empty()).map_err(std::io::Error::from)?;
-    let child = command.spawn();
-    let restored = fcntl_setfd(inherit, flags).map_err(std::io::Error::from);
-    let child = child?;
-    restored?;
-    Ok(child)
 }
 
 struct Chunk {
