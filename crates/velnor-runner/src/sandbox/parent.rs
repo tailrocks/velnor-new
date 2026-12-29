@@ -130,18 +130,20 @@ fn kept_in_the_run_dir(args: &SandboxArgs) -> Result<(PipeWriter, PipeWriter, ou
 }
 
 fn broker_pair() -> Result<(OwnedFd, OwnedFd)> {
-    let (parent_end, child_end) = socketpair(
-        AddressFamily::UNIX,
-        SocketType::STREAM,
-        SocketFlags::empty(),
-        None,
-    )
-    .context("create the store broker socket pair")?;
-    fcntl_setfd(&parent_end, FdFlags::CLOEXEC)
-        .context("close the store broker socket to the sandbox")?;
-    fcntl_setfd(&child_end, FdFlags::CLOEXEC)
-        .context("close the store broker socket to other children")?;
-    Ok((parent_end, child_end))
+    crate::spawn_lock::run(|| {
+        let (parent_end, child_end) = socketpair(
+            AddressFamily::UNIX,
+            SocketType::STREAM,
+            SocketFlags::empty(),
+            None,
+        )
+        .context("create the store broker socket pair")?;
+        fcntl_setfd(&parent_end, FdFlags::CLOEXEC)
+            .context("close the store broker socket to the sandbox")?;
+        fcntl_setfd(&child_end, FdFlags::CLOEXEC)
+            .context("close the store broker socket to other children")?;
+        Ok((parent_end, child_end))
+    })
 }
 
 fn spawn_sandbox(

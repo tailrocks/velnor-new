@@ -34,14 +34,32 @@ pub(crate) fn spawn<T>(
             return Err(error.into());
         }
     }
+    let guard = Restore { handles };
     let result = call();
-    let restored = restore(&handles);
+    let restored = guard.restore();
     match result {
         Ok(value) => match restored {
             Some(error) => Err(error),
             None => Ok(value),
         },
         Err(error) => Err(error),
+    }
+}
+
+struct Restore<'a> {
+    handles: Vec<(BorrowedFd<'a>, FdFlags)>,
+}
+
+impl Restore<'_> {
+    fn restore(mut self) -> Option<io::Error> {
+        let handles = std::mem::take(&mut self.handles);
+        restore(&handles)
+    }
+}
+
+impl Drop for Restore<'_> {
+    fn drop(&mut self) {
+        let _ = restore(&self.handles);
     }
 }
 
