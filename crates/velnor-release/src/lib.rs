@@ -95,7 +95,7 @@ pub use tag_push_cargo::ReleaseCargo;
 pub use tap::{BrewPath, TapError, TapPlan, TapRepo, valid_linux_x64_archive};
 pub use target::{BuildPath, DEFAULT_MACOS_DEPLOYMENT_TARGET, MACOS_RUNNER, ReleaseTarget};
 pub use timeout::TAG_JOB_BASE_MINUTES;
-pub use velnor_config::{BinaryFormat, Checksum, Libc, SHARED_BOT_SLUGS};
+pub use velnor_config::{BinaryFormat, Checksum, Libc, SHARED_BOT_SLUGS, valid_app_slug};
 pub use velnor_model::ReleaseRunners;
 pub use versions::{ExpectedRelease, Versions, check_release_versions, expected_releases};
 pub use zigbuild_tools::{

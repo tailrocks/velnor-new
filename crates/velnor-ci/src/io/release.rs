@@ -59,6 +59,7 @@ pub(super) fn run_preflight(args: &PreflightArgs) -> Result<String, CiError> {
         &Repo::parse(&args.repo)?,
         &args.verified_commit,
         &args.branch_prefixes,
+        args.app.as_str(),
     )?;
     Ok(format!(
         "release-plz would tag the verified commit {}\n",
