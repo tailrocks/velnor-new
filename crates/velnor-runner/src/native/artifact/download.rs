@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use futures_util::future::try_join_all;
@@ -63,6 +63,22 @@ async fn place(
         .run(move |stop| install(archive, &shown, &roots, &target, raw_name.as_deref(), stop))
         .await?
         .map_err(|error| failed(&error))
+}
+
+fn reported_path(roots: &JobRoots, destination: &Path) -> Result<PathBuf, ExecError> {
+    let lexical_path = lexical(destination);
+    let resolved = roots
+        .directory(destination, false)
+        .map_err(|error| failed(&error))?
+        .map_or_else(|| lexical_path.clone(), |(_, real)| real);
+    let reported = match (
+        std::fs::canonicalize(&lexical_path),
+        std::fs::canonicalize(&resolved),
+    ) {
+        (Ok(lexical_real), Ok(resolved_real)) if lexical_real == resolved_real => lexical_path,
+        _ => resolved,
+    };
+    Ok(reported)
 }
 
 async fn download(
@@ -139,7 +155,10 @@ async fn download(
         "Total of {} artifact(s) downloaded",
         artifacts.len()
     ));
-    ctx.set_output("download-path", lexical(&destination).to_string_lossy());
+    ctx.set_output(
+        "download-path",
+        reported_path(&roots, &destination)?.to_string_lossy(),
+    );
     Ok(StepResult::Succeeded)
 }
 
