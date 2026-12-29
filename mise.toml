@@ -21,7 +21,7 @@ rust = { version = "1.100.1", profile = "minimal", components = [
 mr-boxington = { version = "v2.1.0", workflow = "release.yml@refs/heads/main" }
 bun = "1.4.5"
 hk = "2.17.0"
-cargo-binstall = "1.30.0"
+cargo-binstall = "1.31.0"
 "aqua:nextest-rs/nextest/cargo-nextest" = "0.9.152"
 # Workflow linting (hard decision 10): CI reads these versions at run time,
 # and hk's check-only jactionlint step runs the same binaries locally.
