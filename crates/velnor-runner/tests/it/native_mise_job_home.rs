@@ -195,6 +195,7 @@ fn mise_action_refuses_a_home_that_is_not_below_the_root() -> Result<()> {
     let server = double_server()?;
     let job = world.only_first_step(&job_fixture("mise_action_ok"))?;
     let file = file.to_string_lossy().into_owned();
+    let climbing = format!("{}/../home", world.home().display());
     for home in [
         "/",
         "//",
@@ -202,6 +203,7 @@ fn mise_action_refuses_a_home_that_is_not_below_the_root() -> Result<()> {
         "/./",
         "/..",
         "/a/..",
+        climbing.as_str(),
         "home",
         ".",
         "",
