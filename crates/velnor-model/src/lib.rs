@@ -48,6 +48,7 @@ mod token_permission;
 mod tools_store;
 mod trusted;
 mod verdict;
+mod verdict_record;
 
 pub use artifact_paths::{
     Case, FILESYSTEM_CASE, aliased_secret, path_matches, secret_like, secret_path, segment_matches,
@@ -146,3 +147,4 @@ pub use token_permission::{
 pub use tools_store::TOOLS_KEY_LOCK_STALE_AFTER;
 pub use trusted::{TRUSTED_EVENT, TrustedRunners};
 pub use verdict::{DRAFT_GUARD_STEP, JobCondition, VerdictJob, VerdictSpec};
+pub use verdict_record::{NO_PULL_REQUEST_RECORD, RecordKind, VerdictRecord};

@@ -37,6 +37,7 @@ pub const FILE_TASK_HELPER: HelperGate = HelperGate::named("FILE_TASK_HELPER", 1
 pub const FIRST_ARCHIVE_RELEASE: HelperGate = HelperGate::named("FIRST_ARCHIVE_RELEASE", 94);
 pub const FIRST_TOOLS_TAG: HelperGate = HelperGate::named("FIRST_TOOLS_TAG", 85);
 pub const GATE_RUNNER_HELPER: HelperGate = HelperGate::named("GATE_RUNNER_HELPER", 130);
+pub const GATE_SHARES_CONTROL_HELPER: HelperGate = HelperGate::named("GATE_SHARES_CONTROL_HELPER", 142);
 pub const GENERATOR_BINARY_RELEASE: HelperGate = HelperGate::named("GENERATOR_BINARY_RELEASE", 111).via("1e48e76705");
 pub const GROUP_HELPER: HelperGate = HelperGate::named("GROUP_HELPER", 96).via("61067c17fc");
 pub const HELPER_MINIMUM: HelperGate = HelperGate::named("HELPER_MINIMUM", 81);
@@ -44,6 +45,7 @@ pub const HTTP_GIT_HELPER: HelperGate = HelperGate::named("HTTP_GIT_HELPER", 116
 pub const IGNORED_COUNT_HELPER: HelperGate = HelperGate::named("IGNORED_COUNT_HELPER", 86);
 pub const IMAGE_HELPER: HelperGate = HelperGate::named("IMAGE_HELPER", 116).via("1adc10de34");
 pub const IMAGE_OCI_HELPER: HelperGate = HelperGate::named("IMAGE_OCI_HELPER", 132);
+pub const IMAGE_WAKE_HELPER: HelperGate = HelperGate::named("IMAGE_WAKE_HELPER", 140);
 pub const INPUTS_IDENTITY_HELPER: HelperGate = HelperGate::named("INPUTS_IDENTITY_HELPER", 101);
 pub const INPUTS_LINT_READS_HELPER: HelperGate = HelperGate::named("INPUTS_LINT_READS_HELPER", 126).via("f22db9bbca");
 pub const LANE_GUARD_ORDER_HELPER: HelperGate = HelperGate::named("LANE_GUARD_ORDER_HELPER", 112).via("8843633902");
@@ -77,6 +79,7 @@ pub const PRIVATE_HANDOFF_HELPER: HelperGate = HelperGate::named("PRIVATE_HANDOF
 pub const PRIVATE_PREFIX_HELPER: HelperGate = HelperGate::named("PRIVATE_PREFIX_HELPER", 112);
 pub const PRIVATE_PURGE_HELPER: HelperGate = HelperGate::named("PRIVATE_PURGE_HELPER", 112).via("81eb49accb");
 pub const PRIVATE_SOURCES_HELPER: HelperGate = HelperGate::named("PRIVATE_SOURCES_HELPER", 112);
+pub const PRODUCER_NEEDED_BY_HELPER: HelperGate = HelperGate::named("PRODUCER_NEEDED_BY_HELPER", 139);
 pub const PR_LANE_PACKAGES_HELPER: HelperGate = HelperGate::named("PR_LANE_PACKAGES_HELPER", 126).via("951a585bd7");
 pub const PUBLIC_PROBE_FAILS_HELPER: HelperGate = HelperGate::named("PUBLIC_PROBE_FAILS_HELPER", 114).via("c9dfb11d50b1cbbf55273621878dd949d4a7c5f9");
 pub const PULL_REQUEST_AUDIT_HELPER: HelperGate = HelperGate::named("PULL_REQUEST_AUDIT_HELPER", 117).via("9433bccbaa317039437f9a05c670c400529ad63b");
@@ -112,6 +115,7 @@ pub const TOOLS_SAVE_TIMEOUT_HELPER: HelperGate = HelperGate::named("TOOLS_SAVE_
 pub const TOOLS_VERIFY_HELPER: HelperGate = HelperGate::named("TOOLS_VERIFY_HELPER", 109).via("984afb1ed5");
 pub const UBUNTU_2604_HELPER: HelperGate = HelperGate::named("UBUNTU_2604_HELPER", 125).via("7ee22a983b");
 pub const UNIQUE_INSTALL_DIR_HELPER: HelperGate = HelperGate::named("UNIQUE_INSTALL_DIR_HELPER", 132);
+pub const VERDICT_RECORD_HELPER: HelperGate = HelperGate::named("VERDICT_RECORD_HELPER", 143);
 pub const VERSION_GROUPS_HELPER: HelperGate = HelperGate::named("VERSION_GROUPS_HELPER", 97);
 
 pub const ALL: &[HelperGate] = &[
@@ -148,6 +152,7 @@ pub const ALL: &[HelperGate] = &[
     FIRST_ARCHIVE_RELEASE,
     FIRST_TOOLS_TAG,
     GATE_RUNNER_HELPER,
+    GATE_SHARES_CONTROL_HELPER,
     GENERATOR_BINARY_RELEASE,
     GROUP_HELPER,
     HELPER_MINIMUM,
@@ -155,6 +160,7 @@ pub const ALL: &[HelperGate] = &[
     IGNORED_COUNT_HELPER,
     IMAGE_HELPER,
     IMAGE_OCI_HELPER,
+    IMAGE_WAKE_HELPER,
     INPUTS_IDENTITY_HELPER,
     INPUTS_LINT_READS_HELPER,
     LANE_GUARD_ORDER_HELPER,
@@ -188,6 +194,7 @@ pub const ALL: &[HelperGate] = &[
     PRIVATE_PREFIX_HELPER,
     PRIVATE_PURGE_HELPER,
     PRIVATE_SOURCES_HELPER,
+    PRODUCER_NEEDED_BY_HELPER,
     PR_LANE_PACKAGES_HELPER,
     PUBLIC_PROBE_FAILS_HELPER,
     PULL_REQUEST_AUDIT_HELPER,
@@ -223,5 +230,6 @@ pub const ALL: &[HelperGate] = &[
     TOOLS_VERIFY_HELPER,
     UBUNTU_2604_HELPER,
     UNIQUE_INSTALL_DIR_HELPER,
+    VERDICT_RECORD_HELPER,
     VERSION_GROUPS_HELPER,
 ];

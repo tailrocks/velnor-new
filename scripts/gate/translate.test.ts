@@ -14,6 +14,8 @@ describe("workflow translation", () => {
     expect(translate(helperInput)).toBe("target/debug/velnor-ci inputs build -- cargo check")
     const directHelper = "velnor-ci lane-guard --filter package(velnor-runner)"
     expect(translate(directHelper)).toBe("target/debug/velnor-ci lane-guard --filter package(velnor-runner)")
+    const directNextest = '. "$VELNOR_EXEC" run -- velnor-ci inputs build -- cargo-nextest nextest run --locked'
+    expect(translate(directNextest)).toBe("target/debug/velnor-ci inputs build -- cargo nextest run --locked")
     const jsonFormat = "cargo check --cargo-message-format=json-render-diagnostics --locked"
     expect(translate(jsonFormat)).toBe("cargo check --locked")
     expect(translate("cargo run --locked --target host-tuple --package velnor-gen --bin velnor-gen -- generate", "aarch64-apple-darwin"))
@@ -130,9 +132,9 @@ describe("workflow translation", () => {
       ...entries(checks, "repository-checks.yml", "linux", false),
     ]
     expect(local.find((entry) => entry.job === "rust" && entry.step === "Test")?.command)
-      .toContain("cargo-nextest nextest run")
+      .toContain("inputs build -- cargo nextest run")
     expect(local.find((entry) => entry.job === "rust-lane-local-mode" && entry.step === "Test (features: local-mode)")?.command)
-      .toContain("cargo-nextest nextest run")
+      .toContain("inputs build -- cargo nextest run")
     expect(local.filter((entry) => entry.job === "ci-run-label")).toEqual([
       expect.objectContaining({ job: "ci-run-label", step: "Remove the ci:run label", reason: "CI-only label mutation" }),
     ])
@@ -154,7 +156,7 @@ describe("workflow translation", () => {
       const selectedEntries = JSON.parse(await new Response(selected.stdout).text()) as Array<{ job: string; step: string; command?: string }>
       expect(await selected.exited).toBe(0)
       expect(selectedEntries.find((entry) => entry.job === job && entry.step === step)?.command)
-        .toContain("cargo-nextest nextest run")
+        .toContain("inputs build -- cargo nextest run")
     }
   })
 

@@ -7,6 +7,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
+use rustix::fs::{CWD, RenameFlags, renameat_with};
+use rustix::io::Errno;
+
 #[path = "test_template/prune.rs"]
 mod prune;
 
@@ -96,10 +99,16 @@ fn install(template: &Path, parent: &Path, name: &str) -> io::Result<bool> {
                 fs::rename(staged(suffix), parent.join(format!("{name}{suffix}")))?;
             }
         }
-        match fs::hard_link(staged(""), parent.join(name)) {
+        match renameat_with(
+            CWD,
+            staged(""),
+            CWD,
+            parent.join(name),
+            RenameFlags::NOREPLACE,
+        ) {
             Ok(()) => Ok(true),
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(false),
-            Err(error) => Err(error),
+            Err(Errno::EXIST) => Ok(false),
+            Err(error) => Err(error.into()),
         }
     })();
     for suffix in SUFFIXES.iter().copied() {

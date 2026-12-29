@@ -3,6 +3,7 @@
 
 use super::waste::{primed_store, with_store};
 use super::{ResultTest, fixture};
+use crate::io::Repo;
 use serde_json::json;
 use std::fs;
 
@@ -50,6 +51,11 @@ pub(super) fn lane_with_mbx_log(
     if primed {
         primed_store(&repo)?;
     }
+    write_compiled_lane(&repo, log)?;
+    with_store(&repo, primed)
+}
+
+pub(super) fn write_compiled_lane(repo: &Repo, log: &str) -> ResultTest {
     let root = fs::canonicalize(repo.root())?;
     let mut invocation = crate::report::lane()["invocations"][0].clone();
     invocation["root"] = json!(root);
@@ -65,7 +71,7 @@ pub(super) fn lane_with_mbx_log(
         repo.root().join("velnor-invocations.jsonl"),
         format!("{invocation}\n"),
     )?;
-    with_store(&repo, primed)
+    Ok(())
 }
 
 fn unparsed_warning(metrics: &velnor_ci::report::LaneMetrics, first: &str) -> bool {

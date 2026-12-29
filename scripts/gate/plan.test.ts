@@ -86,12 +86,12 @@ describe("package guards against the real velnor-ci planner", () => {
     for (const step of laneSteps) {
       expect(lines.some((line) => line.startsWith(`skip ${lane}: ${step}: plan selects -p velnor-archive-guard`))).toBe(true)
     }
-    expect(lines.some((line) => line.startsWith(`${lane}: target/debug/velnor-ci inputs build -- cargo-nextest`))).toBe(false)
+    expect(lines.some((line) => line.startsWith(`${lane}: target/debug/velnor-ci inputs build -- cargo nextest`))).toBe(false)
   }, 300_000)
 
   test("runs the lane steps for a package inside the lane", async () => {
     const lines = await dryRun("crates/velnor-local/src/lib.rs")
-    expect(lines.some((line) => line.startsWith(`${lane}: target/debug/velnor-ci inputs build -- cargo-nextest`))).toBe(true)
+    expect(lines.some((line) => line.startsWith(`${lane}: target/debug/velnor-ci inputs build -- cargo nextest`))).toBe(true)
     expect(lines.some((line) => line.startsWith(`${lane}: target/debug/velnor-ci inputs audit --root .`))).toBe(true)
   }, 300_000)
 })

@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+mod image_wake;
+
 use std::collections::BTreeMap;
 use velnor_model::helper_gate::HelperGate;
 use velnor_model::helper_gates::{
@@ -327,6 +329,7 @@ pub(crate) fn finish(facts: &RepoFacts, jobs: &mut Vec<Job>, single: bool, draft
     jobs.push(required);
     jobs.extend(budget);
     jobs.extend(label_reset(facts));
+    jobs.extend(image_wake::job(facts));
     let closed = crate::base_cache_trim::closed_job(facts, jobs);
     jobs.extend(closed);
     if !facts.config.cache_check_blocks {
