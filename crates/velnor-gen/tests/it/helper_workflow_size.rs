@@ -3,7 +3,7 @@
 
 use crate::facts::TestResult;
 use crate::helper_integrity::{steps, workflow_text};
-use velnor_model::{CargoCommand, PackageName, StepKind, WORKFLOW_PATH};
+use velnor_model::{CargoCommand, LintSyntax, PackageName, StepKind, WORKFLOW_PATH};
 use velnor_render::{RenderedJob, RenderedWorkflow, Rule, render, render_workflow};
 
 #[test]
@@ -56,16 +56,18 @@ fn workflow_size_admission_counts_final_utf8_bytes_at_the_limit() -> TestResult 
             ..RenderedJob::default()
         }],
     };
-    let initial = render_workflow(&plan, &rendered).map_err(|errors| format!("{errors:?}"))?;
+    let initial = render_workflow(&plan, &rendered, LintSyntax::Jactionlint)
+        .map_err(|errors| format!("{errors:?}"))?;
     let baseline = initial.get(&WORKFLOW_PATH).ok_or("no workflow")?.len();
     rendered.jobs[0].name = Some("x".repeat(500_000 - baseline + 1));
-    let accepted = render_workflow(&plan, &rendered).map_err(|errors| format!("{errors:?}"))?;
+    let accepted = render_workflow(&plan, &rendered, LintSyntax::Jactionlint)
+        .map_err(|errors| format!("{errors:?}"))?;
     assert_eq!(
         accepted.get(&WORKFLOW_PATH).ok_or("no workflow")?.len(),
         500_000
     );
     rendered.jobs[0].name.as_mut().ok_or("no name")?.push('x');
-    let rejected = render_workflow(&plan, &rendered);
+    let rejected = render_workflow(&plan, &rendered, LintSyntax::Jactionlint);
     assert!(rejected.is_err_and(|errors| {
         errors
             .iter()
@@ -73,7 +75,7 @@ fn workflow_size_admission_counts_final_utf8_bytes_at_the_limit() -> TestResult 
     }));
     let unicode = "é".repeat(250_001);
     rendered.jobs[0].name = Some(unicode.clone());
-    let rejected = render_workflow(&plan, &rendered);
+    let rejected = render_workflow(&plan, &rendered, LintSyntax::Jactionlint);
     let expected = baseline - 1 + unicode.len() + 2;
     assert!(rejected.is_err_and(|errors| {
         errors
@@ -82,7 +84,7 @@ fn workflow_size_admission_counts_final_utf8_bytes_at_the_limit() -> TestResult 
     }));
     let mut model = plan;
     model.name = "x".repeat(500_001);
-    assert!(render(&model).is_err_and(|errors| {
+    assert!(render(&model, LintSyntax::Jactionlint).is_err_and(|errors| {
         errors
             .iter()
             .any(|error| matches!(error.rule, Rule::WorkflowTooLarge(_)))

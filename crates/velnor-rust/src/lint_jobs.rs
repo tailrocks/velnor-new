@@ -11,7 +11,7 @@ use velnor_model::{
 use crate::detect_checks::generator_root;
 use crate::lane::PLAN_JOB;
 use crate::lint_tools::{
-    ALINT, ARBITRE, JACTIONLINT, NODE, RUST, SHELLCHECK, helper_gates, usable,
+    ALINT, ARBITRE_KEY, JACTIONLINT, NODE, RUST, SHELLCHECK, helper_gates, usable,
 };
 use crate::mbx_pin::MBX_TOOL;
 use crate::plan::{CHECKOUT_DEPTH, job, mbx, quick, step};
@@ -58,7 +58,7 @@ pub(crate) enum ToolInstall {
 pub(crate) fn tool_install(facts: &RepoFacts, lint: &LintJob) -> ToolInstall {
     match &lint.kind {
         LintKind::MiseTask { tools, .. } if tools.is_empty() => ToolInstall::All,
-        LintKind::Arbitre { .. } => ToolInstall::These(workflow_lint_tools(facts, ARBITRE)),
+        LintKind::Arbitre { .. } => ToolInstall::These(workflow_lint_tools(facts, ARBITRE_KEY)),
         LintKind::Jactionlint { .. } => ToolInstall::These(workflow_lint_tools(facts, JACTIONLINT)),
         LintKind::Alint { tools, .. } => ToolInstall::These(
             std::iter::once(resolved(facts, ALINT))

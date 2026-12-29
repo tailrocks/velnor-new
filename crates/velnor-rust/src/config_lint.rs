@@ -10,7 +10,7 @@ use velnor_model::{
 
 use crate::config::rule_glob;
 use crate::error::{DetectError, Reason};
-use crate::lint_tools::{ALINT, ARBITRE, JACTIONLINT};
+use crate::lint_tools::{ALINT, ARBITRE_KIND, JACTIONLINT};
 use crate::mise::tool_pins;
 
 const MISE_TASK: &str = "mise-task";
@@ -196,7 +196,7 @@ fn workflow_linter(
     foreign(kind, "probe", probe.is_some())?;
     foreign(kind, "task", raw.task.is_some())?;
     foreign(kind, "tools", raw.tools.is_some())?;
-    let (lint, name) = if kind == ARBITRE {
+    let (lint, name) = if kind == ARBITRE_KIND {
         (LintKind::Arbitre { config }, "Arbitre")
     } else {
         (LintKind::Jactionlint { config }, "Jactionlint")
@@ -218,7 +218,7 @@ fn lint(raw: RawLint) -> Result<LintJob, Reason> {
         foreign(kind, "from_source", raw.from_source.is_some())?;
     }
     let (kind, id, name) = match kind {
-        ARBITRE | JACTIONLINT => workflow_linter(&raw, config, probe.as_ref())?,
+        ARBITRE_KIND | JACTIONLINT => workflow_linter(&raw, config, probe.as_ref())?,
         ALINT => {
             foreign(kind, "task", raw.task.is_some())?;
             let config = config.ok_or(Reason::MissingKey("lint.config"))?;
