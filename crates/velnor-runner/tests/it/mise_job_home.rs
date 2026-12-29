@@ -96,8 +96,10 @@ impl World {
 
     pub(crate) fn configure_job_double(&self, settings: &[(&str, &str)]) -> Result<()> {
         let directory = self.job_binary_dir();
-        std::fs::create_dir_all(directory.join("tool-bin")).context("create the job bin")?;
-        let mut body = format!("CALLS={}\n", self.calls_dir().display());
+        std::fs::create_dir_all(&directory).context("create the job binary directory")?;
+        let toolbin = self.home().join(".local/share/mise/tool-bin");
+        std::fs::create_dir_all(&toolbin).context("create the job bin")?;
+        let mut body = format!("CALLS={}\nTOOLBIN_IN_DATA=1\n", self.calls_dir().display());
         for (key, value) in settings {
             let _ = writeln!(body, "{key}={value}");
         }

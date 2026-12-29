@@ -4,7 +4,7 @@
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::time::{Duration, Instant};
 
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 
 use crate::exec_support::Ran;
 use crate::mise_double::each_row;
@@ -126,6 +126,7 @@ fn mise_action_refuses_a_shims_directory_swapped_for_a_link_after_the_first_chec
     let world = unfilled()?;
     let outside = world.outside()?;
     let shims = world.temp().join("mise-shims");
+    world.allow_mise_writes(world.temp());
     let swap = format!(
         "rm -rf \"$MISE_SHIMS_DIR\"\nln -s '{}' \"$MISE_SHIMS_DIR\"",
         outside.display()
@@ -175,10 +176,12 @@ fn mise_action_refuses_an_executable_planted_next_to_the_job_mise_binary_between
     let cases = [
         ("git", false),
         (".mise-download-git", false),
+        (UUID_PARTIAL, false),
         (UUID_PARTIAL, true),
     ];
     each_row(&cases, |(name, as_link)| {
         let world = unfilled()?;
+        world.allow_mise_writes(world.job_binary_dir());
         let path = world.job_binary_dir().join(name);
         let plant_script = if as_link {
             format!("ln -s double.conf '{}'", path.display())
@@ -196,9 +199,10 @@ fn mise_action_refuses_an_executable_planted_next_to_the_job_mise_binary_between
 }
 
 #[test]
-fn mise_action_accepts_a_uuid_partial_file_next_to_the_job_mise_binary() -> Result<()> {
+fn mise_action_refuses_an_executable_uuid_partial_file_next_to_the_job_mise_binary() -> Result<()> {
     const UUID_PARTIAL: &str = ".mise-download-00000000-0000-4000-8000-000000000000";
     let world = unfilled()?;
+    world.allow_mise_writes(world.job_binary_dir());
     let partial = world.job_binary_dir().join(UUID_PARTIAL);
     let plant_partial = format!(
         "printf '#!/bin/sh\\n' > '{p}'\nchmod 755 '{p}'",
@@ -206,7 +210,89 @@ fn mise_action_accepts_a_uuid_partial_file_next_to_the_job_mise_binary() -> Resu
     );
     world.arm_hooks(&[("config", &plant_partial)])?;
     let ran = run_job(&world, &double_server()?)?;
-    ensure!(ran.has_line("job succeeded"), "{}", ran.stdout);
+    assert_failed(&ran, &beside_refusal(&world, UUID_PARTIAL));
+    untouched(&world, &ran)
+}
+
+fn shim_refusal(path: &std::path::Path) -> String {
+    format!(
+        "mise policy: {} is not a symlink to the mise binary; refusing to keep it in the shims directory",
+        path.display()
+    )
+}
+
+fn later_path_has_shims(ran: &Ran, shims: &std::path::Path) -> bool {
+    let needle = shims.display().to_string();
+    ran.lines()
+        .iter()
+        .filter_map(|line| line.strip_prefix("later_path="))
+        .any(|path| path.split(':').any(|entry| entry == needle))
+}
+
+#[test]
+fn mise_action_refuses_non_symlink_shim_entries() -> Result<()> {
+    let cases = ["executable", "plain", "directory"];
+    each_row(&cases, |name| {
+        let world = unfilled()?;
+        world.configure_job_double(&[])?;
+        let entry = world.temp().join("mise-shims").join(name);
+        std::fs::create_dir_all(entry.parent().context("a shim has a parent")?)?;
+        if name == "directory" {
+            std::fs::create_dir_all(&entry)?;
+        } else {
+            std::fs::write(&entry, "#!/bin/sh\n")?;
+            if name == "executable" {
+                std::fs::set_permissions(&entry, std::fs::Permissions::from_mode(0o755))?;
+            }
+        }
+        let ran = run_job(&world, &double_server()?)?;
+        assert_failed(&ran, &shim_refusal(&entry));
+        ensure!(
+            world.mise_calls().is_empty(),
+            "{name}: mise ran: {:?}",
+            world.mise_calls()
+        );
+        untouched(&world, &ran)
+    })
+}
+
+#[test]
+fn mise_action_refuses_an_executable_shim_created_by_install_before_export() -> Result<()> {
+    let world = unfilled()?;
+    world.arm_hooks(&[(
+        "install",
+        "printf '#!/bin/sh\\n' > \"$MISE_SHIMS_DIR/tool\"\nchmod 755 \"$MISE_SHIMS_DIR/tool\"",
+    )])?;
+    let shims = world.temp().join("mise-shims");
+    let job = world.with_final_condition(&job_fixture("mise_action_ok"), "always()")?;
+    let job = world.with_final_script(&job, "echo \"later_path=$PATH\"")?;
+    let ran = world.run_downloading(&job, &double_server()?)?;
+    assert_failed(&ran, &shim_refusal(&shims.join("tool")));
+    ensure!(
+        !later_path_has_shims(&ran, &shims),
+        "the shims directory was published\n{}",
+        ran.stdout
+    );
+    Ok(())
+}
+
+#[test]
+fn mise_action_refuses_an_executable_shim_created_by_env_and_exports_no_path() -> Result<()> {
+    let world = unfilled()?;
+    world.arm_hooks(&[(
+        "env",
+        "printf '#!/bin/sh\\n' > \"$MISE_SHIMS_DIR/tool\"\nchmod 755 \"$MISE_SHIMS_DIR/tool\"",
+    )])?;
+    let shims = world.temp().join("mise-shims");
+    let job = world.with_final_condition(&job_fixture("mise_action_ok"), "always()")?;
+    let job = world.with_final_script(&job, "echo \"later_path=$PATH\"")?;
+    let ran = world.run_downloading(&job, &double_server()?)?;
+    assert_failed(&ran, &shim_refusal(&shims.join("tool")));
+    ensure!(
+        !later_path_has_shims(&ran, &shims),
+        "the shims directory was published\n{}",
+        ran.stdout
+    );
     Ok(())
 }
 

@@ -148,6 +148,20 @@ pub(in crate::native::mise) fn open_file(directory: &OwnedFd, name: &str) -> Res
     .map(File::from)
 }
 
+#[cfg(target_os = "linux")]
+pub(in crate::native::mise) fn open_exec_file(
+    directory: &OwnedFd,
+    name: &str,
+) -> Result<File, Errno> {
+    openat(
+        directory,
+        name,
+        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK,
+        Mode::empty(),
+    )
+    .map(File::from)
+}
+
 pub(in crate::native::mise) fn create_file(directory: &OwnedFd, name: &str) -> Result<File, Errno> {
     openat(
         directory,

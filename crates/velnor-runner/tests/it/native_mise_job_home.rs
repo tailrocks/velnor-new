@@ -12,8 +12,7 @@ use crate::mise_server::{Reply, Server};
 use crate::mise_world::{VERSION, World, assert_failed, job_fixture};
 
 const CARGO_HOME_SCRIPT: &str = "echo \"cargo_home=${CARGO_HOME-unset}\"";
-const HOME_REFUSED: &str =
-    "mise policy: HOME is not an absolute directory; tools cannot be installed into this job";
+const HOME_REFUSED: &str = "mise policy: HOME must be an absolute directory below the root; tools cannot be installed into this job";
 
 fn installed_line(world: &World) -> String {
     format!(

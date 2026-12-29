@@ -97,6 +97,7 @@ pub(super) async fn export(
         paths.push(shim.to_string_lossy().into_owned());
     }
     source.require_read_only(false).await?;
+    mise.guard().await?;
     append(
         Path::new(&github_path),
         (paths.join("\n") + "\n").as_bytes(),

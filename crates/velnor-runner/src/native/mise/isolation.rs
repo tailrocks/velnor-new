@@ -81,7 +81,7 @@ impl Isolation {
         isolation.root = tokio::fs::canonicalize(&isolation.root)
             .await
             .map_err(io("resolve", &isolation.root))?;
-        for name in ["config", "home", "system", "cache"] {
+        for name in ["config", "home", "system", "cache", "tmp"] {
             let directory = isolation.root.join(name);
             tokio::fs::create_dir(&directory)
                 .await
@@ -94,6 +94,11 @@ impl Isolation {
                 .map_err(io("write", &file))?;
         }
         Ok(isolation)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn root(&self) -> &Path {
+        &self.root
     }
 
     pub(super) fn config_dir(&self) -> PathBuf {
@@ -120,6 +125,7 @@ impl Isolation {
             ("MISE_CACHE_DIR", format!("{root}/cache")),
             ("MISE_AUTO_INSTALL", "false".to_owned()),
             ("MISE_YES", "1".to_owned()),
+            ("TMPDIR", format!("{root}/tmp")),
             ("MISE_CARGO_HOME", text(&store.cargo_home)),
             ("MISE_RUSTUP_HOME", text(&store.rustup_home)),
         ]

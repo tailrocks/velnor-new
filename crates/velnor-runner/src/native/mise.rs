@@ -38,6 +38,7 @@ use self::isolation::Isolation;
 use self::key::ToolsKey;
 use self::pin::require_pinned_revision;
 use self::source::{Install, ToolsSource, select};
+use self::store::create_shims;
 use self::tools::resolve;
 use super::composite::SetupVelnor;
 use super::mise_committed::read_key_files;
@@ -135,6 +136,9 @@ async fn mise_action(
         return binary_only(ctx, source.install()).await;
     };
     let isolation = Isolation::create(ctx.temp, accepted).await?;
+    if matches!(source, ToolsSource::Host(_)) {
+        create_shims(&source.install().store.shims).await?;
+    }
     let mise = Mise::new(source.install(), &isolation, store);
     mise.guard().await?;
     let loaded = mise.capture(ctx, &["config", "ls", "--json"]).await?;

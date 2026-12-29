@@ -13,8 +13,7 @@ use crate::mise_job_home::{
 use crate::mise_server::{Reply, Server};
 use crate::mise_world::{World, assert_failed, job_fixture};
 
-const HOME_REFUSAL: &str =
-    "mise policy: HOME is not an absolute directory; tools cannot be installed into this job";
+const HOME_REFUSAL: &str = "mise policy: HOME must be an absolute directory below the root; tools cannot be installed into this job";
 
 fn double_server() -> Result<Server> {
     Server::serve(Reply::Body(double_bytes()?))
@@ -131,6 +130,7 @@ fn mise_action_never_runs_an_executable_a_download_hook_puts_behind_the_version_
 
 fn refuses_a_binary_swapped_by(hook: &str, swap_when: &str) -> Result<()> {
     let world = unfilled()?;
+    world.allow_mise_writes(world.root.clone());
     let marker = world.root.join("ran-marker");
     let decoy = world.root.join("decoy-mise");
     recording_binary(&decoy, &marker)?;
@@ -168,4 +168,36 @@ fn mise_action_never_runs_a_binary_replaced_between_mise_calls() -> Result<()> {
 #[test]
 fn mise_action_fails_when_the_binary_is_replaced_before_the_path_export() -> Result<()> {
     refuses_a_binary_swapped_by("env", "2")
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn mise_action_runs_the_verified_inode_after_its_path_is_swapped_to_a_decoy() -> Result<()> {
+    let world = unfilled()?;
+    world.allow_mise_writes(world.root.clone());
+    world.configure_job_double(&[])?;
+    let marker = world.root.join("decoy-ran");
+    let decoy = world.root.join("decoy-mise");
+    recording_binary(&decoy, &marker)?;
+    let server = double_server()?;
+    let job = world.only_first_step(&job_fixture("mise_action_ok"))?;
+    let digest = double_digest()?;
+    let base = server.base();
+    let decoy_text = decoy.display().to_string();
+    let ran = world.run(
+        &job,
+        &[
+            (BASE_URL, base.as_str()),
+            (DIGEST, digest.as_str()),
+            ("VELNOR_TEST_MISE_SWAP_BINARY_TO", decoy_text.as_str()),
+        ],
+    )?;
+    ensure!(ran.has_line("job succeeded"), "{}", ran.stdout);
+    ensure!(!marker.exists(), "the decoy ran\n{}", ran.stdout);
+    ensure!(
+        std::fs::read(world.job_binary())? == double_bytes()?,
+        "the verified binary was not restored"
+    );
+    ensure!(!world.mise_calls().is_empty(), "mise did not run");
+    Ok(())
 }

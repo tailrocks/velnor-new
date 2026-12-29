@@ -237,6 +237,7 @@ fn mise_action_refuses_an_installs_link_planted_after_the_first_check() -> Resul
 #[test]
 fn mise_action_refuses_a_store_root_swapped_for_a_link_after_the_first_check() -> Result<()> {
     let world = unfilled()?;
+    world.allow_mise_writes(world.home());
     let outside = world.outside()?;
     let rustup = world.home().join(".rustup");
     let swap = format!(
@@ -263,6 +264,61 @@ fn mise_action_refuses_a_store_root_swapped_for_a_link_after_the_first_check() -
         tree(&outside)?.len() == 1,
         "the outside directory changed: {:?}",
         tree(&outside)?
+    );
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn mise_action_confines_mise_writes_on_linux() -> Result<()> {
+    let world = unfilled()?;
+    let outside = world.outside()?;
+    let binary_dir = world.job_binary_dir();
+    let home = world.home();
+    let hook = format!(
+        "mkdir -p \"$MISE_DATA_DIR/installs\"\ntouch \"$MISE_DATA_DIR/installs/allowed\"\nln -s '{outside}/escaped' \"$MISE_DATA_DIR/installs/escape\"\nif touch \"$MISE_DATA_DIR/installs/escape\"; then touch \"$MISE_DATA_DIR/installs/leaked\"; fi\nrm -f \"$MISE_DATA_DIR/installs/escape\"\nif touch '{binary}/escape'; then touch \"$MISE_DATA_DIR/installs/binary-leaked\"; fi\nif touch '{home}/escape'; then touch \"$MISE_DATA_DIR/installs/home-leaked\"; fi\n",
+        outside = outside.display(),
+        binary = binary_dir.display(),
+        home = home.display(),
+    );
+    world.arm_hooks(&[("install", &hook)])?;
+    let ran = run_job(&world, &double_server()?)?;
+    ensure!(ran.has_line("job succeeded"), "{}", ran.stdout);
+    ensure!(
+        world.installs().join("allowed").is_file(),
+        "the allowed probe was not written"
+    );
+    for name in ["leaked", "binary-leaked", "home-leaked"] {
+        ensure!(
+            !world.installs().join(name).exists(),
+            "{name} was written\n{}",
+            ran.stdout
+        );
+    }
+    ensure!(
+        std::fs::read_dir(&outside)?.next().is_none(),
+        "the outside directory changed"
+    );
+    ensure!(
+        !binary_dir.join("escape").exists(),
+        "the binary directory was written"
+    );
+    ensure!(!home.join("escape").exists(), "HOME was written");
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+#[test]
+fn mise_action_does_not_confine_mise_writes_off_linux() -> Result<()> {
+    let world = unfilled()?;
+    let outside = world.outside()?;
+    let hook = format!(": > '{}/legacy'\n", outside.display());
+    world.arm_hooks(&[("install", &hook)])?;
+    let ran = run_job(&world, &double_server()?)?;
+    ensure!(ran.has_line("job succeeded"), "{}", ran.stdout);
+    ensure!(
+        outside.join("legacy").is_file(),
+        "the hook did not write outside on a platform without Landlock"
     );
     Ok(())
 }

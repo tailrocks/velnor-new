@@ -233,6 +233,13 @@ pub(super) fn refuse_escapes(
     Ok(())
 }
 
+fn not_a_shim(path: &Path) -> ExecError {
+    ExecError::Invalid(format!(
+        "mise policy: {} is not a symlink to the mise binary; refusing to keep it in the shims directory",
+        path.display()
+    ))
+}
+
 pub(super) fn refuse_shims_escapes(
     shims: &Path,
     shims_fd: &OwnedFd,
@@ -252,7 +259,32 @@ pub(super) fn refuse_shims_escapes(
             }
         }
         Ok(())
-    })
+    })?;
+    for entry in Dir::read_from(shims_fd).map_err(read_failed(shims))? {
+        check_cancelled(cancelled)?;
+        let entry = entry.map_err(read_failed(shims))?;
+        let name = entry.file_name();
+        if matches!(name.to_bytes(), b"." | b"..") {
+            continue;
+        }
+        let os_name = OsStr::from_bytes(name.to_bytes());
+        let path = shims.join(os_name);
+        let kind = match entry.file_type() {
+            FileType::Unknown => statat(shims_fd, name, AtFlags::SYMLINK_NOFOLLOW)
+                .map(|stat| FileType::from_raw_mode(stat.st_mode))
+                .map_err(read_failed(&path))?,
+            known => known,
+        };
+        if kind != FileType::Symlink {
+            return Err(not_a_shim(&path));
+        }
+        let raw = readlinkat(shims_fd, name, Vec::new()).map_err(read_failed(&path))?;
+        let target = PathBuf::from(OsString::from_vec(raw.into_bytes()));
+        if !allowed_binaries.contains(&target) {
+            return Err(escapes(&path));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

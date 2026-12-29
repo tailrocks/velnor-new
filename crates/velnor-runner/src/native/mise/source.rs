@@ -170,21 +170,31 @@ fn host_ready(tools: Option<&Tools>, key: &ToolsKey) -> Result<bool, ExecError> 
     Ok(FileType::from_raw_mode(stats.st_mode) == FileType::RegularFile)
 }
 
-pub(super) async fn job_home() -> Result<PathBuf, ExecError> {
-    let refused = || {
-        ExecError::Invalid(
-            "mise policy: HOME is not an absolute directory; tools cannot be installed into this job"
-                .to_owned(),
-        )
-    };
-    let given = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .filter(|home| home.is_absolute())
-        .ok_or_else(refused)?;
-    if given.components().any(|part| part == Component::ParentDir) {
+const HOME_REFUSAL: &str = "mise policy: HOME must be an absolute directory below the root; tools cannot be installed into this job";
+
+fn refused() -> ExecError {
+    ExecError::Invalid(HOME_REFUSAL.to_owned())
+}
+
+fn normalize_home(given: &Path) -> Result<PathBuf, ExecError> {
+    if !given.is_absolute() || given.components().any(|part| part == Component::ParentDir) {
         return Err(refused());
     }
     let home: PathBuf = given.components().collect();
+    if !home
+        .components()
+        .any(|part| matches!(part, Component::Normal(_)))
+    {
+        return Err(refused());
+    }
+    Ok(home)
+}
+
+pub(super) async fn job_home() -> Result<PathBuf, ExecError> {
+    let given = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .ok_or_else(refused)?;
+    let home = normalize_home(&given)?;
     match tokio::fs::symlink_metadata(&home).await {
         Ok(stats) if stats.is_dir() => Ok(home),
         Ok(stats) if stats.is_symlink() => Err(linked(&home)),

@@ -2,18 +2,19 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::os::fd::OwnedFd;
+#[cfg(target_os = "linux")]
+use std::os::fd::{AsFd, BorrowedFd};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags, fstat, open, statat};
 use rustix::io::Errno;
-use uuid::Uuid;
 
-use super::binary::nofollow::{
-    create_below, create_below_unlinked, linked, open_below_unlinked, open_file,
-};
-use super::binary::{PARTIAL_PREFIX, sha256_hex};
+#[cfg(not(target_os = "linux"))]
+use super::binary::nofollow::open_file;
+use super::binary::nofollow::{create_below, create_below_unlinked, linked, open_below_unlinked};
+use super::binary::sha256_hex;
 use crate::exec::ExecError;
 
 mod escape;
@@ -70,12 +71,6 @@ fn same_directory(path: &Path, held: &OwnedFd) -> Result<OwnedFd, ExecError> {
     Ok(opened)
 }
 
-fn is_partial(name: &[u8]) -> bool {
-    name.strip_prefix(PARTIAL_PREFIX.as_bytes())
-        .and_then(|suffix| std::str::from_utf8(suffix).ok())
-        .is_some_and(|suffix| Uuid::parse_str(suffix).is_ok())
-}
-
 fn only_binary(directory: &OwnedFd, parent: &Path, binary: &str) -> Result<(), ExecError> {
     let unreadable =
         |errno: Errno| ExecError::io(format!("read {}", parent.display()), errno.into());
@@ -88,10 +83,8 @@ fn only_binary(directory: &OwnedFd, parent: &Path, binary: &str) -> Result<(), E
         let stat =
             statat(directory, entry.file_name(), AtFlags::SYMLINK_NOFOLLOW).map_err(unreadable)?;
         let kind = FileType::from_raw_mode(stat.st_mode);
-        let allowed_partial = kind == FileType::RegularFile && is_partial(name);
-        let dangerous = matches!(kind, FileType::Symlink)
-            || (kind == FileType::RegularFile && stat.st_mode & 0o111 != 0);
-        if !allowed_partial && dangerous {
+        let allowed = kind == FileType::RegularFile && stat.st_mode & 0o111 == 0;
+        if !allowed {
             return Err(ExecError::Invalid(format!(
                 "mise policy: {} holds {} next to the verified mise binary; refusing to run mise with it on the PATH",
                 parent.display(),
@@ -208,6 +201,11 @@ impl JobStore {
         Ok((opened, shims))
     }
 
+    #[cfg(target_os = "linux")]
+    pub(super) fn write_roots(&self) -> &[PathBuf] {
+        &self.canonical
+    }
+
     pub(super) async fn refuse_escapes(&self) -> Result<(), ExecError> {
         let store = self.try_clone()?;
         let cancelled = Arc::new(AtomicBool::new(false));
@@ -234,14 +232,17 @@ impl JobStore {
         .map_err(|error| task_failed(&error))?
     }
 
-    pub(super) async fn confirm(&self) -> Result<(), ExecError> {
+    pub(super) async fn confirm(&self) -> Result<VerifiedBinary, ExecError> {
         let store = self.try_clone()?;
-        let file = tokio::task::spawn_blocking(move || store.open_verified_binary())
+        let verified = tokio::task::spawn_blocking(move || store.open_verified_binary())
             .await
             .map_err(|error| task_failed(&error))??;
-        let actual = sha256_hex(file, &self.binary).await?;
+        let hashing = verified.file.try_clone().map_err(|source| {
+            ExecError::io(format!("duplicate {}", self.binary.display()), source)
+        })?;
+        let actual = sha256_hex(hashing, &self.binary).await?;
         if actual.eq_ignore_ascii_case(&self.digest) {
-            Ok(())
+            Ok(verified)
         } else {
             Err(ExecError::Invalid(format!(
                 "mise policy: {} is not the verified mise binary",
@@ -250,7 +251,7 @@ impl JobStore {
         }
     }
 
-    fn open_verified_binary(&self) -> Result<std::fs::File, ExecError> {
+    fn open_verified_binary(&self) -> Result<VerifiedBinary, ExecError> {
         let _ = self.same_roots()?;
         let not_verified = || {
             ExecError::Invalid(format!(
@@ -265,7 +266,17 @@ impl JobStore {
             .ok_or_else(not_verified)?;
         let directory = open_below_unlinked(&self.home, parent)?;
         only_binary(&directory, parent, name)?;
-        let file = match open_file(&directory, name) {
+        let opened = {
+            #[cfg(target_os = "linux")]
+            {
+                super::binary::nofollow::open_exec_file(&directory, name)
+            }
+            #[cfg(not(target_os = "linux"))]
+            {
+                open_file(&directory, name)
+            }
+        };
+        let file = match opened {
             Ok(file) => file,
             Err(Errno::NOENT | Errno::LOOP | Errno::NOTDIR) => return Err(not_verified()),
             Err(errno) => {
@@ -281,6 +292,49 @@ impl JobStore {
         if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
             return Err(not_verified());
         }
-        Ok(file)
+        Ok(VerifiedBinary {
+            file,
+            _directory: directory,
+        })
     }
+}
+
+pub(super) struct VerifiedBinary {
+    file: std::fs::File,
+    _directory: OwnedFd,
+}
+
+impl VerifiedBinary {
+    #[cfg(target_os = "linux")]
+    pub(super) fn fd(&self) -> BorrowedFd<'_> {
+        self.file.as_fd()
+    }
+}
+
+pub(super) async fn create_shims(shims: &Path) -> Result<(), ExecError> {
+    let base = shims.parent().unwrap_or(shims);
+    create_below(base, shims, Mode::from_raw_mode(0o755))
+        .await
+        .map(drop)
+}
+
+pub(super) async fn validate_shims(path: &Path, allowed: Vec<PathBuf>) -> Result<(), ExecError> {
+    let path = path.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        let descriptor = match open(&path, flags, Mode::empty()) {
+            Ok(descriptor) => descriptor,
+            Err(Errno::LOOP | Errno::NOTDIR | Errno::NOENT) => return Err(linked(&path)),
+            Err(error) => {
+                return Err(ExecError::io(
+                    format!("open {}", path.display()),
+                    error.into(),
+                ));
+            }
+        };
+        let cancelled = AtomicBool::new(false);
+        escape::refuse_shims_escapes(&path, &descriptor, &allowed, &cancelled)
+    })
+    .await
+    .map_err(|error| task_failed(&error))?
 }

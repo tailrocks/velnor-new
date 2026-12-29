@@ -54,7 +54,7 @@ pub(super) const ENTRIES: &[Entry] = &[
         213,
         DOCS,
     ),
-    recorded("docs/proposed/", &["<unclassified>"], 49, DOCS),
+    recorded("docs/proposed/", &["<unclassified>"], 50, DOCS),
     recorded(
         "docs/reviews/",
         &["1.19.0", "1.21.0", "1.21.1", "1.98.1", "<unclassified>"],
