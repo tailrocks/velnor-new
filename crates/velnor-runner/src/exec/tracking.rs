@@ -66,6 +66,7 @@ fn carrying(marker: &str) -> Vec<Pid> {
     let mut command = std::process::Command::new("ps");
     command
         .args(["-axww", "-E", "-o", "pid=,command="])
+        .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
     let Ok(child) = crate::spawn_lock::run(|| command.spawn()) else {

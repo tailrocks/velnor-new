@@ -1,13 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-#[cfg(target_os = "linux")]
-use std::os::fd::BorrowedFd;
+use std::os::fd::{AsFd, BorrowedFd};
 #[cfg(target_os = "linux")]
 use std::path::PathBuf;
 use std::process::Stdio;
 
-use rustix::io::{FdFlags, fcntl_getfd, fcntl_setfd};
 use tokio::process::{Child, Command};
 
 use super::step::ProcessSpec;
@@ -72,32 +70,6 @@ pub(super) fn spawn(spec: &ProcessSpec<'_>) -> std::io::Result<Child> {
         .stderr(Stdio::piped())
         .process_group(0)
         .kill_on_drop(true);
-    let _guard = crate::spawn_lock::guard();
-    let mut handles = Vec::with_capacity(spec.inherit.len());
-    for file in spec.inherit {
-        let flags = fcntl_getfd(*file).map_err(std::io::Error::from)?;
-        handles.push((*file, flags));
-        if let Err(error) = fcntl_setfd(*file, FdFlags::empty()) {
-            let _ = restore(&handles);
-            return Err(error.into());
-        }
-    }
-    let child = command.spawn();
-    let restored = restore(&handles);
-    match (child, restored) {
-        (_, Some(error)) => Err(error),
-        (child, None) => child,
-    }
-}
-
-fn restore(handles: &[(&std::fs::File, FdFlags)]) -> Option<std::io::Error> {
-    let mut error = None;
-    for (file, flags) in handles.iter().rev() {
-        if let Err(errno) = fcntl_setfd(*file, *flags)
-            && error.is_none()
-        {
-            error = Some(std::io::Error::from(errno));
-        }
-    }
-    error
+    let inherited: Vec<BorrowedFd<'_>> = spec.inherit.iter().map(|file| file.as_fd()).collect();
+    crate::spawn_lock::spawn(&inherited, || command.spawn())
 }

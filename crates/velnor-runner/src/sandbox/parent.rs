@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::io::PipeWriter;
-use std::os::fd::{AsRawFd, OwnedFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::process::{ExitCode, ExitStatus, Stdio};
@@ -139,8 +139,8 @@ fn broker_pair() -> Result<(OwnedFd, OwnedFd)> {
     .context("create the store broker socket pair")?;
     fcntl_setfd(&parent_end, FdFlags::CLOEXEC)
         .context("close the store broker socket to the sandbox")?;
-    fcntl_setfd(&child_end, FdFlags::empty())
-        .context("let the runner inherit the store broker socket")?;
+    fcntl_setfd(&child_end, FdFlags::CLOEXEC)
+        .context("close the store broker socket to other children")?;
     Ok((parent_end, child_end))
 }
 
@@ -163,10 +163,13 @@ fn spawn_sandbox(
         .stdout(Stdio::from(outputs.0))
         .stderr(Stdio::from(outputs.1))
         .kill_on_drop(true);
+    let mut inherited: Vec<BorrowedFd<'_>> = vec![announce.as_fd()];
     if let Some((_, child_end)) = &link {
         command.env(BROKER_FD_ENV, child_end.as_raw_fd().to_string());
+        inherited.push(child_end.as_fd());
     }
-    let child = crate::spawn_lock::run(|| command.spawn()).context("start the sandbox")?;
+    let child =
+        crate::spawn_lock::spawn(&inherited, || command.spawn()).context("start the sandbox")?;
     Ok((child, link.map(|(parent_end, _)| parent_end)))
 }
 
