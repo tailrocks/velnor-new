@@ -102,6 +102,30 @@ fn stall_cleanup() -> Result<(), ExecError> {
     Ok(())
 }
 
+#[cfg(feature = "test-support")]
+fn plant_deep(shown: &Path) -> Result<(), ExecError> {
+    let Some(depth) = std::env::var("VELNOR_TEST_ISOLATION_DEEP").ok() else {
+        return Ok(());
+    };
+    let depth: usize = depth.parse().map_err(|_| {
+        ExecError::Invalid(
+            "mise policy: the isolation deep fixture depth is not a number".to_owned(),
+        )
+    })?;
+    let mut leaf = shown.join("cache");
+    for index in 0..depth {
+        leaf.push(format!("d{index}"));
+    }
+    std::fs::create_dir_all(&leaf).map_err(io("plant", &leaf))?;
+    let file = leaf.join("leaf");
+    std::fs::write(&file, b"x").map_err(io("plant", &file))
+}
+
+#[cfg(not(feature = "test-support"))]
+fn plant_deep(_shown: &Path) -> Result<(), ExecError> {
+    Ok(())
+}
+
 impl Isolation {
     pub(super) fn create(temp: &PinnedTemp, accepted: &AcceptedConfig) -> Result<Self, ExecError> {
         let name = match declared_name() {
@@ -128,6 +152,7 @@ impl Isolation {
             root.create_private_child(name)
                 .map_err(io("create", &directory))?;
         }
+        plant_deep(&shown)?;
         let config = root
             .open_child("config", false)
             .map_err(io("open", &shown.join("config")))?;

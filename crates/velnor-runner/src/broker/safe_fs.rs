@@ -20,6 +20,8 @@ use rustix::fs::{
 use rustix::io::Errno;
 use rustix::path::Arg;
 
+use super::purge_seam;
+
 const OPEN_LEVELS: usize = 32;
 
 #[cfg(target_os = "linux")]
@@ -204,9 +206,13 @@ fn open_level(parent: BorrowedFd<'_>, name: &OsStr) -> rustix::io::Result<OwnedF
 fn descend(parent: BorrowedFd<'_>, name: &OsStr, root: BorrowedFd<'_>, deep: bool) -> Result<Step> {
     match open_level(parent, name) {
         Ok(_) if deep => {
+            purge_seam::pause_rename();
             let hoisted = OsString::from(format!(".purge-{}", uuid::Uuid::new_v4()));
             match renameat(parent, name, root, hoisted.as_os_str()) {
-                Ok(()) => Ok(Step::Hoisted(hoisted)),
+                Ok(()) => {
+                    purge_seam::pause_hoist();
+                    Ok(Step::Hoisted(hoisted))
+                }
                 Err(Errno::NOENT) => Ok(Step::Gone),
                 Err(error) => {
                     if matches!(open_level(parent, name), Err(Errno::NOENT)) {
@@ -242,7 +248,10 @@ fn descend(parent: BorrowedFd<'_>, name: &OsStr, root: BorrowedFd<'_>, deep: boo
 fn purge_one(root: BorrowedFd<'_>, name: &OsStr, pending: &mut Vec<OsString>) -> Result<()> {
     let mut stack = Vec::new();
     match descend(root, name, root, false)? {
-        Step::Level(level) => stack.push(level),
+        Step::Level(level) => {
+            purge_seam::pause_purge(name);
+            stack.push(level);
+        }
         Step::Gone | Step::Hoisted(_) => return Ok(()),
     }
     while let Some(top) = stack.len().checked_sub(1) {
