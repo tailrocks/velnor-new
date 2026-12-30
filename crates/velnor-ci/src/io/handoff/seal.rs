@@ -11,7 +11,7 @@ use ring::signature::Ed25519KeyPair;
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
-use super::api::{JobEntry, RunApi};
+use super::api::{JobEntry, RunApi, started_before_attempt};
 use super::bundle::{AssetFile, anonymous_file, build, sha256_file};
 use super::upload::Uploader;
 use crate::cli::SourcesSealArgs;
@@ -44,6 +44,7 @@ struct Progress {
 
 enum Outcome {
     Waiting(JobState),
+    CarriedOver,
     Failed(String),
     Ready([u8; 32]),
 }
@@ -101,17 +102,30 @@ fn resolve_assets(entries: &[Entry]) -> Result<Vec<(String, PathBuf)>, CiError> 
         .collect()
 }
 
-fn locate(jobs: &[JobEntry], recipient: &Recipient) -> Outcome {
-    let named: Vec<&JobEntry> = jobs
+fn locate(jobs: &[JobEntry], recipient: &Recipient, attempt_started: Option<i64>) -> Outcome {
+    let all: Vec<&JobEntry> = jobs
         .iter()
         .filter(|job| job.name == recipient.job_name)
         .collect();
+    let named: Vec<&JobEntry> = all
+        .iter()
+        .copied()
+        .filter(|job| !started_before_attempt(job.started_at, attempt_started))
+        .collect();
+    if !all.is_empty() && named.is_empty() {
+        return Outcome::CarriedOver;
+    }
     match named.as_slice() {
         [] => Outcome::Waiting(JobState::Queued),
         [job] => {
+            let succeeded = matches!(
+                &job.state,
+                JobState::Finished { conclusion } if conclusion == "success"
+            );
             let steps: Vec<&str> = job.steps.iter().map(String::as_str).collect();
             match key_from_steps(&steps) {
                 Err(why) => Outcome::Failed(why),
+                Ok(Some(_)) if succeeded => Outcome::CarriedOver,
                 Ok(Some(key)) => Outcome::Ready(key),
                 Ok(None) => Outcome::Waiting(job.state.clone()),
             }
@@ -135,8 +149,16 @@ impl Sealer {
             ..Progress::default()
         };
         let started = Instant::now();
+        let attempt_started = if self.api.ctx.attempt > 1 {
+            self.api.attempt_started_at().ok().flatten()
+        } else {
+            None
+        };
         for round in 0_u32.. {
-            if self.settle(&mut progress, started).is_err() {
+            if self
+                .settle(&mut progress, started, attempt_started)
+                .is_err()
+            {
                 break;
             }
             if progress.pending.is_empty() {
@@ -158,15 +180,21 @@ impl Sealer {
         }
     }
 
-    fn settle(&self, progress: &mut Progress, started: Instant) -> Result<(), CiError> {
+    fn settle(
+        &self,
+        progress: &mut Progress,
+        started: Instant,
+        attempt_started: Option<i64>,
+    ) -> Result<(), CiError> {
         let outcome = self.api.jobs().and_then(|jobs| {
-            let lost = self.visit(progress, &jobs, None, started);
+            let lost = self.visit(progress, &jobs, None, started, attempt_started);
             if lost.is_empty() {
                 return Ok(());
             }
             let only: BTreeSet<JobKey> = lost.into_iter().map(|(job, _)| job).collect();
             let again = self.api.jobs()?;
-            for (job, reason) in self.visit(progress, &again, Some(&only), started) {
+            for (job, reason) in self.visit(progress, &again, Some(&only), started, attempt_started)
+            {
                 if progress.pending.remove(&job).is_some() {
                     progress.failed.push(format!("{job}: {reason}"));
                 }
@@ -187,6 +215,7 @@ impl Sealer {
         jobs: &[JobEntry],
         only: Option<&BTreeSet<JobKey>>,
         started: Instant,
+        attempt_started: Option<i64>,
     ) -> Vec<(JobKey, String)> {
         let now = super::now_epoch();
         let waited = i64::try_from(started.elapsed().as_secs()).unwrap_or(i64::MAX);
@@ -198,13 +227,17 @@ impl Sealer {
             .cloned()
             .collect();
         for recipient in waiting {
-            let done = match locate(jobs, &recipient) {
+            let done = match locate(jobs, &recipient, attempt_started) {
                 Outcome::Waiting(state) => {
                     if let Wait::Lost(reason) =
                         judge_consumer(&state, recipient.timeout_minutes, waited, now)
                     {
                         lost.push((recipient.job.clone(), reason));
                     }
+                    continue;
+                }
+                Outcome::CarriedOver => {
+                    progress.pending.remove(&recipient.job);
                     continue;
                 }
                 Outcome::Failed(why) => Err(why),

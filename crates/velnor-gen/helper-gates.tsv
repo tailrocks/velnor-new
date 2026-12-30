@@ -91,6 +91,7 @@ SCOPED_LOCKS_HELPER	104	03507c96ce
 SECRET_PATTERNS_HELPER	129	-
 SHARED_RUNS_HELPER	111	6f9fabf5e1
 SOURCES_FETCH_HELPER	88	-
+SOURCES_HOLD_HELPER	144	-
 SOURCES_RESTORED_ENV_HELPER	113	f5ced2b48c
 SPARSE_HINT_HELPER	103	-
 TAG_PUSH_HELPER	98	-
@@ -302,6 +303,7 @@ rust-ci:pr_ci	88	e061b56eac
 rust-ci:private_sources	88	eb3f4deda4
 rust-ci:private_sources.app_id	88	eb3f4deda4
 rust-ci:private_sources.environment	125	4d1c3aee51
+rust-ci:private_sources.hold	144	-
 rust-ci:private_sources.private_key	88	eb3f4deda4
 rust-ci:private_sources.repositories	88	eb3f4deda4
 rust-ci:private_sources.runner	129	-

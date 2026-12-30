@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::helper_gates::{PRIVATE_HANDOFF_HELPER};
-use velnor_gen::check_config_keys;
-use velnor_model::HelperVersion;
+use std::error::Error;
+
+use velnor_model::helper_gates::PRIVATE_HANDOFF_HELPER;
+use velnor_gen::{GenerateError, PrivateSourcesRefusal, check_config_keys};
+use velnor_model::{HelperVersion, RepoView};
 
 use crate::facts::TestResult;
 use crate::pipeline::workflow;
@@ -72,6 +74,46 @@ fn private_sources_refuse_a_bad_environment_or_signing_key_naming_the_key() -> T
             "0.1.135",
             key,
         )?;
+    }
+    Ok(())
+}
+
+fn generate_error(repo: &RepoView) -> Result<GenerateError, Box<dyn Error>> {
+    let error = workflow(repo).err().ok_or("accepted")?;
+    Ok(*error
+        .downcast::<GenerateError>()
+        .map_err(|_| "not a generate error")?)
+}
+
+#[test]
+fn private_sources_hold_requires_helper_0_1_144() -> TestResult {
+    let both = format!("{SECTION}{ENVIRONMENT}{SIGNING}");
+    for hold in ["hold = true\n", "hold = false\n"] {
+        let section = format!("{both}{hold}");
+        let repo = private_repo(&["Cargo.toml"], &section, "0.1.143")?;
+        match generate_error(&repo)? {
+            GenerateError::ConfigKeyHelperTooOld {
+                key: "private_sources.hold",
+                first: (0, 1, 144),
+                ..
+            } => {}
+            other => return Err(format!("unexpected error: {other}").into()),
+        }
+        let repo = private_repo(&["Cargo.toml"], &section, "0.1.144")?;
+        assert!(workflow(&repo).is_ok(), "{hold}");
+    }
+    Ok(())
+}
+
+#[test]
+fn private_sources_hold_without_the_handoff_keys_is_refused_naming_the_keys() -> TestResult {
+    let section = format!("{SECTION}hold = true\n");
+    for helper in ["0.1.126", "0.1.143", "0.1.144"] {
+        let repo = private_repo(&["Cargo.toml"], &section, helper)?;
+        match generate_error(&repo)? {
+            GenerateError::PrivateSources(PrivateSourcesRefusal::HandoffKeys(_)) => {}
+            other => return Err(format!("{helper}: unexpected error: {other}").into()),
+        }
     }
     Ok(())
 }

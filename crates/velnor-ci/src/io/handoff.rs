@@ -3,6 +3,7 @@
 
 mod api;
 mod bundle;
+mod hold;
 mod install;
 mod keygen;
 mod open;
@@ -29,6 +30,7 @@ pub(super) fn run(command: &SourcesCommand) -> Result<String, CiError> {
         SourcesCommand::Keygen(args) => keygen::run(args),
         SourcesCommand::Stage(args) => stage::run(args),
         SourcesCommand::Seal(args) => seal::run(args),
+        SourcesCommand::Hold(args) => hold::run(args),
         SourcesCommand::Open(args) => open::run(args),
         SourcesCommand::Budget(args) => api::run_budget(args),
         SourcesCommand::Fetch(_) => Err(CiError::new("fetch is handled before the hand-off")),

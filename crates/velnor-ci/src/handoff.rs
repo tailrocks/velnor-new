@@ -14,10 +14,12 @@ pub const CARGO_TREES: [&str; 3] = ["git/db", "registry/index", "registry/cache"
 const BASE_DELAY_SECONDS: u64 = 5;
 const CEILING_SECONDS: u64 = 60;
 const MIN_JITTER: f64 = 0.75;
-const BUDGET_WINDOW_MINUTES: u64 = 60;
-const REQUESTS_PER_POLL: u64 = 2;
+pub(crate) const BUDGET_WINDOW_MINUTES: u64 = 60;
+pub(crate) const REQUESTS_PER_POLL: u64 = 2;
 pub const PRODUCER_CHECK_EVERY: u32 = 4;
 const DOWNLOAD_REQUESTS: u64 = 3;
+const OPEN_ATTEMPT_REQUESTS: u64 = 1;
+const ATTEMPT_REQUESTS: u64 = 2;
 const NAME_LIMIT: usize = 200;
 pub(crate) const MAX_BLOB_BYTES: u64 = 5000 << 20;
 pub const MAX_COPY_BYTES: u64 = MAX_BLOB_BYTES + (64 << 20);
@@ -124,6 +126,7 @@ pub fn required_requests(timeouts: &[u32]) -> u64 {
         .min(BUDGET_WINDOW_MINUTES);
     REQUESTS_PER_POLL * (polls_within(longest * 60) + 1)
         + consumer_requests() * timeouts.len() as u64
+        + ATTEMPT_REQUESTS
 }
 
 #[must_use]
@@ -137,7 +140,7 @@ pub fn consumer_requests() -> u64 {
     let checks = (0..polls)
         .filter(|round| producer_due(u32::try_from(*round).unwrap_or(0)))
         .count() as u64;
-    polls + checks + DOWNLOAD_REQUESTS
+    polls + checks + DOWNLOAD_REQUESTS + OPEN_ATTEMPT_REQUESTS
 }
 
 fn polls_within(seconds: u64) -> u64 {

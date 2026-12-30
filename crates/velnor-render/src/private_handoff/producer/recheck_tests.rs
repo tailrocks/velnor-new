@@ -15,6 +15,7 @@ fn producer_asset_rechecks_fail_closed_when_visibility_is_unavailable() {
         owner: "acme".to_owned(),
         repositories: vec!["private".to_owned()],
         runner: None,
+        hold: None,
     };
     let assets = [ReleaseAsset {
         owner: "acme".to_owned(),
@@ -32,6 +33,7 @@ fn producer_asset_rechecks_fail_closed_when_visibility_is_unavailable() {
         Guards {
             checked: false,
             saves: true,
+            hold: None,
         },
     );
     let recheck = rendered
