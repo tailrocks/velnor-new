@@ -9,6 +9,30 @@ use crate::escape::inert;
 use super::super::fetch_credentials::aliases;
 use super::super::fetch_toolchain::chosen;
 
+const BUILT_IN: &[&str] = &[
+    "add",
+    "bench",
+    "build",
+    "check",
+    "clean",
+    "doc",
+    "fetch",
+    "fix",
+    "generate-lockfile",
+    "install",
+    "metadata",
+    "package",
+    "publish",
+    "remove",
+    "run",
+    "rustc",
+    "rustdoc",
+    "test",
+    "tree",
+    "update",
+    "vendor",
+];
+
 pub(super) fn refuse(root: &Path, directory: &Path, run: &[String]) -> Result<(), CiError> {
     let directories: Vec<&Path> = directory
         .ancestors()
@@ -16,7 +40,7 @@ pub(super) fn refuse(root: &Path, directory: &Path, run: &[String]) -> Result<()
         .collect();
     if run.first().is_some_and(|program| program == "cargo") {
         let declared = aliases(&directories)?;
-        if let Some(name) = subcommand(run).filter(|word| declared.contains(*word)) {
+        if let Some(name) = resolvable(run).find(|word| declared.contains(*word)) {
             return Err(CiError::new(format!(
                 "the checkout declares a Cargo alias {:?}, which would replace the declared command",
                 inert(name)
@@ -31,8 +55,9 @@ pub(super) fn refuse(root: &Path, directory: &Path, run: &[String]) -> Result<()
     Ok(())
 }
 
-fn subcommand(run: &[String]) -> Option<&String> {
+fn resolvable(run: &[String]) -> impl Iterator<Item = &String> {
     let mut words = run.iter().skip(1);
+    let mut subcommand = None;
     while let Some(word) = words.next() {
         if matches!(
             word.as_str(),
@@ -40,10 +65,14 @@ fn subcommand(run: &[String]) -> Option<&String> {
         ) {
             words.next();
         } else if !word.starts_with(['-', '+']) {
-            return Some(word);
+            subcommand = Some(word);
+            break;
         }
     }
-    None
+    let plugin = subcommand.is_some_and(|word| !BUILT_IN.contains(&word.as_str()));
+    subcommand
+        .into_iter()
+        .chain(words.take_while(move |word| plugin && *word != "--"))
 }
 
 fn names_a_path(directory: &Path) -> bool {

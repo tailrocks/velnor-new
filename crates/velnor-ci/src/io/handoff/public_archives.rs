@@ -2,61 +2,78 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeSet;
-use std::fs;
+use std::fs::{self, DirEntry};
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::handoff::public_registry;
 
 use super::bundle::sha256_reader;
 
 pub(super) fn list(cache: &Path) -> io::Result<String> {
-    let mut lines: Vec<String> = digests(cache)?
-        .map(|found| found.map(|(line, _)| line))
-        .collect::<io::Result<_>>()?;
+    let mut lines = Vec::new();
+    for registry in entries(cache)? {
+        if named_crates_io(&registry) && registry.file_type()?.is_dir() {
+            for archive in entries(&registry.path())? {
+                lines.extend(line(&registry, &archive)?);
+            }
+        }
+    }
     lines.sort();
     Ok(lines.concat())
 }
 
 pub(super) fn discard_unlisted(cache: &Path, listed: &str) -> io::Result<()> {
+    if fs::symlink_metadata(cache).is_ok_and(|meta| !meta.is_dir()) {
+        return fs::remove_file(cache);
+    }
     let listed: BTreeSet<&str> = listed.split_inclusive('\n').collect();
-    for found in digests(cache)? {
-        let (line, path) = found?;
-        if !listed.contains(line.as_str()) {
-            fs::remove_file(path)?;
+    for registry in entries(cache)? {
+        let ascii = registry.file_name().to_str().is_some_and(str::is_ascii);
+        if ascii && !named_crates_io(&registry) {
+            continue;
+        }
+        if !ascii || !registry.file_type()?.is_dir() {
+            remove(&registry)?;
+            continue;
+        }
+        for archive in entries(&registry.path())? {
+            if !line(&registry, &archive)?.is_some_and(|line| listed.contains(line.as_str())) {
+                remove(&archive)?;
+            }
         }
     }
     Ok(())
 }
 
-fn digests(cache: &Path) -> io::Result<impl Iterator<Item = io::Result<(String, PathBuf)>>> {
-    let mut files = Vec::new();
-    for registry in real_entries(cache)? {
-        let name = registry.file_name();
-        let Some(name) = name.to_str().filter(|name| public_registry(name)) else {
-            continue;
-        };
-        if registry.file_type()?.is_dir() {
-            for archive in real_entries(&registry.path())? {
-                let relative = format!("{name}/{}", archive.file_name().to_string_lossy());
-                files.push((relative, archive));
-            }
-        }
+fn entries(directory: &Path) -> io::Result<Vec<DirEntry>> {
+    match fs::read_dir(directory) {
+        Ok(entries) => entries.collect(),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(e),
     }
-    Ok(files.into_iter().map(|(relative, archive)| {
-        let digest = if archive.file_type()?.is_file() {
-            sha256_reader(fs::File::open(archive.path())?)?
-        } else {
-            String::new()
-        };
-        Ok((format!("{digest}  {relative}\n"), archive.path()))
-    }))
 }
 
-fn real_entries(directory: &Path) -> io::Result<Vec<fs::DirEntry>> {
-    if fs::symlink_metadata(directory).is_ok_and(|meta| meta.is_dir()) {
-        fs::read_dir(directory)?.collect()
+fn named_crates_io(entry: &DirEntry) -> bool {
+    public_registry(&entry.file_name().to_string_lossy().to_ascii_lowercase())
+}
+
+fn remove(entry: &DirEntry) -> io::Result<()> {
+    if entry.file_type()?.is_dir() {
+        fs::remove_dir_all(entry.path())
     } else {
-        Ok(Vec::new())
+        fs::remove_file(entry.path())
     }
+}
+
+fn line(registry: &DirEntry, archive: &DirEntry) -> io::Result<Option<String>> {
+    if !archive.file_type()?.is_file() {
+        return Ok(None);
+    }
+    let digest = sha256_reader(fs::File::open(archive.path())?)?;
+    Ok(Some(format!(
+        "{digest}  {}/{}\n",
+        registry.file_name().to_string_lossy(),
+        archive.file_name().to_string_lossy()
+    )))
 }

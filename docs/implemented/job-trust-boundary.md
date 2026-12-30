@@ -603,7 +603,8 @@ crates.io directories already in its Cargo home and downloads what is missing
 without a token. Cargo does not hash an archive it already has, so the producer
 puts the SHA-256 of each crates.io archive it left out into the signed bundle,
 and `open` deletes every crates.io archive of the job that the list does not
-match. The index is kept as it is: a locked build checks what Cargo downloads
+match, along with links, other entry types and non-ASCII names that could stand
+in for one. The index is kept as it is: a locked build checks what Cargo downloads
 against `Cargo.lock`.
 
 So a dependency's build script in job A reads job B's private sources only

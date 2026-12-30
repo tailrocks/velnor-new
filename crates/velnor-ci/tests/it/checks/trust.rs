@@ -254,6 +254,42 @@ fn checks_take_an_alias_only_for_the_cargo_subcommand() -> TestResult {
             "[\"cargo\", \"--config\", \"term.quiet=true\", \"deny\", \"check\"]",
             true,
         ),
+        (
+            "plugin",
+            "clippy",
+            "[\"cargo\", \"hack\", \"clippy\"]",
+            true,
+        ),
+        (
+            "plugin-flag",
+            "clippy",
+            "[\"cargo\", \"hack\", \"--feature-powerset\", \"clippy\"]",
+            true,
+        ),
+        (
+            "plugin-value",
+            "clippy",
+            "[\"cargo\", \"hack\", \"--features\", \"serde\", \"clippy\"]",
+            true,
+        ),
+        (
+            "plugin-other",
+            "nextest",
+            "[\"cargo\", \"llvm-cov\", \"nextest\"]",
+            true,
+        ),
+        (
+            "plugin-package",
+            "xtask",
+            "[\"cargo\", \"nextest\", \"run\", \"-p\", \"xtask\"]",
+            true,
+        ),
+        (
+            "plugin-tool-args",
+            "xtask",
+            "[\"cargo\", \"nextest\", \"run\", \"--\", \"xtask\"]",
+            false,
+        ),
     ] {
         let checks = format!("[[check]]\nname = \"one\"\nrun = {run}\n");
         let fixture = Fixture::new(&format!("checks-subcommand-{label}"), &checks)?;

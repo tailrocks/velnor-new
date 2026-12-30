@@ -180,6 +180,59 @@ fn handoff_from_a_producer_without_a_crate_cache_keeps_no_job_archive() -> TestR
 }
 
 #[test]
+fn handoff_leaves_no_planted_crates_io_archive_within_reach() -> TestResult {
+    let upper = SPARSE.to_ascii_uppercase();
+    let folded = "index.crate\u{17f}.io-1949cf8c6b5b557f";
+    let mut layouts = vec!["linked-registry", "linked-cache", "upper", "directory"];
+    if cfg!(target_os = "macos") {
+        layouts.push("folded");
+    }
+    for layout in layouts {
+        let world = World::new(&format!("handoff-planted-{layout}"));
+        let sealer = world.job("sealer")?;
+        let a = world.job("test-a")?;
+        write(&sealer.cargo().join("git/db/dep-1/HEAD"), b"ref")?;
+        let cargo = a.cargo();
+        let cache = cargo.join("registry/cache");
+        let private = archive(&cargo, PRIVATE, "own");
+        let outside = a.dir.join("outside");
+        let kept = outside.join(format!("{SPARSE}/a.crate"));
+        write(&kept, b"tampered")?;
+        fs::create_dir_all(cargo.join("registry"))?;
+        let planted = match layout {
+            "linked-registry" => {
+                fs::create_dir_all(&cache)?;
+                symlink(outside.join(SPARSE), cache.join(SPARSE))?;
+                cache.join(SPARSE)
+            }
+            "linked-cache" => {
+                symlink(&outside, &cache)?;
+                cache.clone()
+            }
+            "directory" => {
+                write(&archive(&cargo, SPARSE, "a").join("inner"), b"tampered")?;
+                write(&private, b"own")?;
+                archive(&cargo, SPARSE, "a")
+            }
+            name => {
+                let registry = if name == "upper" { &upper } else { folded };
+                write(&archive(&cargo, registry, "a"), b"tampered")?;
+                write(&private, b"own")?;
+                archive(&cargo, registry, "a")
+            }
+        };
+        hand_over(&world, &sealer, &a)?;
+        assert!(fs::symlink_metadata(&planted).is_err(), "{layout}");
+        assert!(!archive(&cargo, SPARSE, "a").exists(), "{layout}");
+        assert_eq!(fs::read(&kept)?, b"tampered", "{layout}");
+        if !layout.starts_with("linked") {
+            assert_eq!(fs::read(&private)?, b"own", "{layout}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn handoff_stage_clones_files_with_their_modes_and_leaves_the_source_alone() -> TestResult {
     let world = World::new("handoff-stage-clone");
     let sealer = world.job("sealer")?;
