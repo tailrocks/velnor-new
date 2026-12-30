@@ -727,7 +727,7 @@ polls do not fit, the step warns and the run goes on.
 Cost of a long-lived producer. Because the deadline follows each job's queue
 time, `private-sources` can stay alive for up to the longest
 `timeout-minutes` of a selected job plus 15 minutes, for example on a
-serialized pool. From helper 0.1.143 it then also stays until the jobs that got
+serialized pool. From helper 0.1.144 it then also stays until the jobs that got
 a copy have ended (see "Re-runs"). It holds one runner for that time (a hosted one by default,
 which counts against the account's hosted concurrency and bills its minutes). At the backoff ceiling
 it polls about once a minute, at most two requests per poll. In the hold it reads
@@ -744,7 +744,7 @@ budget, a minute with a used one, and 5 minutes when it is nearly spent.
 Re-runs. A re-run of a compiling job generates a new key pair, and the copy
 sealed in the earlier attempt is not sealed to it. The re-run therefore needs
 `private-sources` to run again, and GitHub's "Re-run failed jobs" runs it again
-only when it failed. From helper 0.1.143 the step after the seal, `velnor-ci
+only when it failed. From helper 0.1.144 the step after the seal, `velnor-ci
 sources hold --recipients-env <name> --minutes <n> --until-job-minute <m>`, makes it fail when a job
 that got a copy failed:
 
@@ -973,7 +973,7 @@ isolation than a fresh GitHub-hosted virtual machine:
   signing key of a producer on the same node. Without a hold the producer ends
   soon after its last copy, and a compiling job opens its copy before it runs
   repository code, so the two hardly overlap in a run with one compiling job.
-  With a hold (helper 0.1.143) the producer is alive for as long as the compiling
+  With a hold (helper 0.1.144) the producer is alive for as long as the compiling
   jobs run, so assume that such a job can always meet a producer's keys on its
   node. A node pool that runs nothing but producers removes this; without
   one, the isolation between pods of one node is all that protects the keys.
