@@ -8,8 +8,8 @@ use velnor_rust::{CONFIG_PATH, LOCK_PATH};
 
 use crate::facts::TestResult;
 use crate::pipeline::workflow;
-use crate::private_sources::{SECTION, jobs, private_repo};
-use crate::release_fixture::{APP, APP_MINT_FLOOR, LOCK, release_view};
+use crate::private_sources::{SECTION, jobs, private_repo, section_at};
+use crate::release_fixture::{APP, LOCK, RELEASE_HELPER_FLOOR, release_view};
 use crate::token_order::{ASSETS, SETUP, runs_checkout_code};
 
 const KEY: &str = "secrets.DEPS_APP_PRIVATE_KEY";
@@ -84,7 +84,7 @@ fn release(helper: &str) -> Result<String, Box<dyn std::error::Error>> {
     )?;
     view.files.insert(
         CONFIG_PATH,
-        format!("full_run = \"off\"\n{SECTION}").into_bytes(),
+        format!("full_run = \"off\"\n{}", section_at(helper)).into_bytes(),
     );
     view.files
         .insert(LOCK_PATH, LOCK.replace("0.1.81", helper).into_bytes());
@@ -96,11 +96,13 @@ fn release(helper: &str) -> Result<String, Box<dyn std::error::Error>> {
 #[test]
 fn a_release_build_mints_with_the_helper_before_the_tools_install() -> TestResult
 {
-    let text = release(APP_MINT_FLOOR)?;
+    let text = release(RELEASE_HELPER_FLOOR)?;
     let mut mints = 0;
     for job in jobs(&text)? {
         let steps = job["steps"].as_array().ok_or("a job without steps")?;
-        let code = steps.iter().position(runs_checkout_code);
+        let producer = steps
+            .iter()
+            .any(|step| step["run"].as_str().is_some_and(|run| run.starts_with("velnor-ci sources stage ")));
         for index in key_steps(steps) {
             let step = &steps[index];
             assert!(step["uses"].is_null(), "{step}");
@@ -108,10 +110,12 @@ fn a_release_build_mints_with_the_helper_before_the_tools_install() -> TestResul
                 mints_with_the_helper(step["run"].as_str().unwrap_or_default()),
                 "{step}"
             );
-            assert!(
-                code.is_some_and(|code| index < code),
-                "{step} runs after checkout code"
-            );
+            assert!(producer, "{step} mints outside the private sources producer");
+            let stage = steps
+                .iter()
+                .position(|step| step["run"].as_str().is_some_and(|run| run.starts_with("velnor-ci sources stage ")))
+                .ok_or("producer without stage")?;
+            assert!(index < stage, "{step} mints after a stage step");
             mints += 1;
         }
     }

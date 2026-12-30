@@ -29,6 +29,7 @@ pub(crate) const NOT_CANCELLED: &str = "github.event.workflow_run.conclusion != 
 pub(crate) const DEFAULT_BRANCH: &str =
     "github.event.workflow_run.head_branch == github.event.repository.default_branch";
 pub(crate) const APP_MINT_FLOOR: &str = "0.1.114";
+pub(crate) const RELEASE_HELPER_FLOOR: &str = "0.1.143";
 
 pub(crate) struct Root {
     pub(crate) dir: &'static str,
@@ -150,7 +151,7 @@ pub(crate) fn release_view(
         view.files
             .insert(RELEASE_CONFIG_PATH, text.as_bytes().to_vec());
         crate::pipeline::pin_for_keys(&mut view)?;
-        pin_at_least(&mut view, APP_MINT_FLOOR)?;
+        pin_at_least(&mut view, RELEASE_HELPER_FLOOR)?;
         if builds_for_macos(text) {
             pin_at_least(&mut view, &macho_pin())?;
         }
@@ -200,7 +201,7 @@ fn builds_for_macos(release_toml: &str) -> bool {
 }
 
 pub(crate) fn macho_pin() -> String {
-    format!("0.1.{}", MACHO_HELPER.patch())
+    format!("0.1.{}", MACHO_HELPER.patch().max(143))
 }
 
 /// Raises the pin to `minimum` when the view pins an older release, and keeps a newer one.

@@ -8,7 +8,7 @@ use velnor_runner::exec::JobResult;
 use velnor_runner::lifecycle::LifecycleOutcome;
 
 use super::exec_support::Scratch;
-use super::lifecycle_support::{CANCEL_BUDGET, Settings, fixture_job, run, run_in};
+use super::lifecycle_support::{CANCEL_BUDGET, Settings, fixture_job, job_replacing, run, run_in};
 use super::support::mock_github::{
     Behavior, JOB_ID, JOB_LOG_BLOB, JOB_TOKEN, MockGithub, OAUTH_TOKEN, PLAN_ID,
     RESULTS_STEPS_UPDATE, SESSION_ID, STEP_LOG_BLOB, STEP_LOG_URL, SUMMARY_BLOB, step_id,
@@ -87,6 +87,34 @@ async fn lifecycle_uploads_masked_step_summary() -> Result<()> {
     assert_eq!(summary.len(), 1);
     assert!(summary[0].text().contains("secret is ***"));
     assert!(!summary[0].text().contains("s3cr3t-value"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn lifecycle_uploads_the_pinned_summary_after_a_step_replaces_the_temp_directory()
+-> Result<()> {
+    let scratch = Scratch::new()?;
+    let outside = scratch.workspace().with_file_name("outside");
+    std::fs::create_dir_all(outside.join("step_summary"))?;
+    std::fs::write(outside.join("step_summary/1.md"), b"outside-sentinel")?;
+    let old = "echo \"secret is s3cr3t-value\" >> \"$GITHUB_STEP_SUMMARY\"";
+    let script = format!(
+        "echo real-summary >> \"$GITHUB_STEP_SUMMARY\"\nmv \"$RUNNER_TEMP\" \"$RUNNER_TEMP.moved\"\nln -s '{}' \"$RUNNER_TEMP\"",
+        outside.display()
+    );
+    let job = job_replacing("step-summary", Some((old, script.as_str())))?;
+    let mock = MockGithub::start(job, Behavior::default()).await?;
+    let outcome = run_in(
+        &mock,
+        &scratch,
+        Settings::new().renewing_every(Duration::from_millis(200)),
+    )
+    .await??;
+    assert_eq!(outcome, LifecycleOutcome::Completed(JobResult::Succeeded));
+    let summary = mock.requests_to("PUT", SUMMARY_BLOB)?;
+    assert_eq!(summary.len(), 1);
+    assert!(summary[0].text().contains("real-summary"));
+    assert!(!summary[0].text().contains("outside-sentinel"));
     Ok(())
 }
 

@@ -92,10 +92,11 @@ pub(super) fn backends(key: &str) -> Option<&'static [&'static str]> {
         .map(|(_, listed)| *listed)
 }
 
-const CORE_SOURCES: &[(&str, &[&str])] = &[
+const CORE_SOURCES: &[(&str, &[&str], &[&str])] = &[
     (
         "bun",
         &["https://github.com/oven-sh/bun/releases/download/"],
+        &["https://api.github.com/repos/oven-sh/bun/releases/assets/"],
     ),
     (
         "node",
@@ -103,12 +104,14 @@ const CORE_SOURCES: &[(&str, &[&str])] = &[
             "https://nodejs.org/dist/",
             "https://unofficial-builds.nodejs.org/download/release/",
         ],
+        &[],
     ),
     (
         "python",
         &["https://github.com/astral-sh/python-build-standalone/releases/download/"],
+        &[],
     ),
-    ("zig", &["https://ziglang.org/download/"]),
+    ("zig", &["https://ziglang.org/download/"], &[]),
 ];
 
 pub(super) struct Sources {
@@ -136,12 +139,16 @@ fn github_sources(repository: &str) -> Option<Sources> {
     })
 }
 
-fn core_prefixes(kind: &str, name: &str) -> Vec<String> {
-    CORE_SOURCES
-        .iter()
-        .filter(|(core, _)| kind == "core" && *core == name)
-        .flat_map(|(_, prefixes)| prefixes.iter().map(|prefix| (*prefix).to_owned()))
-        .collect()
+fn core_prefixes(kind: &str, name: &str) -> (Vec<String>, Vec<String>) {
+    let mut download = Vec::new();
+    let mut api = Vec::new();
+    for (core, downloads, apis) in CORE_SOURCES {
+        if kind == "core" && *core == name {
+            download.extend(downloads.iter().map(|prefix| (*prefix).to_owned()));
+            api.extend(apis.iter().map(|prefix| (*prefix).to_owned()));
+        }
+    }
+    (download, api)
 }
 
 pub(super) fn sources(backend: &str) -> Sources {
@@ -151,8 +158,8 @@ pub(super) fn sources(backend: &str) -> Sources {
         "packslip" => rest.strip_prefix("github.com/").and_then(github_sources),
         _ => None,
     }
-    .unwrap_or_else(|| Sources {
-        download: core_prefixes(kind, rest),
-        api: Vec::new(),
+    .unwrap_or_else(|| {
+        let (download, api) = core_prefixes(kind, rest);
+        Sources { download, api }
     })
 }

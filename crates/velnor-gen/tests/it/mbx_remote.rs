@@ -30,18 +30,18 @@ fn pinned_at_helper(
 }
 
 #[test]
-fn the_action_pin_changes_at_helper_0_1_126() -> TestResult {
+fn the_action_pin_changes_at_helper_0_1_132() -> TestResult {
     for (helper, pin) in [
-        ("0.1.125", "88acf2bb50552c7c508cbac13e5f8c576b95b1de  # v1.7.3"),
-        ("0.1.132", "b3ef673bd77c5426927fe8836c6185cdae04c2dd  # v1.7.4"),
+        ("0.1.131", "88acf2bb50552c7c508cbac13e5f8c576b95b1de  # v1.7.3"),
+        ("0.1.132", "3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6  # v1.10.0"),
     ] {
         let text = workflow(&pinned_at_helper(&["Cargo.toml"], Some(ON), helper)?)?;
         assert!(
             text.contains(&format!("uses: {ACTION}{pin}")),
             "helper {helper}: expected {pin} in workflow\n{text}"
         );
-        let absent = if helper == "0.1.125" {
-            "b3ef673bd77c5426927fe8836c6185cdae04c2dd"
+        let absent = if helper == "0.1.131" {
+            "3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6"
         } else {
             "88acf2bb50552c7c508cbac13e5f8c576b95b1de"
         };
@@ -51,17 +51,17 @@ fn the_action_pin_changes_at_helper_0_1_126() -> TestResult {
 }
 
 #[test]
-fn a_declared_workflow_action_pin_changes_at_helper_0_1_126() -> TestResult {
+fn a_declared_workflow_action_pin_changes_at_helper_0_1_132() -> TestResult {
     let config = b"[[workflow]]\nfile = \"mr-boxington\"\nname = \"Remote action\"\n\n[workflow.on.push]\nbranches = [\"main\"]\n\n[[workflow.job]]\nid = \"check\"\n\n[[workflow.job.step]]\nuses = \"mr-boxington\"\n";
     for (helper, pin, absent) in [
         (
-            "0.1.125",
+            "0.1.131",
             "88acf2bb50552c7c508cbac13e5f8c576b95b1de",
-            "b3ef673bd77c5426927fe8836c6185cdae04c2dd",
+            "3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6",
         ),
         (
             "0.1.132",
-            "b3ef673bd77c5426927fe8836c6185cdae04c2dd",
+            "3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6",
             "88acf2bb50552c7c508cbac13e5f8c576b95b1de",
         ),
     ] {

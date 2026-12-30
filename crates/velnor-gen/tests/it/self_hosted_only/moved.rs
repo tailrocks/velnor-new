@@ -10,7 +10,7 @@ use velnor_rust::{CONFIG_PATH, LOCK_PATH};
 
 use super::{ONLY, edit, refused, refuses_pool, release, self_hosted_image_repo};
 use crate::facts::TestResult;
-use crate::release_fixture::{APP, LOCK, release_view};
+use crate::release_fixture::{APP, LOCK, RELEASE_HELPER_FLOOR, release_view};
 use crate::yaml_tree::document;
 
 const CHECKED: &str = "sha256sum --check \"$RUNNER_TEMP/gh.sha256\"";
@@ -30,7 +30,7 @@ fn family() -> Result<RepoView, Box<dyn Error>> {
         format!("full_run = \"off\"\n{ONLY}").into_bytes(),
     );
     view.files
-        .insert(LOCK_PATH, LOCK.replace("0.1.81", "0.1.129").into_bytes());
+        .insert(LOCK_PATH, LOCK.replace("0.1.81", RELEASE_HELPER_FLOOR).into_bytes());
     Ok(view)
 }
 

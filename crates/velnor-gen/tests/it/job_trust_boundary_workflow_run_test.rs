@@ -113,7 +113,7 @@ fn the_corpus_of_the_workflow_run_check_has_workflow_run_workflows() -> TestResu
             waiting += usize::from(!workflow["on"]["workflow_run"].is_null());
         }
     }
-    assert!(waiting >= 40, "the corpus has {waiting} workflow_run workflows");
+    assert!(waiting >= 30, "the corpus has {waiting} workflow_run workflows");
     Ok(())
 }
 

@@ -81,7 +81,11 @@ fn without_the_required_checks_the_tag_binding_attestation_and_verification_stay
     assert!(
         runs(job(&tree, "verify-family")?)
             .iter()
-            .any(|run| run.contains("gh attestation verify"))
+            .any(|run| {
+                run.contains(
+                    "\"$RUNNER_TEMP/gh_2.104.0_linux_amd64/bin/gh\" attestation verify ",
+                )
+            })
     );
     let default = generate(HELPER, &config(""))?.1;
     for id in ["family", "sums-family", "verify-family", "publish-family"] {

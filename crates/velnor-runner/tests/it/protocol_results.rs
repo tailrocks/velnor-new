@@ -129,7 +129,9 @@ async fn step_summary_uploads_to_summary_url_and_reports_size() -> Result<()> {
     let scratch = Scratch::new()?;
     let summary = scratch.write("summary.md", b"# Summary\n")?;
 
-    client.upload_step_summary(RUN, JOB, STEP, &summary).await?;
+    client
+        .upload_step_summary_content(RUN, JOB, STEP, std::fs::read(&summary)?)
+        .await?;
 
     let signed = server.only_request("POST", &receiver("GetStepSummarySignedBlobURL"))?;
     assert_bearer(&signed);
@@ -218,7 +220,7 @@ async fn step_summary_over_soft_limit_is_rejected_without_upload_or_retry() -> R
     let summary = scratch.write("summary.md", b"longer than four bytes")?;
 
     let error = client
-        .upload_step_summary(RUN, JOB, STEP, &summary)
+        .upload_step_summary_content(RUN, JOB, STEP, std::fs::read(&summary)?)
         .await
         .err()
         .context("oversized summary must fail")?;

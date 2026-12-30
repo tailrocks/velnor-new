@@ -226,7 +226,11 @@ fn only_the_publish_job_can_write_contents_and_verification_precedes_it() -> Tes
     assert!(
         runs(&jobs["verify-family"])
             .iter()
-            .any(|run| run.contains("gh attestation verify"))
+            .any(|run| {
+                run.contains(
+                    "\"$RUNNER_TEMP/gh_2.104.0_linux_amd64/bin/gh\" attestation verify ",
+                )
+            })
     );
     Ok(())
 }

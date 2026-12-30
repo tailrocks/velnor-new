@@ -220,10 +220,9 @@ async fn step_summary_exactly_at_the_soft_limit_is_uploaded() -> Result<()> {
     server.respond("POST", &receiver("CreateStepSummaryMetadata"), |_| {
         Reply::json(200, &json!({"ok": true}))
     })?;
-    let scratch = Scratch::new()?;
-    let summary = scratch.write("summary.md", b"0123456789")?;
-
-    client.upload_step_summary(RUN, JOB, STEP, &summary).await?;
+    client
+        .upload_step_summary_content(RUN, JOB, STEP, b"0123456789".to_vec())
+        .await?;
 
     assert_eq!(
         server.only_request("PUT", "/blob/summary")?.text(),
@@ -269,20 +268,16 @@ async fn log_block_slower_than_the_block_budget_fails_the_upload() -> Result<()>
 }
 
 #[tokio::test]
-async fn step_summary_is_read_once_and_uploaded_whole_when_the_upload_is_retried() -> Result<()> {
+async fn step_summary_is_uploaded_whole_when_the_upload_is_retried() -> Result<()> {
     let server = TestServer::start().await?;
     let client = TwirpResultsClient::new(&server.uri(), TOKEN)?;
     let blob_url = format!("{}/blob/summary", server.uri());
-    let scratch = Scratch::new()?;
-    let summary = scratch.write("summary.md", b"the whole summary")?;
     let attempts = AtomicUsize::new(0);
-    let rewritten = summary.clone();
     server.respond(
         "POST",
         &receiver("GetStepSummarySignedBlobURL"),
         move |_| {
             if attempts.fetch_add(1, Ordering::SeqCst) == 0 {
-                let _ = std::fs::write(&rewritten, b"a longer text written after the first read");
                 Reply::text(500, "temporary")
             } else {
                 Reply::json(200, &json!({"summary_url": blob_url}))
@@ -294,7 +289,9 @@ async fn step_summary_is_read_once_and_uploaded_whole_when_the_upload_is_retried
         Reply::json(200, &json!({"ok": true}))
     })?;
 
-    client.upload_step_summary(RUN, JOB, STEP, &summary).await?;
+    client
+        .upload_step_summary_content(RUN, JOB, STEP, b"the whole summary".to_vec())
+        .await?;
 
     let put = server.only_request("PUT", "/blob/summary")?;
     assert_eq!(put.text(), "the whole summary");

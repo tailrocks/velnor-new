@@ -64,6 +64,20 @@ fn a_check_runs_after_the_gate_with_read_only_contents_and_blocks_the_tag() -> T
 }
 
 #[test]
+fn every_job_of_a_release_with_checks_is_bound_to_the_scheduled_commit() -> TestResult {
+    let both = format!("{BEFORE_TAG}\n{BEFORE_PUBLISH}");
+    let (_, tree) = render(&[APP], Some(&config(&both)))?;
+    for (id, member) in jobs(&tree)? {
+        let condition = member.get("if").and_then(Node::text).ok_or("no if")?;
+        assert!(
+            condition.contains("github.event.workflow_run.head_sha == github.sha"),
+            "{id}: {condition}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn a_failing_check_leaves_every_publishing_job_unreachable() -> TestResult {
     let both = format!("{BEFORE_TAG}\n{BEFORE_PUBLISH}");
     let (_, tree) = render(&[APP], Some(&config(&both)))?;

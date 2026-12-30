@@ -6,8 +6,8 @@ use velnor_rust::{CONFIG_PATH, LOCK_PATH};
 
 use crate::golden::{load, sample_dirs, samples};
 use crate::pipeline::workflow;
-use crate::private_sources::{SECTION, private_repo};
-use crate::release_fixture::{APP, APP_MINT_FLOOR, LOCK, release_view};
+use crate::private_sources::{SECTION, private_repo, section_at};
+use crate::release_fixture::{APP, LOCK, RELEASE_HELPER_FLOOR, release_view};
 
 const TEST_ONLY_FLAGS: [&str; 3] = ["--no-fixed-toolchain", "--trusted-dir", "--home"];
 
@@ -161,11 +161,11 @@ fn no_private_sources_workflow_carries_the_test_only_fetch_flags() -> TestResult
     let mut release = release_view(&[APP], Some(binary))?;
     release.files.insert(
         CONFIG_PATH,
-        format!("full_run = \"off\"\n{SECTION}").into_bytes(),
+        format!("full_run = \"off\"\n{}", section_at(RELEASE_HELPER_FLOOR)).into_bytes(),
     );
     release
         .files
-        .insert(LOCK_PATH, LOCK.replace("0.1.81", APP_MINT_FLOOR).into_bytes());
+        .insert(LOCK_PATH, LOCK.replace("0.1.81", RELEASE_HELPER_FLOOR).into_bytes());
     let files = expected_files(&release)?;
     let text = files.get(&RELEASE_WORKFLOW_PATH).ok_or("no release.yml")?;
     assert!(

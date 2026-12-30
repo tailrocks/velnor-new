@@ -19,6 +19,7 @@ use super::place::{Placed, link_file, mode_of, place, remove_existing};
 use super::stamp::Stamp;
 use crate::broker::safe_fs::{directory_flags, enter_directory, open_regular};
 use crate::exec::JobCancel;
+use crate::job_path::JobRoots;
 use crate::native::Umask;
 
 #[derive(Debug, thiserror::Error)]
@@ -57,7 +58,8 @@ enum Root {
     Closed,
 }
 
-struct Restore {
+struct Restore<'a> {
+    job: &'a JobRoots,
     paths: Vec<PathBuf>,
     nesting: Nesting,
     parents: Vec<Parent>,
@@ -98,45 +100,47 @@ fn open_root(parent: BorrowedFd<'_>, name: &OsStr) -> Result<OwnedFd> {
     enter_directory(parent, name).with_context(|| format!("open {}", name.display()))
 }
 
-impl Restore {
-    fn new(declared: &[PathBuf], umask: Umask) -> Self {
-        Self {
+impl<'a> Restore<'a> {
+    fn new(declared: &[PathBuf], job: &'a JobRoots, umask: Umask) -> Result<Self> {
+        Ok(Self {
+            job,
             paths: declared.to_vec(),
-            nesting: Nesting::new(declared),
+            nesting: Nesting::new(declared, job)?,
             parents: declared.iter().map(|_| Parent::Unresolved).collect(),
             roots: declared.iter().map(|_| Root::Fresh).collect(),
             current: None,
             descent: Descent::default(),
             pending: Vec::new(),
             umask,
-        }
+        })
     }
 
-    fn name(&self, index: usize) -> Result<OsString> {
-        Ok(self.paths[index]
-            .file_name()
-            .context("name a declared path")?
-            .to_owned())
-    }
-
-    fn parent(&mut self, index: usize) -> Result<BorrowedFd<'_>> {
-        if !matches!(self.parents[index], Parent::Ready(_)) {
-            let fd = self.open_parent(index)?;
-            self.parents[index] = Parent::Ready(fd);
-        }
+    fn name(&mut self, index: usize) -> Result<OsString> {
+        self.parent(index)?;
         match &self.parents[index] {
-            Parent::Ready(fd) => Ok(fd.as_fd()),
+            Parent::Ready(_, name) => Ok(name.clone()),
             Parent::Unresolved | Parent::Resolving => Err(closed(&self.paths[index])),
         }
     }
 
-    fn open_parent(&mut self, index: usize) -> Result<OwnedFd> {
+    fn parent(&mut self, index: usize) -> Result<BorrowedFd<'_>> {
+        if !matches!(self.parents[index], Parent::Ready(..)) {
+            let (fd, name) = self.open_parent(index)?;
+            self.parents[index] = Parent::Ready(fd, name);
+        }
+        match &self.parents[index] {
+            Parent::Ready(fd, _) => Ok(fd.as_fd()),
+            Parent::Unresolved | Parent::Resolving => Err(closed(&self.paths[index])),
+        }
+    }
+
+    fn open_parent(&mut self, index: usize) -> Result<(OwnedFd, OsString)> {
         if matches!(self.parents[index], Parent::Resolving) {
             return Err(cycle(&self.paths[index]));
         }
         self.parents[index] = Parent::Resolving;
-        match self.nesting.resolve(&self.paths, index)? {
-            Link::Free(fd) => Ok(fd),
+        match self.nesting.resolve(&self.paths, index, self.job)? {
+            Link::Free(fd, name) => Ok((fd, name)),
             Link::Below { outer, below } => {
                 if matches!(self.roots[outer], Root::Fresh) {
                     self.open(outer)?;
@@ -144,9 +148,16 @@ impl Restore {
                 let Root::Open(base) = &self.roots[outer] else {
                     return Err(closed(&self.paths[outer]));
                 };
-                match descend(base.as_fd(), &below)? {
-                    Some(fd) => Ok(fd),
-                    None => Ok(base.try_clone()?),
+                let (name, parents) = match self.paths[index].file_name() {
+                    Some(name) => (name.to_owned(), below.as_slice()),
+                    None => match below.split_last() {
+                        Some((name, parents)) => (name.clone(), parents),
+                        None => return Ok((base.try_clone()?, OsString::from("."))),
+                    },
+                };
+                match descend(base.as_fd(), parents)? {
+                    Some(fd) => Ok((fd, name)),
+                    None => Ok((base.try_clone()?, name)),
                 }
             }
         }
@@ -161,7 +172,7 @@ impl Restore {
         let name = self.name(index)?;
         let root = open_root(self.parent(index)?, &name)?;
         self.roots[index] = Root::Open(root);
-        self.nesting.note(&self.paths, index);
+        self.nesting.note(&self.paths, index, self.job)?;
         Ok(())
     }
 
@@ -190,7 +201,7 @@ impl Restore {
         let umask = self.umask;
         place(self.parent(index)?, &name, entry, stamp, umask, cancel)?;
         self.roots[index] = Root::Closed;
-        self.nesting.note(&self.paths, index);
+        self.nesting.note(&self.paths, index, self.job)?;
         Ok(())
     }
 
@@ -238,7 +249,7 @@ impl Restore {
         link_file(source.as_fd(), &from, parent.as_fd(), &name)?;
         if rest.is_empty() {
             self.roots[index] = Root::Closed;
-            self.nesting.note(&self.paths, index);
+            self.nesting.note(&self.paths, index, self.job)?;
         }
         Ok(())
     }
@@ -264,6 +275,7 @@ impl Restore {
 pub(super) fn unpack(
     archive: &Path,
     roots: &[PathBuf],
+    job: &JobRoots,
     umask: Umask,
     cancel: Option<&JobCancel>,
 ) -> Result<u64> {
@@ -276,7 +288,7 @@ pub(super) fn unpack(
         }
     };
     let mut tar = Archive::new(BufReader::with_capacity(BUFFER, file));
-    let mut restore = Restore::new(roots, umask);
+    let mut restore = Restore::new(roots, job, umask)?;
     let mut members = 0_u64;
     for entry in tar.entries().context("read the cache archive")? {
         checkpoint(cancel)?;

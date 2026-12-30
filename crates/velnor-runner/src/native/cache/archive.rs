@@ -8,11 +8,11 @@ use std::fs::File;
 use std::io::{self, BufWriter, Read, Write};
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
 use rustix::fs::{
-    AtFlags, CWD, Dir, FileType, Mode, OFlags, RawMode, Stat, fstat, openat, readlinkat, statat,
+    AtFlags, Dir, FileType, Mode, OFlags, RawMode, Stat, fstat, openat, readlinkat, statat,
 };
 use rustix::io::Errno;
 use tar::{Builder, EntryType, Header};
@@ -24,6 +24,7 @@ use super::stamp::Stamp;
 use crate::broker::cache::MAX_DATA_BYTES;
 use crate::broker::safe_fs::directory_flags;
 use crate::exec::JobCancel;
+use crate::job_path::JobRoots;
 use crate::width::widen;
 
 pub(super) const BUFFER: usize = 1 << 20;
@@ -281,26 +282,37 @@ impl<'a, W: Write> Packer<'a, W> {
     }
 }
 
-fn refuse_nested(roots: &[PathBuf]) -> Result<()> {
-    let nesting = Nesting::new(roots);
+fn refuse_nested(roots: &[PathBuf], job: &JobRoots) -> Result<()> {
+    let nesting = Nesting::new(roots, job)?;
     for (index, inner) in roots.iter().enumerate() {
-        if let Some((outer, below)) = nesting.below(roots, index)? {
-            refuse_through_links(&roots[outer], &below, inner)?;
+        if let Some((outer, below)) = nesting.below(roots, index, job)? {
+            refuse_through_links(job, &roots[outer], &below, inner)?;
         }
     }
     Ok(())
 }
 
-fn refuse_through_links(root: &Path, below: &[OsString], inner: &Path) -> Result<()> {
+fn refuse_through_links(
+    job: &JobRoots,
+    root: &Path,
+    below: &[OsString],
+    inner: &Path,
+) -> Result<()> {
     let mut at = root.to_path_buf();
     for part in std::iter::once(None).chain(below.iter().map(Some)) {
         at.extend(part);
-        match statat(CWD, &at, AtFlags::SYMLINK_NOFOLLOW) {
+        let Some(slot) = job
+            .slot(&at, false)
+            .with_context(|| format!("archive {}", at.display()))?
+        else {
+            break;
+        };
+        match statat(&slot.parent, &slot.name, AtFlags::SYMLINK_NOFOLLOW) {
             Ok(seen) => ensure!(
                 FileType::from_raw_mode(seen.st_mode) == FileType::Directory,
-                "cache restore never writes through a link: {} is a link or file, so {} below it could not be restored",
-                at.display(),
-                inner.display()
+                "cache save cannot store {} below the link or file {}: restore never writes through a link",
+                inner.display(),
+                at.display()
             ),
             Err(Errno::NOENT) => break,
             Err(error) => {
@@ -311,12 +323,18 @@ fn refuse_through_links(root: &Path, below: &[OsString], inner: &Path) -> Result
     Ok(())
 }
 
-pub(super) fn pack(roots: &[PathBuf], out: impl Write, cancel: Option<&JobCancel>) -> Result<u64> {
-    pack_within(roots, out, cancel, MAX_DATA_BYTES)
+pub(super) fn pack(
+    roots: &[PathBuf],
+    job: &JobRoots,
+    out: impl Write,
+    cancel: Option<&JobCancel>,
+) -> Result<u64> {
+    pack_within(roots, job, out, cancel, MAX_DATA_BYTES)
 }
 
 fn pack_within<W: Write>(
     roots: &[PathBuf],
+    job: &JobRoots,
     out: W,
     cancel: Option<&JobCancel>,
     limit: u64,
@@ -326,10 +344,17 @@ fn pack_within<W: Write>(
         cancel,
     );
     packer.builder.follow_symlinks(false);
-    refuse_nested(roots)?;
+    refuse_nested(roots, job)?;
     let mut archived = 0;
     for (index, root) in roots.iter().enumerate() {
-        match statat(CWD, root, AtFlags::SYMLINK_NOFOLLOW) {
+        let Some(slot) = job
+            .slot(root, false)
+            .with_context(|| format!("archive {}", root.display()))?
+        else {
+            continue;
+        };
+        let name = Path::new(&slot.name);
+        match statat(&slot.parent, name, AtFlags::SYMLINK_NOFOLLOW) {
             Err(Errno::NOENT) => continue,
             Err(error) => {
                 return Err(error).with_context(|| format!("archive {}", root.display()));
@@ -337,7 +362,7 @@ fn pack_within<W: Write>(
             Ok(_) => {}
         }
         packer
-            .visit(CWD, root, Path::new(&index.to_string()))
+            .visit(slot.parent.as_fd(), name, Path::new(&index.to_string()))
             .with_context(|| format!("archive {}", root.display()))?;
         archived += 1;
     }
@@ -357,20 +382,6 @@ fn pack_within<W: Write>(
     let (mut out, written) = capped.into_parts();
     out.flush().context("flush the archive")?;
     Ok(written)
-}
-
-pub(super) fn normalize(path: &Path) -> PathBuf {
-    let mut normal = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::ParentDir => {
-                normal.pop();
-            }
-            Component::CurDir => {}
-            other => normal.push(other),
-        }
-    }
-    normal
 }
 
 #[cfg(test)]

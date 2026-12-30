@@ -41,10 +41,10 @@ fn a_byte_that_is_not_the_announcement_is_not_seen() {
 }
 
 #[test]
-fn the_writing_end_survives_the_exec_into_the_runner() {
+fn the_writing_end_starts_closed_to_other_children() {
     let (writer, _watch) = pipe(own().0, own().1).expect("a pipe");
     let flags = fcntl_getfd(&writer).expect("descriptor flags");
-    assert!(!flags.contains(FdFlags::CLOEXEC));
+    assert!(flags.contains(FdFlags::CLOEXEC));
 }
 
 #[cfg(target_os = "linux")]
