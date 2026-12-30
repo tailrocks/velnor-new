@@ -32,6 +32,7 @@ mod pairs_local_ci;
 mod plain_image;
 mod policy;
 mod postmerge_review;
+mod proc_record;
 mod removal_audit;
 mod report;
 mod reset;

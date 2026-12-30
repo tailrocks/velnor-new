@@ -108,9 +108,7 @@ pub(crate) fn plan_change(repo: &Path, packages: &[Package], base: &str, changed
     fs::write(&path, bytes).unwrap_or_else(|e| unreachable!("{e}"));
     git(repo, &["add", changed]);
     let head = commit(repo, "change");
-    let result = planned(repo, &request(packages, base, &head));
-    git(repo, &["checkout", "-q", "-f", "--detach", base]);
-    result
+    planned(repo, &request(packages, base, &head))
 }
 
 pub(crate) fn repository_root() -> PathBuf {

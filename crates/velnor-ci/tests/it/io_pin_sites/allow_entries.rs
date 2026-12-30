@@ -54,7 +54,7 @@ pub(super) const ENTRIES: &[Entry] = &[
         213,
         DOCS,
     ),
-    recorded("docs/proposed/", &["<unclassified>"], 49, DOCS),
+    recorded("docs/proposed/", &["<unclassified>"], 50, DOCS),
     recorded(
         "docs/reviews/",
         &["1.19.0", "1.21.0", "1.21.1", "1.98.1", "<unclassified>"],
@@ -320,7 +320,7 @@ pub(super) const ENTRIES: &[Entry] = &[
             "stable",
             "x",
         ],
-        105,
+        89,
         SOURCE,
     ),
     exact(
@@ -372,7 +372,7 @@ pub(super) const ENTRIES: &[Entry] = &[
     recorded(
         "crates/velnor-runner/tests/",
         &["<unclassified>"],
-        32,
+        35,
         SOURCE,
     ),
     recorded("crates/velnor-rust/src/", &["<unclassified>"], 7, SOURCE),

@@ -12,7 +12,7 @@ use crate::declared_fixture::{DECLARED_FILE, JOB, workflow};
 use crate::facts::TestResult;
 use crate::gate_runner::{GATE, GATE_SET, SCALE_SET, declared, repinned};
 use crate::golden::{load, samples};
-use crate::release_fixture::{APP, LOCK, release_view};
+use crate::release_fixture::{APP, LOCK, RELEASE_HELPER_FLOOR, release_view};
 
 const ON: &str = "[workflow.on.workflow_dispatch]\n";
 const BINARY: &str =
@@ -22,7 +22,7 @@ const OTHER_POOL: &str = "velnor-box";
 fn gated(release_toml: &str, workflows: Option<&str>) -> Result<velnor_model::RepoView, Box<dyn std::error::Error>> {
     let mut view = release_view(&[APP], Some(release_toml))?;
     view.files
-        .insert(LOCK_PATH, LOCK.replace("0.1.81", GATE).into_bytes());
+        .insert(LOCK_PATH, LOCK.replace("0.1.81", RELEASE_HELPER_FLOOR).into_bytes());
     view.files.insert(
         RepoPath::new(".velnor/rust-ci.toml")?,
         format!("full_run = \"off\"\nrunner = '{SCALE_SET}'\n{}", declared(GATE_SET)).into_bytes(),

@@ -10,6 +10,7 @@ mod depth;
 mod git;
 mod mise;
 mod mise_committed;
+mod mise_exec;
 mod mise_lock;
 mod mise_lock_urls;
 mod mise_mbx;
@@ -17,12 +18,19 @@ mod mise_policy;
 mod mise_registry;
 mod umask;
 
+pub(crate) use mise_exec::{MiseExecArgs, run as run_mise_exec};
 pub(crate) use umask::Umask;
 
 use std::sync::Arc;
 
 use crate::broker::StoreWriter;
 use crate::exec::{AdapterRegistry, ExecError};
+
+pub(crate) fn escape(text: &str) -> String {
+    text.replace('%', "%25")
+        .replace('\r', "%0D")
+        .replace('\n', "%0A")
+}
 
 pub(crate) fn names_action(name: &str, action: &str) -> bool {
     let split = |value: &str| {

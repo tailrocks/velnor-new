@@ -57,7 +57,9 @@ pub async fn run_job(
         outputs: BTreeMap::new(),
         environment_url: None,
         annotations: Vec::new(),
+        control: None,
     };
+    let mut held_control = None;
     let mut masker = Masker::default();
     let loaded = mask::load(&mut masker, message);
     let mut issues = Issues::default();
@@ -74,6 +76,7 @@ pub async fn run_job(
     match started {
         Err(error) => reject(&mut out, &[error.to_string()]),
         Ok(ctx) => {
+            held_control = ctx.held_control();
             let unsupported: Vec<String> = problems(message, adapters, &ctx)
                 .into_iter()
                 .map(|problem| format!("unsupported: {problem}"))
@@ -96,6 +99,7 @@ pub async fn run_job(
         }
     }
     run.annotations = issues.into_items();
+    run.control = held_control;
     let workspace = options.workspace.to_str();
     for annotation in &mut run.annotations {
         if let Some(workspace) = workspace {
@@ -213,7 +217,7 @@ impl Job<'_> {
         if already_cancelled {
             self.status = self.interrupted_status();
         }
-        let prepared = self.ctx.begin_step(step).await;
+        let prepared = self.ctx.begin_step(step);
         let step_env = match self.ctx.expr_env(self.status, &[]) {
             Ok(env) => step_environment(step, &env).await,
             Err(error) => Err(error),
@@ -231,6 +235,7 @@ impl Job<'_> {
             outcome: StepResult::Skipped,
             conclusion: StepResult::Skipped,
             summary_path: None,
+            summary: None,
         };
         let condition_text = step.condition.as_deref().unwrap_or_default();
         let condition = match &step_env {
@@ -260,7 +265,10 @@ impl Job<'_> {
                 }
             });
             outputs = executed.outputs;
-            record.summary_path = executed.summary;
+            if let Some(summary) = executed.summary {
+                record.summary_path = Some(summary.shown);
+                record.summary = Some(summary.body);
+            }
             record.outcome = executed.result;
             let forgiven = executed.result == StepResult::Failed
                 && !condition_failed
@@ -293,6 +301,7 @@ impl Job<'_> {
             outcome: StepResult::Skipped,
             conclusion: StepResult::Skipped,
             summary_path: None,
+            summary: None,
         };
         self.finish_step(record, Vec::new(), out)
     }

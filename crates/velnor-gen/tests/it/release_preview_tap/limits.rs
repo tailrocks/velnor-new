@@ -6,7 +6,7 @@ use std::process::Command;
 use serde_json::json;
 use velnor_gen::{GenerateError, expected_files};
 use velnor_model::{
-    CommitSha, HelperRelease, HelperVersion, Os, PREVIEW_WORKFLOW_PATH, Platform,
+    CommitSha, HelperRelease, HelperVersion, LintSyntax, Os, PREVIEW_WORKFLOW_PATH, Platform,
     RELEASE_WORKFLOW_PATH, RepoPath, RunnerLabel, SelfHostedPools, Sha256,
 };
 use velnor_release::{ReleaseFiles, ReleasePlan};
@@ -14,6 +14,7 @@ use velnor_render::{MAX_RUN_CHARACTERS, render_release_with_mise};
 use velnor_test_support::gh_expr::{Value as ExprValue, evaluate};
 
 use super::{TestResult, many_formula_view, preview_tap_view, render_pair};
+use crate::release_fixture::RELEASE_HELPER_FLOOR;
 use crate::job_trust_boundary::{secret_job_violations, violations};
 use crate::job_trust_boundary_helpers::command_layer_only;
 use crate::release_fixture::APP;
@@ -53,7 +54,7 @@ fn eval_step_status(expr: &str, status_state: &str, app_outcome: &str, token: &s
 }
 
 pub(super) fn preview_published_condition_and_failed_job_replay() -> TestResult {
-    let floor = format!("0.1.{}", velnor_model::helper_gates::PREVIEW_HELPER.patch());
+    let floor = RELEASE_HELPER_FLOOR.to_owned();
     let view = preview_tap_view(
         &[APP],
         "family_tag = \"tools-v{{ version }}\"\nfamily_trigger = \"tag_push\"\nattest = true\n[[binaries]]\npackage = \"app\"\n[preview]\n[tap]\nrepo = \"acme/homebrew-tools\"\n",
@@ -148,7 +149,7 @@ pub(super) fn preview_published_condition_and_failed_job_replay() -> TestResult 
 }
 
 pub(super) fn timeouts_and_28_name_64_char_boundary() -> TestResult {
-    let floor = format!("0.1.{}", velnor_model::helper_gates::PREVIEW_HELPER.patch());
+    let floor = RELEASE_HELPER_FLOOR.to_owned();
     let two_view = many_formula_view(2, "app", "a", true, &floor)?;
     let (_, two_doc, _, _) = render_pair(&two_view)?;
     assert_eq!(two_doc["jobs"]["notify-tap"]["timeout-minutes"], json!(12));
@@ -213,7 +214,7 @@ fn read_text(view: &velnor_model::RepoView, path: &str) -> Result<String, Box<dy
 
 pub(super) fn self_hosted_pools_route_preview_post_publish_jobs_to_credentials()
 -> TestResult {
-    let floor = format!("0.1.{}", velnor_model::helper_gates::PREVIEW_HELPER.patch());
+    let floor = RELEASE_HELPER_FLOOR.to_owned();
     let toml = "family_tag = \"tools-v{{ version }}\"\nfamily_trigger = \"tag_push\"\nattest = true\n[[binaries]]\npackage = \"app\"\nplatforms = [\"linux-x64\"]\n[preview]\n[tap]\nrepo = \"acme/homebrew-tools\"\n";
     let view = preview_tap_view(&[APP], toml, &floor)?;
     let helper = HelperRelease::new(
@@ -248,6 +249,7 @@ pub(super) fn self_hosted_pools_route_preview_post_publish_jobs_to_credentials()
         None,
         (None, Some(pools)),
         tools.as_ref(),
+        LintSyntax::Jactionlint,
     )
     .map_err(GenerateError::Rules)?;
     let preview = rendered

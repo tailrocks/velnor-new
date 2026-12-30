@@ -92,7 +92,8 @@ fn a_wrapper_cannot_hide_mise_without_isolation() {
 fn a_wrapper_around_isolated_mise_or_another_program_is_allowed() {
     for wrapper in WRAPPERS {
         for payload in [
-            format!("mise {ISOLATION} exec gh@2.104.0 -- gh attestation verify dist/SHA256SUMS"),
+            "\"$RUNNER_TEMP/gh_2.104.0_linux_amd64/bin/gh\" attestation verify dist/SHA256SUMS"
+                .to_owned(),
             format!("\"$RUNNER_TEMP/mise\" {ISOLATION} install aqua:release-plz/release-plz@0.4.3"),
             "\"$RUNNER_TEMP/release-plz\" release --forge github".to_owned(),
             "gh release create v1".to_owned(),

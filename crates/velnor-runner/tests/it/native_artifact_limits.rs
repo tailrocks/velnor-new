@@ -6,8 +6,8 @@ use std::io::Write as _;
 use anyhow::Result;
 
 use super::artifact_support::{
-    Env, JOB_RUN, OLD_JOB, error_lines, read_file, run_job, run_job_env, spawn_job, wait_until,
-    write_file, zip_of,
+    Env, JOB_RUN, OLD_JOB, entries_of, error_lines, read_file, run_job, run_job_env,
+    run_job_with_open_files, spawn_job, wait_until, write_file, zip_of,
 };
 use super::exec_support::Scratch;
 use super::fake_results::FakeResults;
@@ -251,5 +251,29 @@ async fn a_single_artifact_named_with_dots_extracts_into_the_path() -> Result<()
             "{name}"
         );
     }
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_upload_of_a_tree_deeper_than_the_open_file_limit_succeeds() -> Result<()> {
+    let fake = FakeResults::start().await?;
+    let scratch = Scratch::new()?;
+    let deep = format!("d{}", "/d".repeat(119));
+    write_file(&scratch, &format!("data/{deep}/leaf"), b"deep")?;
+    let ran = run_job_with_open_files(
+        &scratch,
+        "artifact_upload",
+        &fake.url(),
+        &[("name", "bundle"), ("path", "data")],
+        64,
+    )?;
+    assert_eq!(ran.code, Some(0), "{}", ran.stdout);
+    let stored = fake.artifacts()?;
+    assert_eq!(stored.len(), 1);
+    assert_eq!(stored[0].name, "bundle");
+    assert_eq!(
+        entries_of(&stored[0].zip)?,
+        [(format!("{deep}/leaf"), b"deep".to_vec())]
+    );
     Ok(())
 }

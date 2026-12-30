@@ -35,6 +35,8 @@ mod memory;
 mod mountinfo;
 pub mod mountinfo_io;
 mod pressure;
+#[cfg(target_os = "linux")]
+mod proc_vanished;
 mod record;
 mod sample;
 

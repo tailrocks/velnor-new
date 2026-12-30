@@ -98,6 +98,11 @@ pub(crate) fn advance_job(workflow: &ImageWorkflow<'_>, build: &ImageBuild<'_>) 
             queue: None,
         }),
         id: job_id(image, "advance"),
+        condition: workflow.woken().then(|| {
+            expression(&format!(
+                "!cancelled() && needs.{publish}.result == 'success'"
+            ))
+        }),
         needs: vec![publish],
         environment: Some(IMAGE_ENVIRONMENT.to_owned()),
         permissions: registry_scopes(image),

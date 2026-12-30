@@ -153,9 +153,8 @@ async fn a_process_with_no_marker_or_another_jobs_marker_survives_the_job() -> R
     Ok(())
 }
 
-async fn run_leaving_a_child_in_the_step_group(clean: &str) -> Result<Pid> {
-    let scratch = Scratch::new()?;
-    let pid_file = pid_file_of(&scratch, "grouped.pid");
+async fn run_leaving_a_child_in_the_step_group(scratch: &Scratch, clean: &str) -> Result<Pid> {
+    let pid_file = pid_file_of(scratch, "grouped.pid");
     let script = format!(
         "{COPY_SLEEP}set +m\nenv -u RUNNER_TRACKING_ID \"$tool\" 4324 >/dev/null 2>&1 &\npid=$!\necho \"$pid\" > {}\nsleep 0.3\nkill -0 \"$pid\"",
         pid_file.display()
@@ -165,7 +164,7 @@ async fn run_leaving_a_child_in_the_step_group(clean: &str) -> Result<Pid> {
 
     let (ran, _) = execute(
         &message,
-        &scratch,
+        scratch,
         &AdapterRegistry::empty(),
         JobCancel::new(),
     )
@@ -177,7 +176,8 @@ async fn run_leaving_a_child_in_the_step_group(clean: &str) -> Result<Pid> {
 
 #[tokio::test]
 async fn a_job_with_process_clean_false_leaves_a_child_in_the_step_group_running() -> Result<()> {
-    let pid = run_leaving_a_child_in_the_step_group("False").await?;
+    let scratch = Scratch::new()?;
+    let pid = run_leaving_a_child_in_the_step_group(&scratch, "False").await?;
 
     let alive = survives(pid, SURVIVAL);
     let _ = kill_process(pid, Signal::KILL);
@@ -188,7 +188,8 @@ async fn a_job_with_process_clean_false_leaves_a_child_in_the_step_group_running
 
 #[tokio::test]
 async fn a_job_with_process_clean_true_kills_a_child_in_the_step_group() -> Result<()> {
-    let pid = run_leaving_a_child_in_the_step_group("True").await?;
+    let scratch = Scratch::new()?;
+    let pid = run_leaving_a_child_in_the_step_group(&scratch, "True").await?;
 
     assert_gone(pid)
 }

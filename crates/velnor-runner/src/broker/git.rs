@@ -183,15 +183,14 @@ impl Leader {
         stdout: Stdio,
     ) -> Result<Self> {
         let mut command = Command::new("git");
-        let child = isolate(&mut command)
+        isolate(&mut command)
             .args(args)
             .envs(env.iter().map(|(name, value)| (name, value)))
             .stdin(stdin)
             .stdout(stdout)
             .stderr(Stdio::piped())
-            .process_group(0)
-            .spawn()
-            .context("start git")?;
+            .process_group(0);
+        let child = crate::spawn_lock::run(|| command.spawn()).context("start git")?;
         let group = i32::try_from(child.id())
             .ok()
             .and_then(Pid::from_raw)

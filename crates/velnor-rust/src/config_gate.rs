@@ -32,6 +32,8 @@ impl RawGate {
     }
 }
 
+const GATE_MAY_EQUAL: [&str; 2] = ["gate_runner", "image.control_runner"];
+
 const TRUSTED_DISTINCT_FROM: [&str; 6] = [
     "runner",
     "fork_runner",
@@ -97,7 +99,7 @@ pub(crate) fn checked(config: RustCiConfig, gate_declared: bool) -> Result<RustC
     let gate = &config.gate_runner;
     let shares = pools
         .iter()
-        .find(|(key, label)| gate_declared && *key != "gate_runner" && same(label, gate));
+        .find(|(key, label)| gate_declared && !GATE_MAY_EQUAL.contains(key) && same(label, gate));
     if let Some((key, _)) = shares {
         return Err(Reason::Hosting(HostingError::GateShares {
             gate: gate.as_str().to_owned(),

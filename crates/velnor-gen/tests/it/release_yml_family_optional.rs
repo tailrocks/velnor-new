@@ -3,27 +3,24 @@
 
 use std::error::Error;
 
-use velnor_gen::GenerateError;
-use velnor_release::{CheckProblem, FamilyError, ReleaseError};
-
-use crate::release_family_fixture::{generate, refused};
-use crate::release_fixture::{APP_MINT_FLOOR, steps};
+use crate::release_family_fixture::generate;
+use crate::release_fixture::{APP_MINT_FLOOR, jobs, steps};
 use crate::release_yml_binaries::{job, runs};
 use crate::yaml_tree::Node;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-const OPTIONAL_HELPER: &str = APP_MINT_FLOOR;
-const HEAD: &str = "family_tag = \"tools-v{{ version }}\"\nroots = [\".\", \"tools\"]\nchecksums_file = \"BINARY-SHA256SUMS\"\ncommit_file = true\nattest = true\n";
-const BINARY: &str = "[[binaries]]\npackage = \"app\"\nsmoke = true\nplatforms = [\"linux-x64\", \"linux-arm64\", \"macos-arm64\"]\noptional_platforms = [\"macos-arm64\"]\n[[binaries]]\npackage = \"tools\"\nsmoke = true\nplatforms = [\"linux-x64\", \"linux-arm64\", \"macos-arm64\"]\noptional_platforms = [\"macos-arm64\"]\n";
-const APP_MACOS: &str = "app-aarch64-apple-darwin.tar.gz";
+pub(crate) const OPTIONAL_HELPER: &str = APP_MINT_FLOOR;
+pub(crate) const HEAD: &str = "family_tag = \"tools-v{{ version }}\"\nroots = [\".\", \"tools\"]\nchecksums_file = \"BINARY-SHA256SUMS\"\ncommit_file = true\nattest = true\n";
+pub(crate) const BINARY: &str = "[[binaries]]\npackage = \"app\"\nsmoke = true\nplatforms = [\"linux-x64\", \"linux-arm64\", \"macos-arm64\"]\noptional_platforms = [\"macos-arm64\"]\n[[binaries]]\npackage = \"tools\"\nsmoke = true\nplatforms = [\"linux-x64\", \"linux-arm64\", \"macos-arm64\"]\noptional_platforms = [\"macos-arm64\"]\n";
+pub(crate) const APP_MACOS: &str = "app-aarch64-apple-darwin.tar.gz";
 const TOOLS_MACOS: &str = "tools-aarch64-apple-darwin.tar.gz";
 
-fn config() -> String {
+pub(crate) fn config() -> String {
     format!("{HEAD}{BINARY}")
 }
 
-fn rendered() -> Result<Node, Box<dyn Error>> {
+pub(crate) fn rendered() -> Result<Node, Box<dyn Error>> {
     Ok(generate(OPTIONAL_HELPER, &config())?.1)
 }
 
@@ -45,6 +42,19 @@ fn step_named<'a>(job: &'a Node, name: &str) -> Result<&'a Node, Box<dyn Error>>
 
 fn continues(step: &Node) -> bool {
     step.get("continue-on-error").and_then(Node::text) == Some("true")
+}
+
+#[test]
+fn every_job_of_an_optional_release_is_bound_to_the_scheduled_commit() -> TestResult {
+    let tree = rendered()?;
+    for (id, member) in jobs(&tree)? {
+        let condition = condition(member);
+        assert!(
+            condition.contains("github.event.workflow_run.head_sha == github.sha"),
+            "{id}: {condition}"
+        );
+    }
+    Ok(())
 }
 
 #[test]
@@ -198,7 +208,9 @@ fn the_helper_verifies_an_optional_file_that_the_checksums_list_and_a_required_o
             "{run}"
         );
         assert!(
-            run.contains(&format!("gh attestation verify dist/{file} ")),
+            run.contains(&format!(
+                "-- \"$RUNNER_TEMP/gh_2.104.0_linux_amd64/bin/gh\" attestation verify dist/{file} "
+            )),
             "{run}"
         );
     }
@@ -209,6 +221,41 @@ fn the_helper_verifies_an_optional_file_that_the_checksums_list_and_a_required_o
     assert!(required.get("if").is_none());
     let run = required.get("run").and_then(Node::text).unwrap_or("");
     assert!(!run.contains("verify-listed"), "{run}");
+    assert!(
+        run.starts_with(
+            "\"$RUNNER_TEMP/gh_2.104.0_linux_amd64/bin/gh\" attestation verify dist/app-x86_64-unknown-linux-musl.tar.gz "
+        ),
+        "{run}"
+    );
+    for name in [
+        "Download gh",
+        "Write the gh digest",
+        "Verify the gh digest",
+        "Unpack gh",
+    ] {
+        let count = steps(verify)
+            .iter()
+            .filter(|step| step.get("name").and_then(Node::text) == Some(name))
+            .count();
+        assert_eq!(count, 1, "{name}");
+    }
+    let digest = steps(verify)
+        .iter()
+        .position(|step| step.get("name").and_then(Node::text) == Some("Verify the gh digest"))
+        .ok_or("no digest step")?;
+    let first_verify = steps(verify)
+        .iter()
+        .position(|step| {
+            step.get("name")
+                .and_then(Node::text)
+                .is_some_and(|name| name.starts_with("Verify the build provenance of "))
+        })
+        .ok_or("no verification step")?;
+    assert!(digest < first_verify, "the gh digest is checked first");
+    for run in runs(verify) {
+        assert!(!run.contains("mise"), "{run}");
+        assert!(!run.contains("gh@"), "{run}");
+    }
     assert!(
         step_named(verify, &format!("Install velnor-ci {OPTIONAL_HELPER}")).is_ok(),
         "the verify job installs the helper"
@@ -264,117 +311,5 @@ fn a_release_without_optional_platforms_renders_none_of_it() -> TestResult {
     assert_eq!(text.matches("continue-on-error").count(), revokes);
     assert_eq!(text.matches("always()").count(), revokes);
     assert!(!text.contains("--optional-asset"));
-    Ok(())
-}
-
-fn refusal_at(helper: &str, config: &str) -> Result<GenerateError, Box<dyn Error>> {
-    match generate(helper, config) {
-        Ok(_) => Err("the configuration was accepted".into()),
-        Err(error) => match error.downcast::<GenerateError>() {
-            Ok(error) => Ok(*error),
-            Err(other) => Err(other),
-        },
-    }
-}
-
-#[test]
-fn optional_platforms_need_a_helper_that_publishes_optional_files() -> TestResult {
-    let error = refusal_at("0.1.108", &config())?;
-    assert!(
-        matches!(
-            error,
-            GenerateError::ConfigKeyHelperTooOld {
-                key: "binaries.optional_platforms",
-                ..
-            }
-        ),
-        "{error}"
-    );
-    assert!(error.to_string().contains("pin-helper 0.1.110"), "{error}");
-    generate(OPTIONAL_HELPER, &config())?;
-    Ok(())
-}
-
-#[test]
-fn a_publish_check_cannot_require_an_optional_artifact() -> TestResult {
-    let checks = "[[checks]]\nname = \"qualify\"\nrun = \"x\"\nbefore = \"publish\"\nartifacts = [\"app-macos-arm64\"]\n";
-    let error = refusal_at(OPTIONAL_HELPER, &format!("{HEAD}{BINARY}{checks}"))?;
-    assert!(
-        matches!(
-            &error,
-            GenerateError::Release(ReleaseError::InvalidCheck(name, CheckProblem::OptionalArtifact(artifact)))
-                if name == "qualify" && artifact == "app-macos-arm64"
-        ),
-        "{error}"
-    );
-    Ok(())
-}
-
-#[test]
-fn an_optional_build_is_verified_when_the_checksums_list_it_not_when_it_downloaded() -> TestResult {
-    let tree = rendered()?;
-    let verify = job(&tree, "verify-family")?;
-    let name = format!("Verify the build provenance of {APP_MACOS}");
-    let step = steps(verify)
-        .iter()
-        .find(|step| step.get("name").and_then(Node::text) == Some(name.as_str()))
-        .ok_or("no provenance step for the optional build")?;
-    assert!(step.get("if").is_none(), "{step:?}");
-    Ok(())
-}
-
-fn family_error(config: &str) -> Result<FamilyError, Box<dyn Error>> {
-    match refused(config)? {
-        GenerateError::Release(ReleaseError::Family(error)) => Ok(error),
-        other => Err(format!("unexpected error: {other}").into()),
-    }
-}
-
-#[test]
-fn an_optional_platform_must_be_built_and_a_binary_keeps_one_required_platform() -> TestResult {
-    let one = |platforms: &str, optional: &str| {
-        format!(
-            "{HEAD}[[binaries]]\npackage = \"app\"\nplatforms = {platforms}\noptional_platforms = {optional}\n"
-        )
-    };
-    assert_eq!(
-        family_error(&one("[\"linux-x64\"]", "[\"macos-arm64\"]"))?,
-        FamilyError::OptionalPlatformNotBuilt {
-            package: "app".to_owned(),
-            platform: "macos-arm64"
-        }
-    );
-    assert_eq!(
-        family_error(&one("[\"macos-arm64\"]", "[\"macos-arm64\"]"))?,
-        FamilyError::EveryPlatformOptional {
-            package: "app".to_owned()
-        }
-    );
-    assert!(matches!(
-        refused(&one("[\"linux-x64\"]", "[\"haiku\"]"))?,
-        GenerateError::Release(ReleaseError::UnknownPlatform { .. })
-    ));
-    Ok(())
-}
-
-#[test]
-fn an_optional_platform_needs_the_family_and_an_asset_name_without_a_version() -> TestResult {
-    assert_eq!(
-        family_error(
-            "[[binaries]]\npackage = \"app\"\nplatforms = [\"linux-x64\", \"macos-arm64\"]\noptional_platforms = [\"macos-arm64\"]\n"
-        )?,
-        FamilyError::NeedsFamilyTag {
-            key: "optional_platforms"
-        }
-    );
-    let versioned = format!(
-        "{HEAD}[[binaries]]\npackage = \"app\"\nasset_name = \"{{{{ bin }}}}-{{{{ version }}}}-{{{{ target }}}}\"\nplatforms = [\"linux-x64\", \"macos-arm64\"]\noptional_platforms = [\"macos-arm64\"]\n"
-    );
-    assert_eq!(
-        family_error(&versioned)?,
-        FamilyError::OptionalPlatformVersionedName {
-            package: "app".to_owned()
-        }
-    );
     Ok(())
 }

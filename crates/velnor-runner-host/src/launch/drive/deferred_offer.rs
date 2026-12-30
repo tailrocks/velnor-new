@@ -28,28 +28,77 @@ impl DeferredAuthorizedOffer {
         set_id: i64,
         polled: &Poll,
         request_id: i64,
-        receipt: AuthorizedSourceReceipt,
+        receipt: &AuthorizedSourceReceipt,
     ) -> Result<Self, EnsureError> {
-        let Poll::Batch(batch) = polled else {
-            return Err(EnsureError::AdmissionClosed);
-        };
-        let envelope_message_id = batch.message_id;
-        if request_id <= 0
-            || envelope_message_id < 0
-            || crate::assign::active_offer_job(batch, request_id).is_none()
-            || receipt.connection_id() != &connection.connection_id
-            || receipt.connection_id() != scoped.connection_id()
-            || receipt.scale_set_id() != set_id
-            || receipt.request_id() != request_id
-            || receipt.message_id() != envelope_message_id
-        {
-            return Err(EnsureError::Uncertain);
-        }
-        let offer = scoped
-            .authorized_offer_for_receipt(&receipt)
+        Self::from_poll_receipt_optional(connection, scoped, set_id, polled, request_id, receipt)
+            .await?
+            .ok_or(EnsureError::Uncertain)
+    }
+
+    pub(crate) async fn from_poll_receipt_optional(
+        connection: &RepositoryConnection,
+        scoped: &ConnectionJournal,
+        set_id: i64,
+        polled: &Poll,
+        request_id: i64,
+        receipt: &AuthorizedSourceReceipt,
+    ) -> Result<Option<Self>, EnsureError> {
+        let envelope_message_id =
+            validate_poll_receipt(connection, scoped, set_id, polled, request_id, receipt)?;
+        let Some(offer) = scoped
+            .authorized_offer_for_receipt(receipt)
             .await
             .map_err(|_| EnsureError::Uncertain)?
-            .ok_or(EnsureError::Uncertain)?;
+        else {
+            return Ok(None);
+        };
+        Self::checked(
+            scoped,
+            set_id,
+            request_id,
+            receipt,
+            offer,
+            envelope_message_id,
+        )
+        .map(Some)
+    }
+
+    pub(crate) async fn from_inflight_receipt(
+        connection: &RepositoryConnection,
+        scoped: &ConnectionJournal,
+        set_id: i64,
+        polled: &Poll,
+        request_id: i64,
+        receipt: &AuthorizedSourceReceipt,
+    ) -> Result<Option<Self>, EnsureError> {
+        let envelope_message_id =
+            validate_poll_receipt(connection, scoped, set_id, polled, request_id, receipt)?;
+        let Some(offer) = scoped
+            .owned_inflight_offer_for_receipt(receipt)
+            .await
+            .map_err(|_| EnsureError::Uncertain)?
+        else {
+            return Ok(None);
+        };
+        Self::checked(
+            scoped,
+            set_id,
+            request_id,
+            receipt,
+            offer,
+            envelope_message_id,
+        )
+        .map(Some)
+    }
+
+    fn checked(
+        scoped: &ConnectionJournal,
+        set_id: i64,
+        request_id: i64,
+        receipt: &AuthorizedSourceReceipt,
+        offer: AuthorizedOffer,
+        envelope_message_id: i64,
+    ) -> Result<Self, EnsureError> {
         if offer.connection_id() != scoped.connection_id()
             || offer.scale_set_id() != set_id
             || offer.request_id() != request_id
@@ -84,6 +133,32 @@ impl DeferredAuthorizedOffer {
     }
 }
 
+fn validate_poll_receipt(
+    connection: &RepositoryConnection,
+    scoped: &ConnectionJournal,
+    set_id: i64,
+    polled: &Poll,
+    request_id: i64,
+    receipt: &AuthorizedSourceReceipt,
+) -> Result<i64, EnsureError> {
+    let Poll::Batch(batch) = polled else {
+        return Err(EnsureError::AdmissionClosed);
+    };
+    let envelope_message_id = batch.message_id;
+    if request_id <= 0
+        || envelope_message_id < 0
+        || crate::assign::active_offer_job(batch, request_id).is_none()
+        || receipt.connection_id() != &connection.connection_id
+        || receipt.connection_id() != scoped.connection_id()
+        || receipt.scale_set_id() != set_id
+        || receipt.request_id() != request_id
+        || receipt.message_id() != envelope_message_id
+    {
+        return Err(EnsureError::Uncertain);
+    }
+    Ok(envelope_message_id)
+}
+
 pub(crate) struct DeferredAuthorizedOffers {
     offers: Vec<DeferredAuthorizedOffer>,
 }
@@ -112,7 +187,7 @@ impl DeferredAuthorizedOffers {
             }
             offers.push(
                 DeferredAuthorizedOffer::from_poll_receipt(
-                    connection, scoped, set_id, polled, request_id, receipt,
+                    connection, scoped, set_id, polled, request_id, &receipt,
                 )
                 .await?,
             );

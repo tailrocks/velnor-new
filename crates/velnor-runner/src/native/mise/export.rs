@@ -5,11 +5,13 @@
 use std::path::Path;
 
 use super::cargo_shim;
+use super::child::Mise;
+use super::env_command;
 use super::forward::{is_forwarded, is_later_step_mise};
 use super::paths::require_confined;
 use super::source::ToolsSource;
-use super::{Mise, env_command};
 use crate::exec::{ExecError, StepContext, append};
+use crate::job_path::PinnedTemp;
 use crate::native::mise_mbx::CargoRoute;
 
 fn path_additions(computed: &str, current: &str, binary_dir: &str) -> Vec<String> {
@@ -45,15 +47,12 @@ async fn managed_paths(
     ctx: &mut StepContext<'_>,
     mise: &Mise,
 ) -> Result<Option<Vec<String>>, ExecError> {
-    match mise.capture(ctx, &["env", "--paths"]).await {
-        Err(ExecError::Cancelled) => Err(ExecError::Cancelled),
-        output => Ok(output.ok().map(|text| {
-            text.lines()
-                .filter(|line| !line.is_empty())
-                .map(str::to_owned)
-                .collect()
-        })),
-    }
+    Ok(mise.attempt(ctx, &["env", "--paths"]).await?.map(|text| {
+        text.lines()
+            .filter(|line| !line.is_empty())
+            .map(str::to_owned)
+            .collect()
+    }))
 }
 
 pub(super) async fn export(
@@ -61,6 +60,7 @@ pub(super) async fn export(
     mise: &Mise,
     source: &ToolsSource,
     route: CargoRoute,
+    temp: &PinnedTemp,
 ) -> Result<(), ExecError> {
     let install = source.install();
     let redacted = mise.json(ctx, &["env", "--redacted", "--json"]).await?;
@@ -86,7 +86,7 @@ pub(super) async fn export(
         if name == "PATH" {
             let mut added = managed
                 .clone()
-                .unwrap_or_else(|| path_additions(value, &mise.inherited_path, &dir));
+                .unwrap_or_else(|| path_additions(value, mise.inherited_path(), &dir));
             require_confined(&added, &install.store.directories()).await?;
             added.reverse();
             paths.extend(added);
@@ -95,10 +95,12 @@ pub(super) async fn export(
         }
     }
     if route == CargoRoute::PinnedMbx {
-        let shim = cargo_shim::write(ctx, mise, install).await?;
+        let shim = cargo_shim::write(ctx, mise, install, temp).await?;
         paths.push(shim.to_string_lossy().into_owned());
     }
     source.require_read_only(false).await?;
+    mise.guard(ctx.cancel.as_ref()).await?;
+    mise.verify_binary().await?;
     append(
         Path::new(&github_path),
         (paths.join("\n") + "\n").as_bytes(),

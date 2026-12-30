@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::error::Error;
-use std::fs;
-use std::path::Path;
+
+use velnor_model::LintSyntax;
 
 use velnor_render::{
     ACTIONS_CACHE, ALLOWED_ACTIONS, ATTEST_BUILD_PROVENANCE, DOCKER_BUILD_PUSH, DOCKER_LOGIN,
@@ -11,15 +11,13 @@ use velnor_render::{
     RenderedStep, RenderedWorkflow, Rule, Value, check_rules, render_workflow,
 };
 
-use crate::cache_mode_scan::{carries_cache_mode, rendered_samples, without_github_mode};
-use crate::release_fixture::app;
 use crate::rules::plan;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
 const OTHER_COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
 
-fn workflow(step: RenderedStep) -> RenderedWorkflow {
+pub(crate) fn workflow(step: RenderedStep) -> RenderedWorkflow {
     RenderedWorkflow {
         jobs: vec![RenderedJob {
             id: "publish".to_owned(),
@@ -31,7 +29,7 @@ fn workflow(step: RenderedStep) -> RenderedWorkflow {
     }
 }
 
-fn step(uses: &str, with: Vec<(&str, Value)>) -> RenderedStep {
+pub(crate) fn step(uses: &str, with: Vec<(&str, Value)>) -> RenderedStep {
     RenderedStep {
         name: "step".to_owned(),
         uses: Some(uses.to_owned()),
@@ -52,7 +50,7 @@ fn rules_of(step: RenderedStep) -> Vec<Rule> {
         .collect()
 }
 
-fn at(pin: &PinnedAction, reference: &str) -> String {
+pub(crate) fn at(pin: &PinnedAction, reference: &str) -> String {
     format!("{}@{reference}", pin.action)
 }
 
@@ -190,28 +188,52 @@ fn docker_login_refuses_a_literal_password() {
 
 #[test]
 fn the_other_credential_inputs_refuse_a_literal_too() {
-    for pin in [DOCKER_BUILD_PUSH, ATTEST_BUILD_PROVENANCE] {
+    for (pin, input, accepted) in [
+        (DOCKER_BUILD_PUSH, "github-token", "${{ secrets.TOKEN }}"),
+        (
+            ATTEST_BUILD_PROVENANCE,
+            "github-token",
+            "${{ secrets.TOKEN }}",
+        ),
+        (MR_BOXINGTON, "github-token", "${{ github.token }}"),
+        (MR_BOXINGTON, "token", "${{ github.token }}"),
+    ] {
         let uses = at(&pin, pin.commit);
         assert_eq!(
             rules_of(step(
                 &uses,
-                vec![("github-token", Value::Text("ghp_literal".to_owned()))]
+                vec![(input, Value::Text("ghp_literal".to_owned()))]
             )),
             [Rule::LiteralCredential {
                 action: pin.action.to_owned(),
-                input: "github-token".to_owned(),
+                input: input.to_owned(),
             }]
         );
         assert_eq!(
             rules_of(step(
                 &uses,
-                vec![(
-                    "github-token",
-                    Value::Expr("${{ secrets.TOKEN }}".to_owned())
-                )]
+                vec![(input, Value::Expr(accepted.to_owned()))]
             )),
             Vec::<Rule>::new()
         );
+    }
+}
+
+#[test]
+fn mise_action_refuses_a_literal_github_token_input() {
+    let uses = "jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd";
+    for input in ["github_token", "github_server_token", "github_job_token"] {
+        assert_eq!(
+            rules_of(step(uses, vec![(input, Value::Text("ghp_literal".to_owned()))])),
+            [password_literal("jdx/mise-action", input)]
+        );
+        for allowed in ["${{ github.token }}", "${{ secrets.TOKEN }}"] {
+            assert_eq!(
+                rules_of(step(uses, vec![(input, Value::Expr(allowed.to_owned()))])),
+                Vec::<Rule>::new(),
+                "{input}: {allowed}"
+            );
+        }
     }
 }
 
@@ -326,8 +348,12 @@ fn a_rendered_new_action_carries_its_tag_in_a_trailing_comment() -> TestResult {
         Vec::new(),
     );
     rendered.uses_comment = Some(DOCKER_SETUP_BUILDX.tag.to_owned());
-    let files = render_workflow(&plan(Vec::new())?, &workflow(rendered))
-        .map_err(|found| format!("{found:?}"))?;
+    let files = render_workflow(
+        &plan(Vec::new())?,
+        &workflow(rendered),
+        LintSyntax::Jactionlint,
+    )
+    .map_err(|found| format!("{found:?}"))?;
     let text = files.values().next().ok_or("no workflow")?;
     assert!(
         text.contains(&format!(
@@ -337,38 +363,4 @@ fn a_rendered_new_action_carries_its_tag_in_a_trailing_comment() -> TestResult {
         "{text}"
     );
     Ok(())
-}
-
-#[test]
-fn no_rendered_workflow_writes_cache_mode_but_as_a_job_level_literal() -> TestResult {
-    let (release, _) = app()?;
-    assert!(!without_github_mode(&release).contains("cache-mode"));
-    let rust_ci = render_workflow(
-        &plan(Vec::new())?,
-        &workflow(step(&at(&ACTIONS_CACHE, ACTIONS_CACHE.commit), Vec::new())),
-    )
-    .map_err(|found| format!("{found:?}"))?;
-    for text in rust_ci.values() {
-        assert!(!without_github_mode(text).contains("cache-mode"));
-    }
-    let samples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../generator/samples");
-    let files = rendered_samples(&samples)?;
-    assert_ne!(files.len(), 0);
-    for file in files {
-        assert!(
-            !carries_cache_mode(&fs::read_to_string(&file)?),
-            "{}",
-            file.display()
-        );
-    }
-    Ok(())
-}
-
-#[test]
-fn the_cache_mode_check_still_refuses_a_top_level_key_in_a_render() {
-    let rendered = "permissions:\n  contents: read\ncache-mode: read\njobs:\n  build:\n    cache-mode: write\n";
-    assert!(carries_cache_mode(rendered));
-    assert!(!carries_cache_mode(
-        "jobs:\n  build:\n    cache-mode: write\n"
-    ));
 }

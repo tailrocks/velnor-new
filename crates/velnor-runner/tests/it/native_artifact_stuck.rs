@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::process::Command;
+use std::time::Duration;
 
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 
-use super::artifact_support::{Finished, JOB_RUN, OLD_JOB, fixture, spawn_path, zip_of};
+use super::artifact_support::{Finished, JOB_RUN, OLD_JOB, Running, fixture, spawn_path, zip_of};
 use super::disabled::{Opens, disabled};
 use super::exec_builder::{expression, literal, mapping, run, wait_for_file, with};
 use super::exec_support::Scratch;
@@ -78,11 +79,12 @@ fn assert_ended_by_the_stuck_worker(finished: &super::artifact_support::Finished
     );
 }
 
-fn stuck_upload_then(
+fn stuck_upload(
     scratch: &Scratch,
     then: &[Value],
     opens: &[(&str, &str)],
-) -> Result<Finished> {
+    gate_env: &str,
+) -> Result<Running> {
     std::fs::create_dir_all(scratch.workspace())?;
     std::fs::write(scratch.workspace().join("data.txt"), b"payload")?;
     let (gate, reached) = gate_in(scratch)?;
@@ -94,21 +96,40 @@ fn stuck_upload_then(
         then,
     )?;
     let gate_text = gate.to_string_lossy();
-    let mut process = vec![
-        ("VELNOR_CANCEL_GRACE_MS", "200"),
-        ("VELNOR_TEST_BLOCK_BEFORE_OPEN", &*gate_text),
-    ];
+    let mut process = vec![("VELNOR_CANCEL_GRACE_MS", "200"), (gate_env, &*gate_text)];
     process.extend_from_slice(opens);
     let running = spawn_path(scratch, &path, &process)?;
     wait_for_file(&reached)?;
 
     running.terminate()?;
-    running.finish("the runner to end the job")
+    Ok(running)
+}
+
+fn stuck_upload_then(
+    scratch: &Scratch,
+    then: &[Value],
+    opens: &[(&str, &str)],
+) -> Result<Finished> {
+    stuck_upload(scratch, then, opens, "VELNOR_TEST_BLOCK_BEFORE_OPEN")?
+        .finish("the runner to end the job")
 }
 
 #[test]
 fn artifact_step_with_a_stuck_worker_ends_the_job() -> Result<()> {
     let finished = stuck_upload_then(&Scratch::new()?, &[], &[])?;
+
+    assert_ended_by_the_stuck_worker(&finished);
+    Ok(())
+}
+
+#[test]
+fn a_stuck_prepare_worker_ends_the_job() -> Result<()> {
+    let scratch = Scratch::new()?;
+    let running = stuck_upload(&scratch, &[], &[], "VELNOR_TEST_ARTIFACT_PREPARE_GATE")?;
+    let finished = running.finish_within(
+        Duration::from_secs(3),
+        "the blocked artifact prepare to finish",
+    )?;
 
     assert_ended_by_the_stuck_worker(&finished);
     Ok(())

@@ -1,19 +1,21 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
-use rustix::fs::{FileType, Mode, OFlags, fstat};
+use rustix::fs::{FileType, OFlags, fstat};
 use rustix::io::Errno;
 
-use super::binary::nofollow::create_below;
+use super::binary::nofollow::linked;
 use super::binary::{BINARY, expected_digest, locate_binary};
 use super::inputs::MiseInputs;
 use super::isolation::StoreEnv;
 use super::key::ToolsKey;
 use super::readonly::require_read_only_store;
+use super::store::{JobStore, shims_dir};
 use super::tools::{Tools, open_tools};
-use crate::exec::{ExecError, StepContext};
+use crate::exec::ExecError;
+use crate::job_path::PinnedTemp;
 
 const READY: &str = ".ready";
 
@@ -53,11 +55,11 @@ impl Homes {
     }
 }
 
-fn store_env(ctx: &StepContext<'_>, binary: &Path, homes: Homes) -> StoreEnv {
+fn store_env(temp: &PinnedTemp, binary: &Path, homes: Homes) -> StoreEnv {
     StoreEnv {
         bin: binary.parent().map_or_default(Path::to_path_buf),
         data: homes.data,
-        shims: ctx.temp.join("mise-shims"),
+        shims: shims_dir(temp),
         cargo_home: homes.cargo,
         rustup_home: homes.rustup,
     }
@@ -71,20 +73,12 @@ pub(super) struct Install {
 }
 
 impl Install {
-    fn new(ctx: &StepContext<'_>, tools: &Path, binary: PathBuf, homes: Homes) -> Self {
-        let store = store_env(ctx, &binary, homes);
+    fn new(temp: &PinnedTemp, tools: &Path, binary: PathBuf, homes: Homes) -> Self {
+        let store = store_env(temp, &binary, homes);
         let exports = vec![
             (
                 "MISE_DATA_DIR".to_owned(),
                 store.data.to_string_lossy().into_owned(),
-            ),
-            (
-                "MISE_SHIMS_DIR".to_owned(),
-                store.shims.to_string_lossy().into_owned(),
-            ),
-            (
-                "MISE_CACHE_DIR".to_owned(),
-                ctx.temp.join("mise-cache").to_string_lossy().into_owned(),
             ),
             ("MISE_AUTO_INSTALL".to_owned(), "false".to_owned()),
             (
@@ -106,16 +100,17 @@ impl Install {
 }
 
 impl Install {
-    pub(super) async fn create_homes(&self) -> Result<(), ExecError> {
-        let root = job_home().await?;
-        for home in [
-            &self.store.data,
-            &self.store.rustup_home,
-            &self.store.cargo_home,
-        ] {
-            create_below(&root, home, Mode::from_raw_mode(0o755)).await?;
-        }
-        Ok(())
+    pub(super) async fn create_homes(
+        &self,
+        temp: &PinnedTemp,
+        digest: String,
+    ) -> Result<JobStore, ExecError> {
+        let roots = [
+            self.store.data.as_path(),
+            self.store.rustup_home.as_path(),
+            self.store.cargo_home.as_path(),
+        ];
+        JobStore::create(&job_home().await?, roots, temp, &self.binary, digest).await
     }
 }
 
@@ -165,19 +160,34 @@ fn host_ready(tools: Option<&Tools>, key: &ToolsKey) -> Result<bool, ExecError> 
     Ok(FileType::from_raw_mode(stats.st_mode) == FileType::RegularFile)
 }
 
+const HOME_REFUSAL: &str = "mise policy: HOME must be an absolute directory below the root; tools cannot be installed into this job";
+
+fn refused() -> ExecError {
+    ExecError::Invalid(HOME_REFUSAL.to_owned())
+}
+
+fn normalize_home(given: &Path) -> Result<PathBuf, ExecError> {
+    if !given.is_absolute() || given.components().any(|part| part == Component::ParentDir) {
+        return Err(refused());
+    }
+    let home: PathBuf = given.components().collect();
+    if !home
+        .components()
+        .any(|part| matches!(part, Component::Normal(_)))
+    {
+        return Err(refused());
+    }
+    Ok(home)
+}
+
 pub(super) async fn job_home() -> Result<PathBuf, ExecError> {
-    let refused = || {
-        ExecError::Invalid(
-            "mise policy: HOME is not an absolute directory; tools cannot be installed into this job"
-                .to_owned(),
-        )
-    };
-    let home = std::env::var_os("HOME")
+    let given = std::env::var_os("HOME")
         .map(PathBuf::from)
-        .filter(|home| home.is_absolute())
         .ok_or_else(refused)?;
-    match tokio::fs::metadata(&home).await {
+    let home = normalize_home(&given)?;
+    match tokio::fs::symlink_metadata(&home).await {
         Ok(stats) if stats.is_dir() => Ok(home),
+        Ok(stats) if stats.is_symlink() => Err(linked(&home)),
         _ => Err(refused()),
     }
 }
@@ -197,7 +207,7 @@ async fn host_binary(
 }
 
 pub(super) async fn select(
-    ctx: &mut StepContext<'_>,
+    temp: &PinnedTemp,
     tools_root: &Path,
     key: &ToolsKey,
     inputs: &MiseInputs,
@@ -206,7 +216,7 @@ pub(super) async fn select(
     let expected = expected_digest(&inputs.version)?;
     if let Some(binary) = host_binary(opened.as_ref(), key, inputs, &expected).await? {
         let homes = Homes::host(tools_root, key);
-        let source = ToolsSource::Host(Install::new(ctx, tools_root, binary, homes));
+        let source = ToolsSource::Host(Install::new(temp, tools_root, binary, homes));
         source.require_read_only(true).await?;
         return Ok(source);
     }
@@ -217,7 +227,7 @@ pub(super) async fn select(
         .join(BINARY);
     let homes = Homes::job(&home);
     Ok(ToolsSource::Job(Install::new(
-        ctx, tools_root, binary, homes,
+        temp, tools_root, binary, homes,
     )))
 }
 

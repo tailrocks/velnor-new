@@ -57,16 +57,22 @@ pub fn scale(workflow: &str, by: TimeoutScale) -> Result<(String, usize), String
     for item in Parser::new_from_str(workflow) {
         let (event, span) = item.map_err(|error| format!("not valid YAML: {error}"))?;
         match event {
-            Event::Scalar(value, style, anchor, tag) => {
+            Event::Scalar {
+                value,
+                style,
+                anchor_id,
+                tag,
+                ..
+            } => {
                 if matches!(stack.last(), Some(Frame::Map { value: false, .. })) {
                     set_key(&mut stack, &value);
                     continue;
                 }
                 if at(&stack, KEY) {
-                    if anchor != 0 {
+                    if anchor_id != 0 {
                         return Err(refusal("an anchor", &span));
                     }
-                    if style == ScalarStyle::Plain
+                    if matches!(style, ScalarStyle::Plain { .. })
                         && tag.is_none()
                         && let Some(edit) = rescale(workflow, &value, &span, by)?
                     {
@@ -75,18 +81,18 @@ pub fn scale(workflow: &str, by: TimeoutScale) -> Result<(String, usize), String
                 }
                 finish(&mut stack);
             }
-            Event::Alias(_) | Event::UnresolvedAlias(_) => {
+            Event::Alias { .. } | Event::UnresolvedAlias { .. } => {
                 if at(&stack, KEY) || at(&stack, MERGE) {
                     return Err(refusal("an alias", &span));
                 }
                 finish(&mut stack);
             }
-            Event::MappingStart(..) => stack.push(Frame::Map {
+            Event::MappingStart { .. } => stack.push(Frame::Map {
                 key: None,
                 value: false,
             }),
-            Event::SequenceStart(..) => stack.push(Frame::Seq),
-            Event::MappingEnd | Event::SequenceEnd => {
+            Event::SequenceStart { .. } => stack.push(Frame::Seq),
+            Event::MappingEnd { .. } | Event::SequenceEnd { .. } => {
                 stack.pop();
                 finish(&mut stack);
             }

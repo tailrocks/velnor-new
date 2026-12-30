@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{HOMEBREW_CHECK_WORKFLOW_PATH, HelperRelease, MiseBinary};
+use velnor_model::{HOMEBREW_CHECK_WORKFLOW_PATH, HelperRelease, LintSyntax, MiseBinary};
 use velnor_release::{CaskConfig, FormulaConfig, HomebrewConfig};
 
 use super::RUNNER;
@@ -26,6 +26,7 @@ pub(super) fn render_check(
     config: &HomebrewConfig,
     helper: &HelperRelease,
     mise: Option<&MiseBinary>,
+    syntax: LintSyntax,
 ) -> Result<String, Vec<RuleViolation>> {
     let job =
         crate::mise_digest::pin_to_runner_platform(check_job(config, helper), Some(helper), mise);
@@ -52,12 +53,12 @@ pub(super) fn render_check(
                 rendered
                     .jobs
                     .iter()
-                    .map(|job| (job.id.clone(), yaml_job(job, ShellcheckMarks::Jobs)))
+                    .map(|job| (job.id.clone(), yaml_job(job, ShellcheckMarks::Jobs, syntax)))
                     .collect(),
             ),
         ),
     ];
-    super::seal_checked(&HOMEBREW_CHECK_WORKFLOW_PATH, &workflow)
+    super::seal_checked(&HOMEBREW_CHECK_WORKFLOW_PATH, &workflow, syntax)
 }
 
 fn check_job(config: &HomebrewConfig, helper: &HelperRelease) -> RenderedJob {
