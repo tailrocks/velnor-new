@@ -45,6 +45,7 @@ mod cache_retention_flow;
 mod cache_shadowed_config;
 mod cache_sources_restored;
 mod cargo_run_guard;
+mod checks;
 mod io_cold_foreign;
 mod io_gate;
 mod io_gate_rendered_spec;

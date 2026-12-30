@@ -24,6 +24,7 @@ fn open_a_copy(f: &Fixture, from_listing: usize) -> Result<Output, Box<dyn std::
     f.world
         .server
         .put_artifact_from_listing("velnor-sources-test-a-1", copy, from_listing);
+    f.world.server.set_remaining(Some(400));
     let mut command = f.world.base(&f.a);
     command
         .env("VELNOR_CI_TIMEOUT_DIVISOR", DIVISOR)

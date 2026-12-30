@@ -25,6 +25,8 @@ struct Declared {
     crates_io: bool,
     global: bool,
     too_deep: bool,
+    token_file: Option<PathBuf>,
+    aliases: BTreeSet<String>,
     seen: BTreeSet<PathBuf>,
 }
 
@@ -65,6 +67,50 @@ pub(super) fn neutralise(directories: &[&Path], cargo_home: &Path) -> Result<Neu
     Ok(neutralised)
 }
 
+pub(super) fn holds_token(cargo_home: &Path) -> Result<bool, CiError> {
+    let mut declared = Declared::default();
+    declared.scan_directory(cargo_home);
+    if declared.too_deep {
+        return Err(CiError::new(format!(
+            "a Cargo config include chain is deeper than {MAX_INCLUDE_DEPTH} files, so its tokens cannot all be found"
+        )));
+    }
+    Ok(declared.token_file.is_some())
+}
+
+pub(super) fn aliases(directories: &[&Path]) -> Result<BTreeSet<String>, CiError> {
+    let mut declared = Declared::default();
+    for directory in directories {
+        declared.scan_directory(&directory.join(".cargo"));
+    }
+    if declared.too_deep {
+        return Err(CiError::new(format!(
+            "a Cargo config include chain is deeper than {MAX_INCLUDE_DEPTH} files, so its aliases cannot all be found"
+        )));
+    }
+    Ok(declared.aliases)
+}
+
+pub(super) fn refuse_tokens_in_reach(directory: &Path, cargo_home: &Path) -> Result<(), CiError> {
+    let mut declared = Declared::default();
+    let start = std::path::absolute(directory).unwrap_or_else(|_| directory.into());
+    for ancestor in start.ancestors() {
+        declared.scan_directory(&ancestor.join(".cargo"));
+    }
+    declared.scan_directory(cargo_home);
+    if declared.token_file.is_some() || declared.too_deep {
+        return Err(CiError::new(format!(
+            "a Cargo configuration that {} reads holds a registry token, or includes too deep to tell; refusing to fetch online",
+            directory.display()
+        )));
+    }
+    Ok(())
+}
+
+fn keeps_token(table: &toml::Table) -> bool {
+    table.contains_key("token") || table.contains_key("secret-key")
+}
+
 fn registry_variable(name: &str) -> Result<String, CiError> {
     if name.is_empty()
         || !name
@@ -100,10 +146,23 @@ impl Declared {
         };
         if let Some(registries) = table.get("registries").and_then(toml::Value::as_table) {
             self.registries.extend(registries.keys().cloned());
+            if registries
+                .values()
+                .filter_map(toml::Value::as_table)
+                .any(keeps_token)
+            {
+                self.token_file = Some(path.to_path_buf());
+            }
+        }
+        if let Some(alias) = table.get("alias").and_then(toml::Value::as_table) {
+            self.aliases.extend(alias.keys().cloned());
         }
         if let Some(registry) = table.get("registry").and_then(toml::Value::as_table) {
             self.crates_io |= registry.contains_key("credential-provider");
             self.global |= registry.contains_key("global-credential-providers");
+            if keeps_token(registry) {
+                self.token_file = Some(path.to_path_buf());
+            }
         }
         let base = path.parent().unwrap_or_else(|| Path::new("."));
         let includes = table.get("include").and_then(toml::Value::as_array);

@@ -18,8 +18,8 @@ use crate::cli::SourcesOpenArgs;
 use crate::error::CiError;
 use crate::escape::stderr_line;
 use crate::handoff::{
-    CARGO_TREES, JobKey, JobState, KEY_WAIT_MINUTES, PRIVATE_SOURCES_JOB, SEALED_FILE,
-    SIGNATURE_FILE, Target, copy_wait_left, poll_delay, producer_due, producer_ended,
+    CARGO_TREES, JobKey, JobState, KEY_WAIT_MINUTES, PRIVATE_SOURCES_JOB, REGISTRY_TREES,
+    SEALED_FILE, SIGNATURE_FILE, Target, copy_wait_left, producer_due, producer_ended,
     queued_poll_delay, signing_message,
 };
 use crate::handoff_crypto::{OpenReader, verify};
@@ -74,6 +74,7 @@ fn download_copy(api: &RunApi, job: &JobKey, from: &Path, temp: &Path) -> Result
     let mut deadline = Instant::now() + wait;
     let mut start_seen = None;
     let mut unlisted = None;
+    let began = Instant::now();
     for round in 0_u32.. {
         if let Some(found) = find(api, &name)? {
             return fetch_into(api, found, from, temp);
@@ -107,7 +108,7 @@ fn download_copy(api: &RunApi, job: &JobKey, from: &Path, temp: &Path) -> Result
         if remaining.is_zero() {
             break;
         }
-        std::thread::sleep(harness_scaled(poll_delay(round, super::jitter())).min(remaining));
+        std::thread::sleep(harness_scaled(api.poll_pause(round, began)).min(remaining));
     }
     match find(api, &name)? {
         Some(found) => fetch_into(api, found, from, temp),
@@ -283,7 +284,7 @@ fn install(staging: &Path, entries: &[Entry]) -> Result<(), CiError> {
     for tree in CARGO_TREES {
         let staged = staging.join(tree);
         if staged.is_dir() {
-            replace_tree(&staged, &cargo.join(tree))?;
+            replace_tree(&staged, &cargo.join(tree), REGISTRY_TREES.contains(&tree))?;
         }
     }
     Ok(())

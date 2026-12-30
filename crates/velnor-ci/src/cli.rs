@@ -40,8 +40,8 @@ pub use gate::GateArgs;
 pub use report::ReportArgs;
 pub use resolve_qualification::ResolveQualificationArgs;
 pub use standalone_args::{
-    ArtifactsStageArgs, CheckTagArgs, FetchArgs, FetchAssetsArgs, RunArgs, SourcesFetchArgs,
-    TimingsArgs,
+    ArtifactsStageArgs, CheckTagArgs, ChecksArgs, FetchArgs, FetchAssetsArgs, RunArgs,
+    SourcesFetchArgs, TimingsArgs,
 };
 pub use write_request::WriteRequestArgs;
 
@@ -175,6 +175,10 @@ pub enum Command {
         about = "Run after the tools are installed, in the directory of a Cargo root: exit 1 unless .velnor/rust-metadata.json is exactly what velnor-gen generate writes for that root, which reads cargo metadata --no-deps --offline"
     )]
     CheckMetadata,
+    #[command(
+        about = "Run checks declared in .velnor/checks.toml of the base commit: each command is executed directly, without a shell, with a scrubbed environment and an empty HOME. Fails on an undeclared check, a program the file does not list, a test minimum that is not met, or a credential in the environment, the Cargo home or the git configuration"
+    )]
+    Checks(ChecksArgs),
     #[command(
         about = "Resolve every requested feature configuration afresh, then cargo check each distinct full package feature map once, locked; cargo runs offline when CARGO_NET_OFFLINE is set, as in a job with private sources"
     )]

@@ -6,10 +6,16 @@ use std::io;
 use std::path::Path;
 
 use crate::error::CiError;
+use crate::handoff::public_registry;
+use crate::io::clone_file::Clones;
 
 const SIBLING: &str = ".velnor-tree-";
 
-pub(super) fn replace_tree(staged: &Path, destination: &Path) -> Result<(), CiError> {
+pub(super) fn replace_tree(
+    staged: &Path,
+    destination: &Path,
+    keep_public: bool,
+) -> Result<(), CiError> {
     let parent = destination
         .parent()
         .ok_or_else(|| CiError::new(format!("{} has no parent", destination.display())))?;
@@ -42,7 +48,28 @@ pub(super) fn replace_tree(staged: &Path, destination: &Path) -> Result<(), CiEr
         return Err(fail("replace", e));
     }
     if existed {
+        if keep_public {
+            carry_public(&old, destination).map_err(|e| fail("keep the public registry of", e))?;
+        }
         drop(fs::remove_dir_all(&old));
+    }
+    Ok(())
+}
+
+fn carry_public(replaced: &Path, destination: &Path) -> io::Result<()> {
+    if !fs::symlink_metadata(replaced).is_ok_and(|meta| meta.is_dir()) {
+        return Ok(());
+    }
+    for entry in fs::read_dir(replaced)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let target = destination.join(&name);
+        if name.to_str().is_some_and(public_registry)
+            && entry.file_type()?.is_dir()
+            && fs::symlink_metadata(&target).is_err()
+        {
+            fs::rename(entry.path(), target)?;
+        }
     }
     Ok(())
 }
@@ -66,7 +93,7 @@ fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
         if entry.file_type()?.is_dir() {
             copy_tree(&entry.path(), &target)?;
         } else {
-            fs::copy(entry.path(), &target)?;
+            Clones::default().file(&entry.path(), &target)?;
         }
     }
     Ok(())

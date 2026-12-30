@@ -1,0 +1,44 @@
+// SPDX-FileCopyrightText: 2026 Alexey Zhokhov
+// SPDX-License-Identifier: Apache-2.0
+
+use std::path::Path;
+
+use crate::error::CiError;
+use crate::escape::inert;
+
+use super::super::fetch_credentials::aliases;
+
+pub(super) fn refuse(root: &Path, directory: &Path, run: &[String]) -> Result<(), CiError> {
+    let directories: Vec<&Path> = directory
+        .ancestors()
+        .take_while(|ancestor| ancestor.starts_with(root))
+        .collect();
+    if run.first().is_some_and(|program| program == "cargo") {
+        let declared = aliases(&directories)?;
+        if let Some(name) = run.iter().skip(1).find(|word| declared.contains(*word)) {
+            return Err(CiError::new(format!(
+                "the checkout declares a Cargo alias {:?}, which would replace the declared command",
+                inert(name)
+            )));
+        }
+    }
+    if std::env::var_os("RUSTUP_TOOLCHAIN").is_none() && directories.iter().any(|d| names_a_path(d))
+    {
+        return Err(CiError::new(
+            "a rust-toolchain file of the checkout names a toolchain path, so the change would supply its own cargo",
+        ));
+    }
+    Ok(())
+}
+
+fn names_a_path(directory: &Path) -> bool {
+    ["rust-toolchain", "rust-toolchain.toml"]
+        .iter()
+        .any(|name| {
+            std::fs::read_to_string(directory.join(name))
+                .ok()
+                .and_then(|text| text.parse::<toml::Table>().ok())
+                .and_then(|table| table.get("toolchain")?.as_table().cloned())
+                .is_some_and(|toolchain| toolchain.contains_key("path"))
+        })
+}

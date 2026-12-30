@@ -53,6 +53,7 @@ pub const HELPER_COMMANDS: &[(&str, (u64, u64, u64))] = &[
     ("scan-secrets", floor(129)),
     ("mbx-grant", floor(135)),
     ("mbx-redeem", floor(135)),
+    ("checks", floor(144)),
 ];
 
 pub(crate) fn subcommand(run: &str) -> Option<String> {

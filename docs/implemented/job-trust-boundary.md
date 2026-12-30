@@ -596,15 +596,25 @@ it has no Sources restore, an empty stage plus only its own fetch output. It
 also holds the release assets that the job declares, and no asset of another
 job.
 
+The bundle leaves out the crates.io registry, which is public: the
+`registry/index` and `registry/cache` directories named
+`index.crates.io-<hash>` or `github.com-1ecc6299db9ec823`. The job keeps the
+crates.io directories that its own restore put there and downloads what is
+missing without a token. Those kept archives are no longer replaced by the
+producer's signed copy, and Cargo does not hash an archive it already has, so
+they are trusted as far as the job's own restore is.
+
 So a dependency's build script in job A reads job B's private sources only
 where it can today: when both are in the shared Sources cache, which a private
 repository restores into every compiling job with a Sources restore. In a
 public repository, where no Sources cache holds private sources, and on a run
 that restores nothing, A's bundle holds only what A's own fetch fetched.
 
-The cost is one copy of the restored Sources for each selected job, and, on a
-miss, one token and one fetch for each job, as today. On an exact hit no token
-is minted.
+The cost is one copy of the non-public part of the restored Sources for each
+selected job, and, on a miss, one token and one fetch for each job. On an exact
+hit no token is minted. Staging clones each file (`FICLONE` on Linux,
+`fclonefileat` on macOS) and copies it where the filesystem cannot clone; the
+step prints both counts.
 
 ### The seal
 
@@ -642,7 +652,9 @@ sealed copies are signed, so a compiling job can trust only what
    job runs, it gives the job 15 minutes from its `started_at` to publish its key.
    A job that has no runner at the end of that wait is treated as lost.
    Polls back off exponentially with jitter, from 5 seconds doubling to a 60
-   second ceiling. The first step of the job reads `GET /rate_limit` and fails
+   second ceiling. For the first 2 minutes of a wait, while `GET /rate_limit`
+   shows at least 500 requests left, the seal and a compiling job poll after 1,
+   2, 3, 4 and then every 5 seconds instead. The first step of the job reads `GET /rate_limit` and fails
    fast, naming the cause, when the remaining budget cannot cover the expected
    waits (see "Request count"). It seals and uploads each
    copy as soon as its key arrives, not after all keys have arrived. A consumer
@@ -654,10 +666,11 @@ sealed copies are signed, so a compiling job can trust only what
    waited for at once, so it cannot hold the others up.
 3. `velnor-ci sources seal --into <dir>` writes, for each key, a tar of
    that job's stage directory, `git/db`, `registry/index` and `registry/cache`
-   under `$RUNNER_TEMP/velnor-sources/<job key>` (an
-   offline fetch needs the index cache entries to resolve crates), and the
-   release-asset files that job declares, encrypted in 64 KiB chunks with
-   the `ring` crate. The producer makes an ephemeral X25519 key pair and
+   under `$RUNNER_TEMP/velnor-sources/<job key>` without the crates.io
+   directories (cargo needs the index cache entries of a private registry to
+   resolve its crates), and the release-asset files that job declares,
+   compressed with zstd and then encrypted in 64 KiB chunks with the `ring`
+   crate. The producer makes an ephemeral X25519 key pair and
    computes a shared secret with the job's public key (a low-order point is
    refused). HKDF-SHA256 takes that shared secret as input keying material, the
    ephemeral public key followed by the job's public key as salt, and
@@ -666,7 +679,7 @@ sealed copies are signed, so a compiling job can trust only what
    prefix, a 4-byte big-endian chunk counter that starts at 0, and one final
    byte that is 1 for the last chunk only, so a truncated file does not
    decrypt. The authenticated data of every chunk is the header
-   `VELNOR-SEAL-2` and a newline, then the ephemeral public key. The sealed
+   `VELNOR-SEAL-3` and a newline, then the ephemeral public key. The sealed
    file is that header, the ephemeral public key and the chunks. The producer
    signs the ciphertext with Ed25519, using `sources_signing_key`, over a
    domain tag (`velnor-private-sources-v1`) and the fields job key (the job id
@@ -709,7 +722,9 @@ sealed copies are signed, so a compiling job can trust only what
    SHA-256 of each asset again. Before it installs anything it refuses a `registry` or `git` directory of
    `$CARGO_HOME` that is a link and deletes any restored `registry/src` and
    `git/checkouts`, which Cargo unpacks again from `registry/cache` and
-   `git/db`. An empty bundle means the tokenless path.
+   `git/db`. A tree that the bundle holds replaces the job's tree, except that
+   the job's crates.io directories in `registry/index` and `registry/cache`
+   stay. An empty bundle changes nothing and means the tokenless path.
 
 The signing key lives only in `private-sources`, whose memory repository code
 never reaches. Repository code in job A can upload a forged copy under job B's
@@ -723,7 +738,10 @@ already holds in plaintext, and cannot decrypt another job's copy or another
 run's. Nothing secret travels through a job output or an expression.
 
 Request count. Backoff from 5 seconds doubling to 60 seconds, with a factor of
-0.75 to 1, gives at most 23 polls in 15 minutes. A typical wait of under a
+0.75 to 1, gives at most 23 polls in 15 minutes. The faster polls of the first
+2 minutes are not part of this worst case: they are spent only while at least
+500 requests remain, about 25 more per waiting job, so a run near the limit
+polls at the slower pace. A typical wait of under a
 minute costs few of them. While `private-sources` has no runner, `sources open`
 lists the jobs at 5 seconds doubling to 2 minutes, at most 34 listings an hour
 at jitter 0, each up to 2 requests. The first step of `private-sources` reads
@@ -867,7 +885,7 @@ and no key; a fetch with a token never leaves the sealed toolchain. The restore 
 with today's keys and privacy condition; the `actions/cache/save` of the same
 job keeps reading `steps.sources_<slug>.outputs.cache-hit`, and
 `VELNOR_SOURCES_RESTORED` reads the same step. On a hit the restored registry
-leaves nothing to download, and `fetch --anonymous` finds it all offline.
+leaves nothing to download.
 
 The `keygen`, `velnor-key`, `open` and `fetch --anonymous` steps carry the
 same trust condition as the `private-sources` gate: the event, fork and bot
@@ -876,9 +894,12 @@ checks, named exactly: the head repository is this repository, and `github.actor
 one shared expression. When the condition is false, `private-sources` is
 skipped, no copy will exist, and the job must not wait for one: it skips those
 steps and takes today's tokenless path: the privacy-gated restores, then
-`velnor-ci fetch --anonymous` (`cargo fetch --locked --offline`), which can
-still succeed for a root with no private dependency. `fetch --anonymous` carries
-no trust condition of its own, because it makes no request and refuses a token.
+`velnor-ci fetch --anonymous` (`cargo fetch --locked`, without a credential),
+which can still succeed for a root with no private dependency. `fetch
+--anonymous` carries no trust condition of its own, because it refuses a token
+and runs with a Cargo home and a `HOME` that hold no credential, and it refuses
+a registry token in any configuration file Cargo would read from the checkout or
+its parents.
 The gate also
 needs the job to be in the recipient set, which a running consumer always is,
 because it is selected by the plan, so no separate recipient-set term is added
@@ -899,12 +920,12 @@ environment is `GITHUB_TOKEN`, `VELNOR_API_URL` and
 the queue-entry lookups of `velnor-ci private-token-allowed`, and it runs
 before any repository code. The
 tokenless fallback is one sequence everywhere in this document: the
-privacy-gated restores, then `cargo fetch --locked --offline`. On a fork pull
+privacy-gated restores, then `velnor-ci fetch --anonymous`. On a fork pull
 request, a bot's pull request and a refused merge queue entry the restores are
 skipped, so when `private_base_caches` is enabled nothing private is restored
-and the job builds only what the non-private caches provide, offline. Without
-`private_base_caches`, the restore may use the shared base caches. A root with no private dependency
-succeeds only when those caches hold every crate.
+and the job has only what the non-private caches provide and what it can
+download without a credential. Without `private_base_caches`, the restore may
+use the shared base caches.
 
 Token skip. Each token is skipped only when everything it covers hit. The
 sources token is skipped (`private_steps::unless_hit`) only when every cached
@@ -912,18 +933,20 @@ root hit; one missing root mints it. The asset token is skipped only when every
 asset hit (`release_asset_steps` `any_miss`); one missing asset mints it. The
 two tokens are independent.
 
-The fetch runs `cargo fetch --locked --offline` with the guarded
-environment of today's fetch and no token: registry crates come from the opened
-registry `index`, `cache` and `src` (or the restored Sources), and git sources come from
-the opened `git/db`, so a consumer downloads nothing again. A crate or private
-git dependency that the bundle and the restore both lack fails closed. The
-bundle is larger by the registry crates; it is still one artifact per job with
-1 day of retention. The fetch is not "no
+The fetch runs `cargo fetch --locked` with the guarded environment of the
+token fetch and no token. Its `CARGO_HOME` is a fresh directory that links only
+`registry/` and `git/` of the job's Cargo home, and its `HOME` is that
+directory, so `credentials.toml`, `.netrc` and the global git configuration are
+not read. Private sources come from the opened trees or the restored Sources;
+cargo downloads nothing that they hold at the locked revision. A private
+dependency that both lack fails closed, because no credential exists. Public
+crates that both lack are downloaded and checked against the lock file. The
+bundle is one artifact per job with 1 day of retention. The fetch is not "no
 repository code": cargo reads the checkout's manifests, and `fetch_home.rs`
 vets `.cargo/config.toml` (and the other cargo config files) before cargo
-runs. Every later cargo command runs offline, as today. When the bundle is
-empty (a trusted event where the token was withheld), the job takes today's
-tokenless path: the restores, then `cargo fetch --locked --offline`.
+runs. Every later cargo command runs offline. When the bundle is
+empty (a trusted event where the token was withheld), the job takes the
+tokenless path: the restores, then `velnor-ci fetch --anonymous`.
 
 No job other than `private-sources` references `private_key` or
 `sources_signing_key`, and no compiling job references any secret for this

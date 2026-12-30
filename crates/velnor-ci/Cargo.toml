@@ -37,7 +37,7 @@ serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = { version = "=1.0.157" }
 libc = "=0.2.191"
 nix = { version = "=0.32.0", default-features = false, features = ["signal", "fs", "dir", "user", "resource", "socket", "poll", "process"] }
-rustix = { version = "=1.1.6", default-features = false, features = ["process", "std"] }
+rustix = { version = "=1.1.6", default-features = false, features = ["fs", "process", "std"] }
 signal-hook = { version = "=0.4.6", default-features = false, features = ["iterator"] }
 velnor-gen = { version = "=0.1.143", path = "../velnor-gen" }
 velnor-model = { version = "=0.0.0", path = "../velnor-model" }
@@ -54,6 +54,7 @@ tar = { version = "=0.4.47", default-features = false }
 x25519-dalek = { version = "=3.0.0", default-features = false, features = ["static_secrets", "zeroize"] }
 toml = { version = "=1.2.3" }
 zip = { workspace = true }
+zstd = { version = "=0.14.6", default-features = false, features = ["zstdmt"] }
 # Selects zip's pure-Rust deflate backend through feature unification; the archive is read through `zip`.
 flate2 = { version = "=1.1.11", default-features = false, features = ["rust_backend"] }
 

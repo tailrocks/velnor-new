@@ -1,0 +1,135 @@
+// SPDX-FileCopyrightText: 2026 Alexey Zhokhov
+// SPDX-License-Identifier: Apache-2.0
+
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+
+use super::world::{TestResult, World, recipients, stderr, write};
+
+const SPARSE: &str = "index.crates.io-1949cf8c6b5b557f";
+const GIT_INDEX: &str = "github.com-1ecc6299db9ec823";
+const PRIVATE: &str = "crates.acme.example-0123456789abcdef";
+const LARGE: usize = 1 << 20;
+
+fn registry_file(cargo: &Path, tree: &str, registry: &str) -> std::path::PathBuf {
+    cargo.join(format!("registry/{tree}/{registry}/file"))
+}
+
+#[test]
+fn handoff_carries_only_private_sources_compressed_and_keeps_the_restored_crates_io() -> TestResult
+{
+    let world = World::new("handoff-private-only");
+    let sealer = world.job("sealer")?;
+    let a = world.job("test-a")?;
+    for tree in ["index", "cache"] {
+        for registry in [SPARSE, GIT_INDEX, PRIVATE] {
+            write(&registry_file(&sealer.cargo(), tree, registry), b"producer")?;
+        }
+        write(&registry_file(&a.cargo(), tree, SPARSE), b"restored")?;
+        write(
+            &registry_file(&a.cargo(), tree, "stale.example-1111111111111111"),
+            b"restored",
+        )?;
+    }
+    write(
+        &sealer.cargo().join("git/db/dep-1/objects/pack/big.pack"),
+        &vec![0_u8; LARGE],
+    )?;
+    world.keygen(&a)?;
+    assert!(
+        world
+            .stage(&sealer, "test-a", &sealer.cargo())?
+            .status
+            .success()
+    );
+    let outcome = world.seal(&sealer, &recipients(&[("test-a", "test-a", 30, &[])]), &[])?;
+    assert!(outcome.status.success(), "{}", stderr(&outcome));
+    let size = fs::metadata(
+        sealer
+            .dir
+            .join("out/velnor-sources-test-a-1/sources.sealed"),
+    )?
+    .len();
+    assert!(size < 64 * 1024, "{size} bytes for {LARGE} bytes of zeros");
+    let opened = world.open(&a, "test-a", &[])?;
+    assert!(opened.status.success(), "{}", stderr(&opened));
+    let cargo = a.cargo();
+    for tree in ["index", "cache"] {
+        assert_eq!(fs::read(registry_file(&cargo, tree, SPARSE))?, b"restored");
+        assert!(!registry_file(&cargo, tree, GIT_INDEX).exists(), "{tree}");
+        assert_eq!(fs::read(registry_file(&cargo, tree, PRIVATE))?, b"producer");
+        assert!(
+            !registry_file(&cargo, tree, "stale.example-1111111111111111").exists(),
+            "{tree}"
+        );
+    }
+    assert_eq!(
+        fs::read(cargo.join("git/db/dep-1/objects/pack/big.pack"))?,
+        vec![0_u8; LARGE]
+    );
+    Ok(())
+}
+
+#[test]
+fn handoff_without_a_private_registry_still_drops_stale_registries_and_keeps_crates_io()
+-> TestResult {
+    let world = World::new("handoff-no-private-registry");
+    let sealer = world.job("sealer")?;
+    let a = world.job("test-a")?;
+    for tree in ["index", "cache"] {
+        write(&registry_file(&sealer.cargo(), tree, SPARSE), b"producer")?;
+        write(&registry_file(&a.cargo(), tree, SPARSE), b"restored")?;
+        write(&registry_file(&a.cargo(), tree, PRIVATE), b"restored")?;
+    }
+    world.keygen(&a)?;
+    assert!(
+        world
+            .stage(&sealer, "test-a", &sealer.cargo())?
+            .status
+            .success()
+    );
+    let outcome = world.seal(&sealer, &recipients(&[("test-a", "test-a", 30, &[])]), &[])?;
+    assert!(outcome.status.success(), "{}", stderr(&outcome));
+    let opened = world.open(&a, "test-a", &[])?;
+    assert!(opened.status.success(), "{}", stderr(&opened));
+    for tree in ["index", "cache"] {
+        assert_eq!(
+            fs::read(registry_file(&a.cargo(), tree, SPARSE))?,
+            b"restored"
+        );
+        assert!(!registry_file(&a.cargo(), tree, PRIVATE).exists(), "{tree}");
+    }
+    Ok(())
+}
+
+#[test]
+fn handoff_stage_clones_files_with_their_modes_and_leaves_the_source_alone() -> TestResult {
+    let world = World::new("handoff-stage-clone");
+    let sealer = world.job("sealer")?;
+    let db = sealer.cargo().join("git/db/dep-1");
+    for (name, mode) in [("pack", 0o444), ("hook", 0o755), ("head", 0o644)] {
+        write(&db.join(name), name.as_bytes())?;
+        fs::set_permissions(db.join(name), fs::Permissions::from_mode(mode))?;
+    }
+    let staged = world.stage(&sealer, "test-a", &sealer.cargo())?;
+    assert!(staged.status.success(), "{}", stderr(&staged));
+    let report = String::from_utf8(staged.stdout)?;
+    let counts: Vec<u32> = report
+        .split_whitespace()
+        .filter_map(|word| word.parse().ok())
+        .collect();
+    assert_eq!(counts.iter().sum::<u32>(), 3, "{report}");
+    let copy = sealer.temp().join("velnor-sources/test-a/git/db/dep-1");
+    for (name, mode) in [("pack", 0o444), ("hook", 0o755), ("head", 0o644)] {
+        assert_eq!(fs::read(copy.join(name))?, name.as_bytes());
+        assert_eq!(
+            fs::metadata(copy.join(name))?.permissions().mode() & 0o777,
+            mode,
+            "{name}"
+        );
+    }
+    fs::write(copy.join("head"), "changed in the stage")?;
+    assert_eq!(fs::read(db.join("head"))?, b"head");
+    Ok(())
+}

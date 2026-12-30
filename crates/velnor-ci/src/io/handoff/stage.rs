@@ -9,6 +9,7 @@ use std::path::Path;
 use crate::cli::SourcesStageArgs;
 use crate::error::CiError;
 use crate::handoff::CARGO_TREES;
+use crate::io::clone_file::Clones;
 
 pub(super) fn run(args: &SourcesStageArgs) -> Result<String, CiError> {
     let temp = super::runner_temp()?;
@@ -30,6 +31,7 @@ pub(super) fn run(args: &SourcesStageArgs) -> Result<String, CiError> {
         )));
     }
     let partial = parent.join(super::unique(".partial"));
+    let mut clones = Clones::default();
     let copied = fs::DirBuilder::new()
         .mode(0o700)
         .create(&partial)
@@ -37,7 +39,7 @@ pub(super) fn run(args: &SourcesStageArgs) -> Result<String, CiError> {
             if args.empty {
                 Ok(())
             } else {
-                copy_trees(&cargo, &partial)
+                copy_trees(&cargo, &partial, &mut clones)
             }
         })
         .and_then(|()| fs::rename(&partial, &stage));
@@ -45,14 +47,20 @@ pub(super) fn run(args: &SourcesStageArgs) -> Result<String, CiError> {
         drop(fs::remove_dir_all(&partial));
         return Err(fail(&format!("stage {}", args.job_key), e));
     }
-    Ok(format!("Staged {} for {}\n", stage.display(), args.job_key))
+    Ok(format!(
+        "Staged {} for {}: {} files cloned, {} copied\n",
+        stage.display(),
+        args.job_key,
+        clones.cloned,
+        clones.copied
+    ))
 }
 
-fn copy_trees(cargo: &Path, stage: &Path) -> io::Result<()> {
+fn copy_trees(cargo: &Path, stage: &Path, clones: &mut Clones) -> io::Result<()> {
     for tree in CARGO_TREES {
         let from = cargo.join(tree);
         match fs::symlink_metadata(&from) {
-            Ok(meta) if meta.is_dir() => copy_tree(&from, &stage.join(tree))?,
+            Ok(meta) if meta.is_dir() => copy_tree(&from, &stage.join(tree), clones)?,
             Ok(_) => return Err(not_plain(&from)),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => return Err(e),
@@ -68,7 +76,7 @@ fn not_plain(path: &Path) -> io::Error {
     ))
 }
 
-fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
+fn copy_tree(from: &Path, to: &Path, clones: &mut Clones) -> io::Result<()> {
     fs::create_dir_all(to)?;
     for entry in fs::read_dir(from)? {
         let entry = entry?;
@@ -76,9 +84,9 @@ fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
         let target = to.join(entry.file_name());
         let kind = fs::symlink_metadata(&path)?.file_type();
         if kind.is_dir() {
-            copy_tree(&path, &target)?;
+            copy_tree(&path, &target, clones)?;
         } else if kind.is_file() {
-            fs::copy(&path, &target)?;
+            clones.file(&path, &target)?;
         } else {
             return Err(not_plain(&path));
         }

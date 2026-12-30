@@ -5,6 +5,7 @@ mod derived;
 mod hold;
 mod isolation;
 mod keys;
+mod private_only;
 mod queued;
 mod refusals;
 mod rerun;
@@ -35,10 +36,25 @@ pub(crate) fn asset_argument(digest: &str) -> String {
     format!("acme/lib,v1,tool.bin,{digest},vendor")
 }
 
+fn incompressible(length: usize) -> Vec<u8> {
+    let mut state = 0x9e37_79b9_u32;
+    std::iter::repeat_with(|| {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        state.to_le_bytes()[0]
+    })
+    .take(length)
+    .collect()
+}
+
 pub(crate) fn fill_cargo_home(cargo: &Path, name: &str) -> TestResult {
     let db = cargo.join(format!("git/db/{name}"));
     write(&db.join("HEAD"), b"ref: refs/heads/main\n")?;
-    write(&db.join("objects/pack/big.pack"), &vec![7_u8; 100 * 1024])?;
+    write(
+        &db.join("objects/pack/big.pack"),
+        &incompressible(100 * 1024),
+    )?;
     fs::create_dir_all(db.join("refs/heads"))?;
     write(
         &cargo.join(format!("registry/index/idx/.cache/ab/{name}")),

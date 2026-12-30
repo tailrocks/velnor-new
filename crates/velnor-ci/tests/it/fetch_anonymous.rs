@@ -55,26 +55,49 @@ fn run(
 }
 
 #[test]
-fn fetch_anonymous_a_git_dependency_and_a_registry_crate_in_the_home_fetch_with_the_network_unreachable()
--> TestResult {
+fn fetch_anonymous_sees_the_home_sources_through_a_home_without_credentials() -> TestResult {
     let fixture = Fixture::new("fetch-anonymous-present", 0)?;
+    let root = fixture.repo.root();
+    let log = root.join("log");
     offline_cargo(&fixture)?;
     fill(&fixture, true, true)?;
-    let (output, api) = run(&fixture, None)?;
+    let home = root.join(HOME);
+    for file in ["credentials.toml", "credentials"] {
+        fs::write(home.join(file), "token")?;
+    }
+    for file in [".netrc", ".gitconfig"] {
+        fs::write(root.join("home").join(file), "secret")?;
+    }
+    script(
+        &root.join("trusted/bin/cargo"),
+        &format!(
+            "env > {log}/cargo.env\necho \"$*\" > {log}/cargo.args\nfor file in \"$CARGO_HOME/credentials.toml\" \"$CARGO_HOME/credentials\" \"$HOME/.netrc\" \"$HOME/.gitconfig\"; do [ ! -e \"$file\" ] || exit 9; done\n[ -d \"$CARGO_HOME/git/db/dep-1\" ] && [ -f \"$CARGO_HOME/registry/index/idx/.cache/ab/crate\" ] && [ -f \"$CARGO_HOME/registry/cache/idx/crate-1.crate\" ] || exit 101\necho new > \"$CARGO_HOME/registry/cache/idx/public-1.crate\"\nmkdir \"$CARGO_HOME/git/db/public-1\"",
+            log = log.display()
+        ),
+    )?;
+    let api = serve(204)?;
+    let output = fixture.run_arguments(
+        &api,
+        None,
+        None,
+        &["--anonymous", "--manifest-path", "Cargo.toml"],
+        &[
+            ("CARGO_REGISTRIES_X_TOKEN", "leak"),
+            ("CARGO_REGISTRY_TOKEN", "leak"),
+            ("GITHUB_TOKEN", "leak"),
+            ("SSH_AUTH_SOCK", "leak"),
+        ],
+    );
     assert!(output.status.success(), "{output:?}");
     assert_eq!(
         fixture.log("cargo.args").trim(),
-        "fetch --locked --manifest-path Cargo.toml --offline"
+        "fetch --locked --manifest-path Cargo.toml --config net.offline=false"
     );
     let environment = fixture.log("cargo.env");
-    for wanted in [
-        "GIT_ALLOW_PROTOCOL=https",
-        "core.hooksPath",
-        "HTTPS_PROXY=http://127.0.0.1:9",
-    ] {
+    for wanted in ["GIT_ALLOW_PROTOCOL=https", "core.hooksPath"] {
         assert!(environment.contains(wanted), "{wanted}\n{environment}");
     }
-    for forbidden in ["extraheader", "insteadOf", "AUTHORIZATION"] {
+    for forbidden in ["extraheader", "insteadOf", "AUTHORIZATION", "leak"] {
         assert!(
             !environment.contains(forbidden),
             "{forbidden}\n{environment}"
@@ -90,6 +113,8 @@ fn fetch_anonymous_a_git_dependency_and_a_registry_crate_in_the_home_fetch_with_
     ] {
         assert!(environment.contains(wanted), "{wanted}\n{environment}");
     }
+    assert!(home.join("registry/cache/idx/public-1.crate").is_file());
+    assert!(home.join("git/db/public-1").is_dir());
     assert!(
         api.requests.lock().map_err(|e| e.to_string())?.is_empty(),
         "nothing is revoked"
@@ -133,7 +158,7 @@ fn fetch_anonymous_uses_an_installed_toolchain_when_the_project_toolchain_is_uni
     assert!(output.status.success(), "{output:?}");
     assert_eq!(
         fixture.log("installed-cargo.args").trim(),
-        "fetch --locked --manifest-path Cargo.toml --offline"
+        "fetch --locked --manifest-path Cargo.toml --config net.offline=false"
     );
     assert!(fixture.log("rustup.args").contains("show active-toolchain"));
     assert!(fixture.log("rustup.args").contains("which cargo"));
@@ -152,8 +177,7 @@ fn fetch_anonymous_uses_an_installed_toolchain_when_the_project_toolchain_is_uni
 }
 
 #[test]
-fn fetch_anonymous_a_git_dependency_or_a_registry_crate_the_home_lacks_fails_closed() -> TestResult
-{
+fn fetch_anonymous_fails_without_revoking_when_cargo_cannot_get_a_dependency() -> TestResult {
     for (git, registry, label) in [
         (false, true, "git"),
         (true, false, "registry"),
@@ -166,7 +190,8 @@ fn fetch_anonymous_a_git_dependency_or_a_registry_crate_the_home_lacks_fails_clo
         assert!(!output.status.success(), "{label}");
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(
-            stderr.contains("cargo fetch for") && stderr.contains("lack a dependency"),
+            stderr.contains("cargo fetch for")
+                && stderr.contains("a private dependency is not in the opened sources"),
             "{label}: {stderr}"
         );
         assert!(!stderr.contains("fork"), "{label}: {stderr}");
@@ -221,5 +246,23 @@ fn fetch_anonymous_a_stage_directory_under_the_runner_temp_is_a_cargo_home_for_t
             home.display()
         );
     }
+    Ok(())
+}
+
+#[test]
+fn fetch_anonymous_refuses_a_registry_token_in_a_config_cargo_would_read() -> TestResult {
+    let fixture = Fixture::new("fetch-anonymous-config-token", 0)?;
+    offline_cargo(&fixture)?;
+    fill(&fixture, true, true)?;
+    let config = fixture.repo.root().join(".cargo");
+    fs::create_dir_all(&config)?;
+    fs::write(
+        config.join("config.toml"),
+        "[registries.acme]\ntoken = \"abc\"\n",
+    )?;
+    let (output, _) = run(&fixture, None)?;
+    assert!(!output.status.success(), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("holds a registry token"));
+    assert_eq!(fixture.log("cargo.args"), "");
     Ok(())
 }
