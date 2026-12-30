@@ -144,21 +144,26 @@ pub(super) fn base_files(
 ) -> BTreeMap<RepoPath, String> {
     let mut kept = BTreeMap::new();
     let mut bytes = 0;
-    for path in wanted {
-        let object = format!("{base}:{}", path.as_str());
-        let Some(text) = git(root, &["show", &object])
-            .ok()
-            .and_then(|bytes| String::from_utf8(bytes).ok())
-        else {
-            continue;
+    let mut capped = false;
+    let parsed = batch_blobs(root, base, wanted, |path, kind, content| {
+        if capped || kind != "blob" {
+            return;
+        }
+        let Ok(text) = std::str::from_utf8(content) else {
+            return;
         };
         bytes += text.len();
         if bytes > BASE_BYTES_CAP {
-            break;
+            capped = true;
+            return;
         }
-        kept.insert(path.clone(), text);
+        kept.insert(path.clone(), text.to_owned());
+    });
+    if parsed.is_some() {
+        kept
+    } else {
+        BTreeMap::new()
     }
-    kept
 }
 
 pub(super) fn unplain_paths(root: &Path, base: &str) -> Result<BTreeSet<RepoPath>, CiError> {
@@ -219,8 +224,27 @@ fn in_place(meta: &str) -> bool {
 }
 
 fn plain_blobs(root: &Path, revision: &str, paths: &[RepoPath]) -> BTreeSet<RepoPath> {
+    let mut plain = BTreeSet::new();
+    let parsed = batch_blobs(root, revision, paths, |path, kind, bytes| {
+        if kind == "blob" && is_plain_source(path, bytes) {
+            plain.insert(path.clone());
+        }
+    });
+    if parsed.is_some() {
+        plain
+    } else {
+        BTreeSet::new()
+    }
+}
+
+fn batch_blobs(
+    root: &Path,
+    revision: &str,
+    paths: &[RepoPath],
+    mut visit: impl FnMut(&RepoPath, &str, &[u8]),
+) -> Option<()> {
     if paths.is_empty() {
-        return BTreeSet::new();
+        return Some(());
     }
     let mut input = String::new();
     for path in paths {
@@ -233,13 +257,15 @@ fn plain_blobs(root: &Path, revision: &str, paths: &[RepoPath]) -> BTreeSet<Repo
         root,
         &["cat-file", "-Z", "--batch"],
         input.as_bytes(),
-        |stdout| read_plain_blobs(stdout, paths),
+        |stdout| read_batch(stdout, paths, &mut visit),
     )
-    .unwrap_or_default()
 }
 
-fn read_plain_blobs(mut stdout: impl BufRead, paths: &[RepoPath]) -> Option<BTreeSet<RepoPath>> {
-    let mut plain = BTreeSet::new();
+fn read_batch(
+    mut stdout: impl BufRead,
+    paths: &[RepoPath],
+    visit: &mut impl FnMut(&RepoPath, &str, &[u8]),
+) -> Option<()> {
     let mut header = Vec::new();
     let mut bytes = Vec::new();
     for path in paths {
@@ -257,14 +283,15 @@ fn read_plain_blobs(mut stdout: impl BufRead, paths: &[RepoPath]) -> Option<BTre
         let size = size.parse::<u64>().ok()?;
         bytes.clear();
         stdout.by_ref().take(size).read_to_end(&mut bytes).ok()?;
+        if u64::try_from(bytes.len()).ok()? != size {
+            return None;
+        }
         let mut delimiter = [0];
         stdout.read_exact(&mut delimiter).ok()?;
         if delimiter != [0] {
             return None;
         }
-        if kind == "blob" && is_plain_source(path, &bytes) {
-            plain.insert(path.clone());
-        }
+        visit(path, kind, &bytes);
     }
-    stdout.fill_buf().ok()?.is_empty().then_some(plain)
+    stdout.fill_buf().ok()?.is_empty().then_some(())
 }
