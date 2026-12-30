@@ -8,7 +8,7 @@ use velnor_model::{
 
 use crate::base_steps::base_age;
 use crate::gate::{MERGE_GROUP_ASKED_ON, PLAN_STEP, REPLAN_STEP};
-use crate::pinned_actions::{MR_BOXINGTON, MR_BOXINGTON_V174};
+use crate::pinned_actions::{MR_BOXINGTON, MR_BOXINGTON_V110, mr_boxington_locked_off};
 use crate::release_steps::shell_word;
 use crate::rules::{MAX_RUN_CHARACTERS, RenderedStep, Value};
 use crate::steps::PREPARE_STEP;
@@ -291,12 +291,12 @@ pub(crate) fn mbx_pin_step() -> RenderedStep {
 }
 
 pub(crate) fn mbx_remote_step(from_pin: bool, use_current_pin: bool) -> RenderedStep {
-    use crate::rules::Value;
     let pin = if use_current_pin {
-        MR_BOXINGTON_V174
+        MR_BOXINGTON_V110
     } else {
         MR_BOXINGTON
     };
+    let locked = mr_boxington_locked_off(use_current_pin);
     let text = |key: &str, value: &str| (key.to_owned(), Value::Text(value.to_owned()));
     let expr = |key: &str, value: &str| (key.to_owned(), Value::Expr(value.to_owned()));
     let version = if from_pin {
@@ -311,8 +311,7 @@ pub(crate) fn mbx_remote_step(from_pin: bool, use_current_pin: bool) -> Rendered
         name: "Set up the mbx cache".to_owned(),
         uses: Some(format!("{}@{}", pin.action, pin.commit)),
         uses_comment: Some(pin.tag.to_owned()),
-        // The action's post step inherits this, so a failed export or save
-        // does not fail the Cargo lane that ran the build.
+        // The action's post step inherits this, so save failures do not fail the lane.
         continue_on_error: true,
         with: vec![
             text("backend", "github"),
@@ -329,7 +328,10 @@ pub(crate) fn mbx_remote_step(from_pin: bool, use_current_pin: bool) -> Rendered
             // save by the action's built-in rule, which needs no input.
             text("save-on-protected-branch", "false"),
             text("save-on-workflow-dispatch", "false"),
-        ],
+        ]
+        .into_iter()
+        .chain(locked.iter().map(|key| text(key, "false")))
+        .collect(),
         ..RenderedStep::configured()
     }
 }

@@ -7,8 +7,8 @@ use std::path::Path;
 use anyhow::{Context, Result};
 
 use super::artifact_support::{
-    Env, JOB_RUN, OLD_JOB, entries_of, read_file, run_job, run_job_env, spawn_job, wait_until,
-    write_file, zip_of, zip_stored,
+    Env, JOB_RUN, OLD_JOB, entries_of, error_lines, read_file, run_job, run_job_env, spawn_job,
+    wait_until, write_file, zip_of, zip_stored,
 };
 use super::exec_support::Scratch;
 use super::fake_results::FakeResults;
@@ -266,7 +266,7 @@ async fn tildes_resolve_from_the_home_the_runner_inherited() -> Result<()> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_download_path_with_a_leading_tilde_is_joined_to_the_home_text() -> Result<()> {
+async fn a_download_path_with_a_leading_tilde_glued_to_a_name_is_refused() -> Result<()> {
     let fake = FakeResults::start().await?;
     fake.seed("bundle", JOB_RUN, OLD_JOB, zip_of(&[("a.txt", b"home")])?)?;
     let scratch = Scratch::new()?;
@@ -283,9 +283,15 @@ async fn a_download_path_with_a_leading_tilde_is_joined_to_the_home_text() -> Re
             ..Env::default()
         },
     )?;
-    assert_eq!(ran.code, Some(0), "{}", ran.stdout);
-    assert_eq!(read_file(format!("{home_text}cache/a.txt"))?, b"home");
-    std::fs::remove_dir_all(format!("{home_text}cache"))?;
+    assert_eq!(ran.code, Some(1), "{}", ran.stdout);
+    assert!(
+        error_lines(&ran.stdout)
+            .iter()
+            .any(|line| line.contains(&format!("{home_text}cache"))),
+        "{}",
+        ran.stdout
+    );
+    assert!(!Path::new(&format!("{home_text}cache")).exists());
     Ok(())
 }
 

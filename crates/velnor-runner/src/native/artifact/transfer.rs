@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileContributor: tailrocks/velnor-legacy@1b9fc0388925d21ff44ba1be5027684c38c8e4c9 crates/velnor-runner/src/protocol.rs
 
-use std::path::Path;
+use std::fs::File;
+use std::io::SeekFrom;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
 use reqwest::header::{CONTENT_LENGTH, CONTENT_TYPE};
 use ring::digest::{Context as Sha256, SHA256};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 use tokio::sync::watch;
 use tokio::time::Instant;
 
@@ -75,10 +76,14 @@ async fn watched(
         .map_err(|error| put_failure(&error))
 }
 
-pub(super) async fn put_blob(url: &str, path: &Path, size: u64) -> Result<()> {
+pub(super) async fn put_blob(url: &str, source: &File, size: u64) -> Result<()> {
     validate_authenticated_url(url).context("validate the artifact upload URL")?;
     attempts(blob(), Mode::BlobUpload, || async {
-        let file = tokio::fs::File::open(path)
+        let cloned = source
+            .try_clone()
+            .map_err(|error| Failure::fatal(anyhow::Error::new(error).context("open the zip")))?;
+        let mut file = tokio::fs::File::from_std(cloned);
+        file.seek(SeekFrom::Start(0))
             .await
             .map_err(|error| Failure::fatal(anyhow::Error::new(error).context("open the zip")))?;
         let (sent, progress) = watch::channel(0_u64);
@@ -137,18 +142,10 @@ async fn before<T>(
 
 async fn receive(
     response: &mut reqwest::Response,
-    destination: &Path,
+    file: &mut tokio::fs::File,
     limit: u64,
     idle: Duration,
 ) -> Result<String, Failure> {
-    let mut file = tokio::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(destination)
-        .await
-        .map_err(|error| Failure::fatal(anyhow::Error::new(error).context("create the zip")))?;
     let mut hash = Sha256::new(&SHA256);
     let mut received = 0_u64;
     let mut deadline = Instant::now() + idle;
@@ -207,7 +204,7 @@ async fn get(url: &str) -> Result<reqwest::Response, Failure> {
     Ok(response)
 }
 
-pub(super) async fn fetch_blob(url: &str, destination: &Path, limit: u64) -> Result<Fetched> {
+pub(super) async fn fetch_blob(url: &str, destination: &File, limit: u64) -> Result<Fetched> {
     validate_authenticated_url(url).context("validate the artifact download URL")?;
     attempts(blob(), Mode::BlobDownload, || async {
         let mut response = get(url).await?;
@@ -221,7 +218,17 @@ pub(super) async fn fetch_blob(url: &str, destination: &Path, limit: u64) -> Res
             });
         }
         let raw_name = raw_name(url, response.headers()).map_err(Failure::fatal)?;
-        let sha256 = receive(&mut response, destination, limit, call_timeout()).await?;
+        let cloned = destination
+            .try_clone()
+            .map_err(|error| Failure::fatal(anyhow::Error::new(error).context("create the zip")))?;
+        let mut file = tokio::fs::File::from_std(cloned);
+        file.set_len(0)
+            .await
+            .map_err(|error| Failure::fatal(anyhow::Error::new(error).context("create the zip")))?;
+        file.seek(SeekFrom::Start(0))
+            .await
+            .map_err(|error| Failure::fatal(anyhow::Error::new(error).context("create the zip")))?;
+        let sha256 = receive(&mut response, &mut file, limit, call_timeout()).await?;
         Ok(Fetched { sha256, raw_name })
     })
     .await
@@ -308,9 +315,10 @@ mod tests {
                 .get(serve(vec![(size, Duration::ZERO)]).await?)
                 .send()
                 .await?;
+            let mut writer = tokio::fs::File::from_std(sink.try_clone()?);
             let outcome = tokio::time::timeout(
                 Duration::from_secs(5),
-                receive(&mut response, &fifo, LIMIT, IDLE),
+                receive(&mut response, &mut writer, LIMIT, IDLE),
             )
             .await;
             drain(sink, Duration::ZERO);
@@ -339,8 +347,9 @@ mod tests {
         let sink = full_sink(&fifo)?;
         tokio::time::sleep(Duration::from_millis(200)).await;
         let mut response = http_client()?.get(serve(parts).await?).send().await?;
+        let mut writer = tokio::fs::File::from_std(sink.try_clone()?);
         drain(sink, drain_after);
-        Ok(receive(&mut response, &fifo, LIMIT, WINDOW).await)
+        Ok(receive(&mut response, &mut writer, LIMIT, WINDOW).await)
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

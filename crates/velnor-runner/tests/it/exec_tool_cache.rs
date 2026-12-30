@@ -1,12 +1,21 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 
 use crate::exec_builder::{bounded, finished, job, run, write_job};
 use crate::exec_support::Scratch;
+
+struct Restore(PathBuf);
+
+impl Drop for Restore {
+    fn drop(&mut self) {
+        let _ = std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o755));
+    }
+}
 
 const VARIABLES: [&str; 3] = [
     "RUNNER_TOOL_CACHE",
@@ -111,5 +120,31 @@ fn a_tool_cache_that_is_not_utf8_is_refused_when_the_job_starts() -> Result<()> 
         );
         assert!(!ran.stdout.contains("cache="), "{}", ran.stdout);
     }
+    Ok(())
+}
+
+#[test]
+fn an_unopenable_tool_cache_root_fails_the_job_before_the_first_step() -> Result<()> {
+    if rustix::process::geteuid().is_root() {
+        bail!("the directory permission below does not bind root; run the test as a normal user");
+    }
+    let scratch = Scratch::new()?;
+    let message = job(vec![run("s", "echo cache=$RUNNER_TOOL_CACHE")]);
+    let path = write_job(&scratch, &message)?;
+    let directory = scratch.work_dir().join("sealed-tool-cache");
+    std::fs::create_dir_all(&directory)?;
+    let _restore = Restore(directory.clone());
+    std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o000))?;
+    let mut command = bounded(&scratch, &path);
+    command.env("RUNNER_TOOL_CACHE", &directory);
+    let ran = finished(command)?;
+    assert_ne!(ran.code, Some(0), "{}{}", ran.stdout, ran.stderr);
+    assert!(
+        ran.stdout
+            .contains(&directory.to_string_lossy().to_string()),
+        "{}",
+        ran.stdout
+    );
+    assert!(!ran.stdout.contains("job succeeded"), "{}", ran.stdout);
     Ok(())
 }

@@ -15,6 +15,7 @@ mod mirror;
 mod mismatch;
 pub(crate) mod proto;
 mod publish;
+mod purge_seam;
 mod readable;
 mod remote;
 mod repair;

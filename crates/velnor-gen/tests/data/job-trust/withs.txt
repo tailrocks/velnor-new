@@ -399,6 +399,7 @@ jdx/mr-boxington-action.cache-generation=velnor-mbx-{n}.{n}.{n}-share-out-dir-di
 jdx/mr-boxington-action.cache-generation=v{n}-${{ github.job }}
 jdx/mr-boxington-action.github-cache-mode=objects
 jdx/mr-boxington-action.isolate-objects-cache=true
+jdx/mr-boxington-action.restore-generated-files=false
 jdx/mr-boxington-action.save-on-protected-branch=false
 jdx/mr-boxington-action.save-on-pull-request=${{ github.event.pull_request.head.repo.full_name == github.repository }}
 jdx/mr-boxington-action.save-on-workflow-dispatch=false

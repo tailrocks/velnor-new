@@ -6,12 +6,13 @@ use std::os::fd::{AsFd, OwnedFd};
 use std::path::{Component, Path};
 
 use rustix::fs::{
-    AtFlags, CWD, Dir, FileType, FlockOperation, Mode, OFlags, flock, fstat, mkdirat, open, openat,
+    AtFlags, Dir, FileType, FlockOperation, Mode, OFlags, flock, fstat, mkdirat, open, openat,
     renameat, statat, unlinkat,
 };
 use rustix::io::Errno;
 
 use crate::exec::ExecError;
+use crate::job_path::PinnedDir;
 
 fn directory() -> OFlags {
     OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC
@@ -24,13 +25,8 @@ pub(in crate::native::mise) fn linked(path: &Path) -> ExecError {
     ))
 }
 
-fn open_base(base: &Path, unlinked: bool) -> Result<OwnedFd, ExecError> {
-    let flags = if unlinked {
-        directory()
-    } else {
-        directory() - OFlags::NOFOLLOW
-    };
-    match open(base, flags, Mode::empty()) {
+fn open_base(base: &Path) -> Result<OwnedFd, ExecError> {
+    match open(base, directory(), Mode::empty()) {
         Ok(opened) => Ok(opened),
         Err(Errno::LOOP | Errno::NOTDIR) => Err(linked(base)),
         Err(error) => Err(ExecError::io(
@@ -40,14 +36,13 @@ fn open_base(base: &Path, unlinked: bool) -> Result<OwnedFd, ExecError> {
     }
 }
 
-fn walk(
+fn walk_at(
+    mut current: OwnedFd,
     base: &Path,
     relative: &Path,
     mode: Mode,
-    unlinked: bool,
     create: bool,
 ) -> Result<OwnedFd, ExecError> {
-    let mut current = open_base(base, unlinked)?;
     let mut reached = base.to_path_buf();
     for component in relative.components() {
         let Component::Normal(name) = component else {
@@ -95,15 +90,12 @@ pub(in crate::native::mise) fn open_below_unlinked(
             base.display()
         ))
     })?;
-    walk(base, relative, Mode::empty(), true, false)
+    walk(base, relative, Mode::empty(), false)
 }
 
-pub(in crate::native::mise) async fn create_below(
-    base: &Path,
-    directory: &Path,
-    mode: Mode,
-) -> Result<OwnedFd, ExecError> {
-    create(base, directory, mode, false).await
+fn walk(base: &Path, relative: &Path, mode: Mode, create: bool) -> Result<OwnedFd, ExecError> {
+    let current = open_base(base)?;
+    walk_at(current, base, relative, mode, create)
 }
 
 pub(in crate::native::mise) async fn create_below_unlinked(
@@ -111,15 +103,10 @@ pub(in crate::native::mise) async fn create_below_unlinked(
     directory: &Path,
     mode: Mode,
 ) -> Result<OwnedFd, ExecError> {
-    create(base, directory, mode, true).await
+    create(base, directory, mode).await
 }
 
-async fn create(
-    base: &Path,
-    directory: &Path,
-    mode: Mode,
-    unlinked: bool,
-) -> Result<OwnedFd, ExecError> {
+async fn create(base: &Path, directory: &Path, mode: Mode) -> Result<OwnedFd, ExecError> {
     let relative = directory.strip_prefix(base).map_err(|_| {
         ExecError::Invalid(format!(
             "mise policy: {} is outside {}",
@@ -128,14 +115,22 @@ async fn create(
         ))
     })?;
     let (base, relative) = (base.to_path_buf(), relative.to_path_buf());
-    tokio::task::spawn_blocking(move || walk(&base, &relative, mode, unlinked, true))
+    tokio::task::spawn_blocking(move || walk(&base, &relative, mode, true))
         .await
         .map_err(|error| ExecError::Invalid(format!("mise install directory task: {error}")))?
 }
 
-pub(in crate::native::mise) fn make_private(path: &Path) -> Result<(), ExecError> {
-    mkdirat(CWD, path, Mode::from_raw_mode(0o700))
-        .map_err(|error| ExecError::io(format!("create {}", path.display()), error.into()))
+pub(in crate::native::mise) fn create_below_at(
+    base: &PinnedDir,
+    shown: &Path,
+    relative: &Path,
+    mode: Mode,
+) -> Result<OwnedFd, ExecError> {
+    let current = base
+        .as_fd()
+        .try_clone_to_owned()
+        .map_err(|error| ExecError::io(format!("open {}", shown.display()), error))?;
+    walk_at(current, shown, relative, mode, true)
 }
 
 pub(in crate::native::mise) fn open_file(directory: &OwnedFd, name: &str) -> Result<File, Errno> {
@@ -156,7 +151,7 @@ pub(in crate::native::mise) fn open_exec_file(
     openat(
         directory,
         name,
-        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK,
+        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
         Mode::empty(),
     )
     .map(File::from)

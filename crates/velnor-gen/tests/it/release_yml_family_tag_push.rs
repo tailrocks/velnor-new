@@ -199,7 +199,10 @@ pub(crate) fn tag_push_with_private_sources(
 
 #[test]
 fn a_tag_push_workflow_below_the_preflight_app_floor_is_still_accepted() -> TestResult {
-    assert!(expected_files(&tag_push_view("0.1.125", false)?).is_ok());
+    for helper in ["0.1.114", "0.1.124", "0.1.125"] {
+        let accepted = tag_push_view(helper, false).and_then(|view| expected_files(&view));
+        assert!(accepted.is_ok(), "{helper}: {:?}", accepted.err());
+    }
     Ok(())
 }
 

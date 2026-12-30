@@ -12,13 +12,14 @@ use crate::broker::facts::CommitId;
 use crate::broker::{Request, StoreWriter, TrustedFacts, mirror_path};
 use crate::context_value::{ContextValue, ContextValueError};
 use crate::exec::env_files::reject_malformed;
-use crate::exec::private::write_replacing;
 use crate::exec::{
     DeclaredInputs, ExecError, InputValue, StepAdapter, StepContext, StepFuture, StepResult,
     UnknownInputs,
 };
 use crate::expr::{ExprEnv, ExprError, ParseErrorKind, RootContext, evaluate_template};
 use crate::store::store_root;
+
+mod scratch;
 
 const PREFIX: &str = "tailrocks/velnor-new/actions/setup-velnor";
 const ACTION_PATH: &str = "actions/setup-velnor/action.yml";
@@ -355,25 +356,19 @@ impl StepAdapter for SetupVelnor {
             let (facts, pin) = self.accepted(&reference, &admitted)?;
             let yml = pinned_action_yml(&self.store, ctx, facts, pin).await?;
             let steps = expand(&yml, &given, &ctx.expressions)?;
+            let temp = ctx.roots.temp_dir()?;
             let scratch = [
-                ("GITHUB_OUTPUT", ctx.temp.join("setup-velnor-output")),
-                ("GITHUB_STATE", ctx.temp.join("setup-velnor-state")),
+                ("GITHUB_OUTPUT", "setup-velnor-output"),
+                ("GITHUB_STATE", "setup-velnor-state"),
             ];
-            let private: Vec<(String, String)> = scratch
-                .iter()
-                .map(|(variable, path)| {
-                    ((*variable).to_owned(), path.to_string_lossy().into_owned())
-                })
-                .collect();
             for step in steps {
                 ctx.log(&format!("setup-velnor step: {}", step.name));
-                for (_, path) in &scratch {
-                    write_replacing(path, b"").await?;
-                }
+                let private = scratch::create(&temp, &scratch)?;
                 let env = [step.env.as_slice(), private.as_slice()].concat();
                 let result = ctx.run_script(&step.script, &step.shell, &env).await?;
-                for (_, path) in &scratch {
-                    reject_malformed(path).await?;
+                for (_, name) in &scratch {
+                    let path = temp.control_shown().join(name);
+                    reject_malformed(temp.control_dir(), name, &path).await?;
                 }
                 if result != StepResult::Succeeded {
                     return Ok(result);
