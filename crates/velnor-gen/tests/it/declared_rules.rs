@@ -142,6 +142,62 @@ fn locked_inputs_stay_off_and_an_override_is_refused() -> TestResult {
 }
 
 #[test]
+fn mr_boxington_declared_steps_force_restore_generated_files_off() -> TestResult {
+    let config = |with: &str| {
+        workflow(
+            "",
+            "",
+            &format!(
+                r#"
+[[workflow.job]]
+id = "check"
+permissions = {{ contents = "read" }}
+
+[[workflow.job.step]]
+uses = "checkout"
+with = {{ persist-credentials = "false" }}
+
+[[workflow.job.step]]
+name = "MBX"
+uses = "mr-boxington"
+with = {{ {with} }}
+"#
+            ),
+        )
+    };
+    let tree = rendered(&config("backend = \"github\""))?;
+    let mbx = steps(job(&tree, "check")?)
+        .into_iter()
+        .find(|step| step.get("name").and_then(Node::text) == Some("MBX"))
+        .ok_or("no mbx step")?;
+    assert_eq!(
+        mbx.at(&["with", "restore-generated-files"])
+            .and_then(Node::text),
+        Some("false")
+    );
+    let message = refusal(&config(
+        "backend = \"github\", restore-generated-files = \"true\"",
+    ))?;
+    assert!(
+        message.contains("restore-generated-files") && message.contains("always false"),
+        "{message}"
+    );
+    let tree = rendered(&config(
+        "backend = \"github\", restore-generated-files = \"false\"",
+    ))?;
+    let mbx = steps(job(&tree, "check")?)
+        .into_iter()
+        .find(|step| step.get("name").and_then(Node::text) == Some("MBX"))
+        .ok_or("no mbx step")?;
+    assert_eq!(
+        mbx.at(&["with", "restore-generated-files"])
+            .and_then(Node::text),
+        Some("false")
+    );
+    Ok(())
+}
+
+#[test]
 fn only_the_pinned_action_list_is_available() -> TestResult {
     for action in [
         "actions/checkout",
