@@ -13,6 +13,7 @@ pub(super) struct Seen {
     pub(super) method: String,
     pub(super) url: String,
     pub(super) authorization: Option<String>,
+    pub(super) accept: Option<String>,
     pub(super) body: String,
 }
 
@@ -95,6 +96,11 @@ impl Transport for Fake {
                     .headers
                     .iter()
                     .find(|(name, _)| name.eq_ignore_ascii_case("authorization"))
+                    .map(|(_, value)| value.clone()),
+                accept: request
+                    .headers
+                    .iter()
+                    .find(|(name, _)| name.eq_ignore_ascii_case("accept"))
                     .map(|(_, value)| value.clone()),
                 body,
             });

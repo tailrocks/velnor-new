@@ -5,7 +5,7 @@ use std::fmt::Write;
 
 use crate::image::{IMAGE_ENVIRONMENT, ImageBuild, ImageWorkflow};
 use crate::image_build::{job_id, setup_buildx};
-use crate::image_publish::{DIGEST_OUTPUT, host_guard, login, registry_scopes};
+use crate::image_publish::{DIGEST_OUTPUT, host_guard, logins, registry_scopes};
 use crate::install_steps::install_helper;
 use crate::release_steps::{expression, shell_word, variables};
 use crate::rules::{RenderedConcurrency, RenderedJob, RenderedStep, Trust, Value};
@@ -87,8 +87,8 @@ pub(crate) fn advance_job(workflow: &ImageWorkflow<'_>, build: &ImageBuild<'_>) 
     let publish = job_id(image, "publish");
     let mut steps = vec![install_helper(workflow.helper)];
     steps.extend(host_guard());
+    steps.extend(logins(image));
     steps.push(setup_buildx());
-    steps.extend(image.registries.iter().map(login));
     steps.push(advance_step(workflow, build));
     steps.extend(withheld(workflow.branch));
     RenderedJob {

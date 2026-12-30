@@ -43,6 +43,7 @@ pub const GROUP_HELPER: HelperGate = HelperGate::named("GROUP_HELPER", 96).via("
 pub const HELPER_MINIMUM: HelperGate = HelperGate::named("HELPER_MINIMUM", 81);
 pub const HTTP_GIT_HELPER: HelperGate = HelperGate::named("HTTP_GIT_HELPER", 116).via("974de6fae1");
 pub const IGNORED_COUNT_HELPER: HelperGate = HelperGate::named("IGNORED_COUNT_HELPER", 86);
+pub const IMAGE_BUILDKIT_HELPER: HelperGate = HelperGate::named("IMAGE_BUILDKIT_HELPER", 144);
 pub const IMAGE_HELPER: HelperGate = HelperGate::named("IMAGE_HELPER", 116).via("1adc10de34");
 pub const IMAGE_OCI_HELPER: HelperGate = HelperGate::named("IMAGE_OCI_HELPER", 132);
 pub const IMAGE_WAKE_HELPER: HelperGate = HelperGate::named("IMAGE_WAKE_HELPER", 140);
@@ -158,6 +159,7 @@ pub const ALL: &[HelperGate] = &[
     HELPER_MINIMUM,
     HTTP_GIT_HELPER,
     IGNORED_COUNT_HELPER,
+    IMAGE_BUILDKIT_HELPER,
     IMAGE_HELPER,
     IMAGE_OCI_HELPER,
     IMAGE_WAKE_HELPER,

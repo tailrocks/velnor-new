@@ -11,14 +11,16 @@ use std::time::{Duration, Instant};
 use super::{api_url, append_outputs, http, image_candidate, read_limited, token};
 use crate::cli::ImageCommand;
 use crate::cli_image::{
-    GateOnly, ImageAdvanceArgs, ImageAuthorizeArgs, ImageChangesArgs, ImageGateArgs,
-    ImagePreflightArgs, ImagePromoteArgs, ImageStageArgs, ImageWakeArgs, OpensslMode,
+    GateOnly, ImageAdvanceArgs, ImageAuthorizeArgs, ImageBuildkitArgs, ImageChangesArgs,
+    ImageGateArgs, ImagePreflightArgs, ImagePromoteArgs, ImageStageArgs, ImageWakeArgs,
+    OpensslMode,
 };
 use crate::error::CiError;
 use crate::github::Repo;
 use crate::image_candidate::hashing::sha256_hex;
 use crate::image_deploy::advance::{Advancement, advance};
 use crate::image_deploy::authority::{Release, authorize};
+use crate::image_deploy::buildkit::choose_buildkit;
 use crate::image_deploy::changes::{parse_matches, select};
 use crate::image_deploy::gate::{
     Clock, Request, Wait, exemptions_only, tip_only, wait_for_required,
@@ -54,6 +56,7 @@ pub fn run(command: ImageCommand) -> Result<String, CiError> {
         ImageCommand::Wake(args) => wake_gate(&args),
         ImageCommand::Changes(args) => changes(&args),
         ImageCommand::Advance(args) => advance_branch(&args),
+        ImageCommand::Buildkit(args) => buildkit(&args),
         ImageCommand::Preflight(args) => hub_preflight(&args),
         ImageCommand::Authorize(args) => authorize_release(&args),
         ImageCommand::Promote(args) => promote_release(&args),
@@ -269,6 +272,12 @@ fn changes(args: &ImageChangesArgs) -> Result<String, CiError> {
 
 fn variable(name: &str) -> Result<String, CiError> {
     std::env::var(name).map_err(|_| CiError::new(format!("set {name}")))
+}
+
+fn buildkit(args: &ImageBuildkitArgs) -> Result<String, CiError> {
+    let image = choose_buildkit(&super::Https::new(), &args.mirror, &args.image)?;
+    append_outputs(&format!("image={image}\n"))?;
+    Ok(format!("BuildKit image {image}\n"))
 }
 
 fn hub_preflight(args: &ImagePreflightArgs) -> Result<String, CiError> {

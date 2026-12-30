@@ -5,7 +5,7 @@ use serde::Deserialize;
 use velnor_model::{ImageConfig, ImageOpenssl, ImagePrBuild, PinnedImage};
 
 use crate::config::TIMEOUT_RANGE;
-use crate::config_image_registry::{RawRegistry, registries};
+use crate::config_image_registry::{RawHubPull, RawRegistry, hub_pull, registries};
 use crate::config_image_runner::label;
 use crate::error::Reason;
 
@@ -43,6 +43,7 @@ pub(crate) struct RawImage {
     publish_runner: Option<String>,
     #[serde(default)]
     registry: Vec<RawRegistry>,
+    docker_hub_pull: Option<RawHubPull>,
     pinned: Option<RawPinned>,
 }
 
@@ -135,6 +136,7 @@ fn image(raw: RawImage) -> Result<ImageConfig, Reason> {
         }
         inputs.push(input);
     }
+    let (hub_pull, hub_pull_runners) = hub_pull(raw.docker_hub_pull)?;
     Ok(ImageConfig {
         bins: bins(&raw.bins)?,
         package: optional_word(raw.package, "image.package")?,
@@ -156,6 +158,8 @@ fn image(raw: RawImage) -> Result<ImageConfig, Reason> {
         control_runner: label(raw.control_runner, "image.control_runner")?,
         publish_runner: label(raw.publish_runner, "image.publish_runner")?,
         registries: registries(raw.registry)?,
+        hub_pull,
+        hub_pull_runners,
         pinned: pinned(raw.pinned)?,
         name: raw.name,
         context,
