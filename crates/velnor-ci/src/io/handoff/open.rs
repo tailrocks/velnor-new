@@ -13,14 +13,15 @@ use super::MAX_ARCHIVE_ENTRIES;
 use super::api::{COPY_LIMIT, JobEntry, RunApi, started_before_attempt};
 use super::bundle::{extract, sha256_file, sha256_reader, staged_path};
 use super::install::replace_tree;
+use super::public_archives;
 use super::zip_index::{IndexBudget, MAX_INDEX_BYTES, check_archive_directory};
 use crate::cli::SourcesOpenArgs;
 use crate::error::CiError;
 use crate::escape::stderr_line;
 use crate::handoff::{
-    CARGO_TREES, JobKey, JobState, KEY_WAIT_MINUTES, PRIVATE_SOURCES_JOB, REGISTRY_TREES,
-    SEALED_FILE, SIGNATURE_FILE, Target, copy_wait_left, producer_due, producer_ended,
-    queued_poll_delay, signing_message,
+    CARGO_TREES, JobKey, JobState, KEY_WAIT_MINUTES, PRIVATE_SOURCES_JOB, PUBLIC_ARCHIVES,
+    REGISTRY_TREES, SEALED_FILE, SIGNATURE_FILE, Target, copy_wait_left, producer_due,
+    producer_ended, queued_poll_delay, signing_message,
 };
 use crate::handoff_crypto::{OpenReader, verify};
 use crate::io::artifact_api::harness_scaled;
@@ -278,6 +279,7 @@ fn install(staging: &Path, entries: &[Entry]) -> Result<(), CiError> {
         })
         .collect::<Result<Vec<_>, _>>()?;
     discard_derived(&cargo)?;
+    discard_unsigned_archives(staging, &cargo)?;
     for ((entry, placement), file) in entries.iter().zip(&placements).zip(files) {
         placement.store(file, |actual| entry.expect_digest(actual))?;
     }
@@ -288,6 +290,17 @@ fn install(staging: &Path, entries: &[Entry]) -> Result<(), CiError> {
         }
     }
     Ok(())
+}
+
+fn discard_unsigned_archives(staging: &Path, cargo: &Path) -> Result<(), CiError> {
+    let cache = cargo.join("registry/cache");
+    let listed = fs::read_to_string(staging.join(PUBLIC_ARCHIVES)).unwrap_or_default();
+    public_archives::discard_unlisted(&cache, &listed).map_err(|e| {
+        CiError::new(format!(
+            "cannot check the crate archives under {}: {e}",
+            cache.display()
+        ))
+    })
 }
 
 fn refuse_links(cargo: &Path) -> Result<(), CiError> {

@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
 
-use super::world::{TestResult, World, recipients, stderr, write};
+use super::world::{Job, TestResult, World, recipients, stderr, write};
 
 const SPARSE: &str = "index.crates.io-1949cf8c6b5b557f";
 const GIT_INDEX: &str = "github.com-1ecc6299db9ec823";
@@ -56,7 +56,8 @@ fn handoff_carries_only_private_sources_compressed_and_keeps_the_restored_crates
     assert!(opened.status.success(), "{}", stderr(&opened));
     let cargo = a.cargo();
     for tree in ["index", "cache"] {
-        assert_eq!(fs::read(registry_file(&cargo, tree, SPARSE))?, b"restored");
+        let kept = registry_file(&cargo, tree, SPARSE);
+        assert_eq!(kept.exists(), tree == "index", "{tree}");
         assert!(!registry_file(&cargo, tree, GIT_INDEX).exists(), "{tree}");
         assert_eq!(fs::read(registry_file(&cargo, tree, PRIVATE))?, b"producer");
         assert!(
@@ -94,12 +95,87 @@ fn handoff_without_a_private_registry_still_drops_stale_registries_and_keeps_cra
     let opened = world.open(&a, "test-a", &[])?;
     assert!(opened.status.success(), "{}", stderr(&opened));
     for tree in ["index", "cache"] {
-        assert_eq!(
-            fs::read(registry_file(&a.cargo(), tree, SPARSE))?,
-            b"restored"
-        );
+        let kept = registry_file(&a.cargo(), tree, SPARSE);
+        assert_eq!(kept.exists(), tree == "index", "{tree}");
         assert!(!registry_file(&a.cargo(), tree, PRIVATE).exists(), "{tree}");
     }
+    Ok(())
+}
+
+fn archive(cargo: &Path, registry: &str, name: &str) -> std::path::PathBuf {
+    cargo.join(format!("registry/cache/{registry}/{name}.crate"))
+}
+
+fn hand_over(world: &World, sealer: &Job, a: &Job) -> TestResult {
+    world.keygen(a)?;
+    assert!(
+        world
+            .stage(sealer, "test-a", &sealer.cargo())?
+            .status
+            .success()
+    );
+    let outcome = world.seal(sealer, &recipients(&[("test-a", "test-a", 30, &[])]), &[])?;
+    assert!(outcome.status.success(), "{}", stderr(&outcome));
+    let opened = world.open(a, "test-a", &[])?;
+    assert!(opened.status.success(), "{}", stderr(&opened));
+    Ok(())
+}
+
+#[test]
+fn handoff_keeps_only_the_crates_io_archives_the_producer_had() -> TestResult {
+    let world = World::new("handoff-archives");
+    let sealer = world.job("sealer")?;
+    let a = world.job("test-a")?;
+    for (registry, name, text) in [
+        (SPARSE, "a", "A"),
+        (SPARSE, "b", "B"),
+        (SPARSE, "e", "E"),
+        (GIT_INDEX, "g", "G"),
+    ] {
+        write(&archive(&sealer.cargo(), registry, name), text.as_bytes())?;
+    }
+    for (registry, name, text) in [
+        (SPARSE, "a", "A"),
+        (SPARSE, "b", "tampered"),
+        (SPARSE, "c", "A"),
+        (GIT_INDEX, "a", "A"),
+        (GIT_INDEX, "g", "G"),
+    ] {
+        write(&archive(&a.cargo(), registry, name), text.as_bytes())?;
+    }
+    let outside = a.dir.join("outside-archive");
+    write(&outside, b"E")?;
+    let linked = archive(&a.cargo(), SPARSE, "e");
+    symlink(&outside, &linked)?;
+    hand_over(&world, &sealer, &a)?;
+    let cargo = a.cargo();
+    assert_eq!(fs::read(archive(&cargo, SPARSE, "a"))?, b"A");
+    assert_eq!(fs::read(archive(&cargo, GIT_INDEX, "g"))?, b"G");
+    for (registry, name) in [(SPARSE, "b"), (SPARSE, "c"), (GIT_INDEX, "a")] {
+        assert!(
+            !archive(&cargo, registry, name).exists(),
+            "{registry} {name}"
+        );
+    }
+    assert!(fs::symlink_metadata(&linked).is_err());
+    assert_eq!(fs::read(&outside)?, b"E");
+    Ok(())
+}
+
+#[test]
+fn handoff_from_a_producer_without_a_crate_cache_keeps_no_job_archive() -> TestResult {
+    let world = World::new("handoff-no-producer-cache");
+    let sealer = world.job("sealer")?;
+    let a = world.job("test-a")?;
+    write(&sealer.cargo().join("git/db/dep-1/HEAD"), b"ref")?;
+    write(&archive(&a.cargo(), SPARSE, "a"), b"A")?;
+    write(&registry_file(&a.cargo(), "index", SPARSE), b"restored")?;
+    hand_over(&world, &sealer, &a)?;
+    assert!(!archive(&a.cargo(), SPARSE, "a").exists());
+    assert_eq!(
+        fs::read(registry_file(&a.cargo(), "index", SPARSE))?,
+        b"restored"
+    );
     Ok(())
 }
 

@@ -234,6 +234,48 @@ fn checks_refuse_a_change_that_replaces_the_declared_command() -> TestResult {
 }
 
 #[test]
+fn checks_take_an_alias_only_for_the_cargo_subcommand() -> TestResult {
+    for (label, alias, run, replaced) in [
+        (
+            "package",
+            "xtask",
+            "[\"cargo\", \"check\", \"--package\", \"xtask\"]",
+            false,
+        ),
+        (
+            "color",
+            "deny",
+            "[\"cargo\", \"--color\", \"always\", \"deny\", \"check\"]",
+            true,
+        ),
+        (
+            "config",
+            "deny",
+            "[\"cargo\", \"--config\", \"term.quiet=true\", \"deny\", \"check\"]",
+            true,
+        ),
+    ] {
+        let checks = format!("[[check]]\nname = \"one\"\nrun = {run}\n");
+        let fixture = Fixture::new(&format!("checks-subcommand-{label}"), &checks)?;
+        fixture.fake_cargo("ran-cargo", 0)?;
+        fixture.work.write(
+            ".cargo/config.toml",
+            &format!("[alias]\n{alias} = \"version\"\n"),
+        );
+        fixture.work.commit();
+        let output = fixture.run(&["one"])?;
+        let ran = stderr(&output).contains("ran-cargo\n");
+        assert_eq!(ran, !replaced, "{label}: {}", stderr(&output));
+        if replaced {
+            refused(&fixture, &output, "Cargo alias");
+        } else {
+            assert!(output.status.success(), "{label}: {}", stderr(&output));
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn checks_refuse_a_command_that_an_earlier_check_replaced() -> TestResult {
     let fixture = Fixture::new(
         "checks-rewritten",

@@ -10,8 +10,12 @@ use sha2::{Digest, Sha256};
 use tar::{Archive, Builder, EntryType, HeaderMode};
 
 use crate::error::CiError;
-use crate::handoff::{CARGO_TREES, EntryKind, REGISTRY_TREES, Target, classify, public_registry};
+use crate::handoff::{
+    CARGO_TREES, EntryKind, PUBLIC_ARCHIVES, REGISTRY_TREES, Target, classify, public_registry,
+};
 use crate::io::release_assets::hex;
+
+use super::public_archives;
 
 const MAX_BYTES: u64 = crate::handoff::MAX_COPY_BYTES;
 const MAX_ENTRIES: u64 = 2_000_000;
@@ -76,6 +80,7 @@ pub(super) fn build(stage: &Path, assets: &[AssetFile<'_>], temp: &Path) -> Resu
     builder.mode(HeaderMode::Deterministic);
     builder.follow_symlinks(false);
     add_stage(&mut builder, stage)?;
+    add_public_archives(&mut builder, stage)?;
     for (index, asset) in assets.iter().enumerate() {
         builder
             .append_path_with_name(asset.file, format!("assets/{index}/{}", asset.name))
@@ -99,6 +104,17 @@ fn compressor(temp: &Path) -> Result<zstd::stream::write::Encoder<'static, File>
         .multithread(u32::try_from(workers).unwrap_or(1))
         .map_err(fail)?;
     Ok(encoder)
+}
+
+fn add_public_archives<W: Write>(builder: &mut Builder<W>, stage: &Path) -> Result<(), CiError> {
+    let fail = |e: io::Error| CiError::new(format!("cannot list the public crate archives: {e}"));
+    let list = public_archives::list(&stage.join("registry/cache")).map_err(fail)?;
+    let mut header = tar::Header::new_gnu();
+    header.set_size(u64::try_from(list.len()).unwrap_or(u64::MAX));
+    header.set_mode(0o644);
+    builder
+        .append_data(&mut header, PUBLIC_ARCHIVES, list.as_bytes())
+        .map_err(fail)
 }
 
 fn add_stage<W: Write>(builder: &mut Builder<W>, stage: &Path) -> Result<(), CiError> {

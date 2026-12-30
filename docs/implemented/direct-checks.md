@@ -40,10 +40,10 @@ Every named check is validated before the first one runs.
   part, `$CARGO_HOME` or `~/.cargo` holds a credential file or a registry
   token, or the git configuration of the checkout holds an `extraheader`, a
   `credential.*` key, `core.sshCommand` or a URL with a credential.
-- The checkout declares a Cargo alias that a `cargo` command names, or, when
-  the step pins no Rust channel itself, a channel file of the checkout names a
-  local directory to run Rust from. This is checked for every command before
-  the first one runs, and again before each one.
+- The checkout declares a Cargo alias under the subcommand of a `cargo`
+  command, or, when the step pins no Rust channel itself, a channel file of the
+  checkout names a local directory to run Rust from. This is checked for every
+  command before the first one runs, and again before each one.
 - A command fails, or `min_tests` is set and the nextest summary reports fewer
   tests or is absent.
 

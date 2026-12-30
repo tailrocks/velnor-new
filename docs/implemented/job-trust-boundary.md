@@ -599,11 +599,12 @@ job.
 The bundle leaves out the crates.io registry, which is public: the
 `registry/index` and `registry/cache` directories named
 `index.crates.io-<hash>` or `github.com-1ecc6299db9ec823`. The job keeps the
-crates.io directories already in its Cargo home, whether its own restore put
-them there or an earlier run on a persistent runner left them, and downloads
-what is missing without a token. Those kept archives are no longer replaced by
-the producer's signed copy, and Cargo does not hash an archive it already has,
-so they are trusted as far as that Cargo home is.
+crates.io directories already in its Cargo home and downloads what is missing
+without a token. Cargo does not hash an archive it already has, so the producer
+puts the SHA-256 of each crates.io archive it left out into the signed bundle,
+and `open` deletes every crates.io archive of the job that the list does not
+match. The index is kept as it is: a locked build checks what Cargo downloads
+against `Cargo.lock`.
 
 So a dependency's build script in job A reads job B's private sources only
 where it can today: when both are in the shared Sources cache, which a private
@@ -726,7 +727,8 @@ sealed copies are signed, so a compiling job can trust only what
    `git/db`. A tree that the bundle holds replaces the job's tree, except that
    the job's crates.io directories in `registry/index` and `registry/cache`
    stay. An empty bundle installs nothing and means the tokenless path; the
-   derived trees are deleted all the same.
+   derived trees and every unlisted crates.io archive are deleted all the
+   same.
 
 The signing key lives only in `private-sources`, whose memory repository code
 never reaches. Repository code in job A can upload a forged copy under job B's

@@ -16,7 +16,7 @@ pub(super) fn refuse(root: &Path, directory: &Path, run: &[String]) -> Result<()
         .collect();
     if run.first().is_some_and(|program| program == "cargo") {
         let declared = aliases(&directories)?;
-        if let Some(name) = run.iter().skip(1).find(|word| declared.contains(*word)) {
+        if let Some(name) = subcommand(run).filter(|word| declared.contains(*word)) {
             return Err(CiError::new(format!(
                 "the checkout declares a Cargo alias {:?}, which would replace the declared command",
                 inert(name)
@@ -29,6 +29,21 @@ pub(super) fn refuse(root: &Path, directory: &Path, run: &[String]) -> Result<()
         ));
     }
     Ok(())
+}
+
+fn subcommand(run: &[String]) -> Option<&String> {
+    let mut words = run.iter().skip(1);
+    while let Some(word) = words.next() {
+        if matches!(
+            word.as_str(),
+            "--color" | "--config" | "--explain" | "-C" | "-Z"
+        ) {
+            words.next();
+        } else if !word.starts_with(['-', '+']) {
+            return Some(word);
+        }
+    }
+    None
 }
 
 fn names_a_path(directory: &Path) -> bool {
