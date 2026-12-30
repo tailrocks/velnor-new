@@ -208,6 +208,13 @@ fn checks_refuse_a_tool_home_inside_the_checkout() -> TestResult {
     refused_home("climb", "CARGO_HOME", &|_, outside| {
         outside.join("plain/../plain")
     })?;
+    let firmlinked = |work: &Path| PathBuf::from(format!("/System/Volumes/Data{}", work.display()));
+    let probe = Fixture::new("checks-inside-firmlink-probe", OK)?;
+    if firmlinked(&probe.work.root().canonicalize()?).exists() {
+        refused_home("firmlink", "CARGO_HOME", &|work, _| {
+            firmlinked(work).join("supplied")
+        })?;
+    }
     Ok(())
 }
 

@@ -43,7 +43,8 @@ Every named check is validated before the first one runs.
 - The checkout declares a Cargo alias under the subcommand of a `cargo`
   command, or, for a plugin subcommand such as `cargo hack clippy`, under any
   word before `--` (so `cargo nextest run -p xtask` is refused next to an
-  `xtask` alias), or, when the step pins no Rust channel itself, a channel file of the
+  `xtask` alias), or a `cargo` command uses `-C` before `--` (name the directory
+  in `dir`), or, when the step pins no Rust channel itself, a channel file of the
   checkout names a local directory to run Rust from. This is checked for every
   command before the first one runs, and again before each one.
 - A command fails, or `min_tests` is set and the nextest summary reports fewer

@@ -25,12 +25,6 @@ fn checks_take_an_alias_only_for_the_cargo_subcommand() -> TestResult {
             true,
         ),
         (
-            "cluster-directory",
-            "deny",
-            "[\"cargo\", \"-vC\", \"doc\", \"deny\", \"check\"]",
-            true,
-        ),
-        (
             "cluster-flag",
             "deny",
             "[\"cargo\", \"-qZ\", \"doc\", \"deny\"]",
@@ -92,6 +86,37 @@ fn checks_take_an_alias_only_for_the_cargo_subcommand() -> TestResult {
         assert_eq!(ran, !replaced, "{label}: {}", stderr(&output));
         if replaced {
             refused(&fixture, &output, "Cargo alias");
+        } else {
+            assert!(output.status.success(), "{label}: {}", stderr(&output));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn checks_refuse_a_cargo_command_that_changes_directory() -> TestResult {
+    for (label, run, refusal) in [
+        ("apart", "[\"cargo\", \"-C\", \"sub\", \"clippy\"]", true),
+        ("attached", "[\"cargo\", \"-Csub\", \"clippy\"]", true),
+        ("cluster", "[\"cargo\", \"-vC\", \"doc\", \"clippy\"]", true),
+        (
+            "compiler",
+            "[\"cargo\", \"rustc\", \"--\", \"-C\", \"opt-level=1\"]",
+            false,
+        ),
+    ] {
+        let checks = format!("[[check]]\nname = \"one\"\nrun = {run}\n");
+        let fixture = Fixture::new(&format!("checks-directory-{label}"), &checks)?;
+        fixture.fake_cargo("ran-cargo", 0)?;
+        let output = fixture.run(&["one"])?;
+        assert_eq!(
+            stderr(&output).contains("ran-cargo\n"),
+            !refusal,
+            "{label}: {}",
+            stderr(&output)
+        );
+        if refusal {
+            refused(&fixture, &output, "with -C");
         } else {
             assert!(output.status.success(), "{label}: {}", stderr(&output));
         }

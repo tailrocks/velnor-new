@@ -18,7 +18,6 @@ pub fn isolate_mise<'a>(command: &'a mut Command, scratch: &Path) -> &'a mut Com
         .env("MISE_TRUSTED_CONFIG_PATHS", scratch)
         .env("MISE_DISABLE_TOOLS", "rust")
         .env("MISE_OFFLINE", "1")
-        .env_remove("MISE_CARGO_HOME")
 }
 
 #[must_use]

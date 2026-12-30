@@ -39,6 +39,11 @@ pub(super) fn refuse(root: &Path, directory: &Path, run: &[String]) -> Result<()
         .take_while(|ancestor| ancestor.starts_with(root))
         .collect();
     if run.first().is_some_and(|program| program == "cargo") {
+        if changes_directory(run) {
+            return Err(CiError::new(
+                "a cargo command changes directory with -C, past the aliases the guard reads; name the directory in the dir of the check",
+            ));
+        }
         let declared = aliases(&directories)?;
         if let Some(name) = resolvable(run).find(|word| declared.contains(*word)) {
             return Err(CiError::new(format!(
@@ -60,10 +65,7 @@ fn resolvable(run: &[String]) -> impl Iterator<Item = &String> {
     let mut subcommand = None;
     let mut unreadable = false;
     while let Some(word) = words.next() {
-        if matches!(
-            word.as_str(),
-            "--color" | "--config" | "--explain" | "-C" | "-Z"
-        ) {
+        if matches!(word.as_str(), "--color" | "--config" | "--explain" | "-Z") {
             words.next();
         } else if value_follows_cluster(word) {
             unreadable = true;
@@ -80,7 +82,18 @@ fn resolvable(run: &[String]) -> impl Iterator<Item = &String> {
 }
 
 fn value_follows_cluster(word: &str) -> bool {
-    word.starts_with('-') && !word.starts_with("--") && word.ends_with(['C', 'Z'])
+    short_flags(word) && word.ends_with('Z')
+}
+
+fn changes_directory(run: &[String]) -> bool {
+    run.iter()
+        .skip(1)
+        .take_while(|word| *word != "--")
+        .any(|word| short_flags(word) && word.contains('C'))
+}
+
+fn short_flags(word: &str) -> bool {
+    word.starts_with('-') && !word.starts_with("--")
 }
 
 fn names_a_path(directory: &Path) -> bool {
