@@ -130,3 +130,22 @@ fn a_hosted_pool_needs_no_declaration_for_the_pull_login() -> TestResult {
     step_named(&workflow["jobs"]["image-plain-svc-oci"], PULL)?;
     Ok(())
 }
+
+#[test]
+fn a_known_hosted_publish_pool_needs_no_declaration_for_the_pull_login() -> TestResult {
+    let workflow = generated(|text| {
+        let text = text.replace(HUB_ENTRY, GHCR_ENTRY);
+        let text = text.replace(
+            "publish_runner = \"ubuntu-26.04-scale-set-publish\"\n",
+            "publish_runner = \"ubuntu-26.04\"\n",
+        );
+        format!("{text}{TABLE}")
+    })?;
+    let jobs = &workflow["jobs"];
+    for id in ["image-plain-svc-publish", "image-plain-svc-advance", "image-plain-svc-promote"] {
+        assert_eq!(jobs[id]["runs-on"], "ubuntu-26.04", "{id}");
+    }
+    step_named(&jobs["image-plain-svc-advance"], PULL)?;
+    step_named(&jobs["image-plain-svc-promote"], PULL)?;
+    Ok(())
+}

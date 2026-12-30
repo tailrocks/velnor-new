@@ -16,7 +16,7 @@ const DIRECT_BUILDKIT: &str = "image=moby/buildkit@sha256:baf6138eb8c37644800c7c
 const MIRRORED_BUILDKIT: &str = "image=mirror.gcr.io/moby/buildkit@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c";
 const MIRROR_CONFIG: &str = "[registry.\"docker.io\"]\n  mirrors = [\"mirror.gcr.io\"]\n";
 const DEFAULT_BRANCH: &str = "github.ref == 'refs/heads/main'";
-const READS_THE_TABLE: &str = "0.1.139";
+const READS_THE_TABLE: &str = "0.1.144";
 pub(crate) const HUB_ENTRY: &str =
     "host = \"docker.io\"\nrepository = \"acme/plain-svc\"\nusername = \"secrets.DOCKERHUB_USERNAME\"\ntoken = \"secrets.DOCKERHUB_TOKEN\"\n";
 pub(crate) const GHCR_ENTRY: &str = "host = \"ghcr.io\"\nrepository = \"acme/plain-svc\"\n";
@@ -59,6 +59,12 @@ fn push_only(condition: &str) -> bool {
             .any(|term| term.trim() == "github.event_name == 'push'")
 }
 
+fn requires_skipped_success(condition: &str, skipped: &[&str]) -> bool {
+    skipped
+        .iter()
+        .any(|need| condition.contains(&format!("needs.{need}.result == 'success'")))
+}
+
 fn reached_by_a_pull_request(workflow: &Value) -> Result<Vec<(&str, &Value)>, Box<dyn std::error::Error>> {
     let all = jobs(workflow)?;
     let mut skipped: Vec<&str> = Vec::new();
@@ -66,7 +72,7 @@ fn reached_by_a_pull_request(workflow: &Value) -> Result<Vec<(&str, &Value)>, Bo
         let before = skipped.len();
         for (id, job) in all {
             let skips = match job["if"].as_str() {
-                Some(condition) => push_only(condition),
+                Some(condition) => push_only(condition) || requires_skipped_success(condition, &skipped),
                 None => job["needs"]
                     .as_array()
                     .into_iter()

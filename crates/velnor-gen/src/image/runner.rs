@@ -73,12 +73,19 @@ fn reusable_pull_pool<'a>(facts: &'a RepoFacts, image: &'a ImageConfig) -> Optio
         .any(|registry| registry.host == ImageHost::DockerHub);
     let publish = (!pushes_to_hub).then(|| image.publish_runner.as_ref().unwrap_or(runner));
     [Some(runner), publish].into_iter().flatten().find(|pool| {
-        !facts.config.hosted_runners.contains(pool)
+        !is_hosted_pool(facts, pool)
             && !image
                 .hub_pull_runners
                 .iter()
                 .any(|declared| same(Some(declared), Some(pool)))
     })
+}
+
+fn is_hosted_pool(facts: &RepoFacts, pool: &RunnerLabel) -> bool {
+    let hosted = &facts.config.hosted_runners;
+    hosted.contains(pool)
+        || (velnor_model::names_known_github_runner(pool.as_str())
+            && !hosted.declares_self_hosted(pool.as_str()))
 }
 
 fn same(left: Option<&RunnerLabel>, right: Option<&RunnerLabel>) -> bool {

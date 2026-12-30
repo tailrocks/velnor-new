@@ -5,7 +5,7 @@
       "cancel-in-progress": true,
       "group": "image-plain-svc-oci-${{ github.sha }}"
     },
-    "if": "${{ needs.image-plain-svc-build.outputs.live == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'image-hub-pull' }}",
+    "if": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'image-hub-pull' }}",
     "needs": [
       "image-plain-svc-build"
     ],
@@ -43,13 +43,13 @@
         "run": "eval \"$VELNOR_HELPER_INSTALL_TOOLS\""
       },
       {
-        "name": "Install velnor-ci 0.1.139",
+        "name": "Install velnor-ci 0.1.144",
         "uses": "tailrocks/velnor-new/actions/setup-velnor@a87c35aed5b68dd3e82b36df3e8d7364311abba8",
         "with": {
           "sha256-linux-arm64": "de279a7db363cf6943489b379e2c9360786156245ba7a3ae0fc85467ea860c2c",
           "sha256-linux-x64": "659a551f2dbc7cd34c745dce2a787717aa8b8214841e4b9f9fa3a6334ebe8e3c",
           "sha256-macos-arm64": "21015c7f0244d7fda84e36f26945ad11a811122b183224467ba4b8ed9bf68d51",
-          "version": "0.1.139"
+          "version": "0.1.144"
         }
       },
       {
@@ -135,7 +135,6 @@
       },
       "if": "${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'image-hub-pull') || ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'image-check') && !((github.event.action == 'edited' && github.event.changes.base == null) || (github.event.action == 'labeled' && github.event.label.name != 'image-check'))) || (github.event_name == 'merge_group' && github.repository == 'image-hub-pull')) }}",
       "outputs": {
-        "live": "${{ github.run_attempt != 1 || (steps.tip.outputs.ready == 'true' && steps.recheck.outputs.ready == 'true') }}",
         "sums-plain-svc": "${{ steps.stage-plain-svc.outputs.sums }}"
       },
       "permissions": {
@@ -159,13 +158,13 @@
           "run": "eval \"$VELNOR_HELPER_INSTALL_TOOLS\""
         },
         {
-          "name": "Install velnor-ci 0.1.139",
+          "name": "Install velnor-ci 0.1.144",
           "uses": "tailrocks/velnor-new/actions/setup-velnor@a87c35aed5b68dd3e82b36df3e8d7364311abba8",
           "with": {
             "sha256-linux-arm64": "de279a7db363cf6943489b379e2c9360786156245ba7a3ae0fc85467ea860c2c",
             "sha256-linux-x64": "659a551f2dbc7cd34c745dce2a787717aa8b8214841e4b9f9fa3a6334ebe8e3c",
             "sha256-macos-arm64": "21015c7f0244d7fda84e36f26945ad11a811122b183224467ba4b8ed9bf68d51",
-            "version": "0.1.139"
+            "version": "0.1.144"
           }
         },
         {
@@ -178,33 +177,20 @@
           "run": "eval \"$VELNOR_HELPER_INSTALL_LAUNCHER\""
         },
         {
-          "env": {
-            "COMMIT": "${{ github.sha }}",
-            "GITHUB_TOKEN": "${{ github.token }}",
-            "REPOSITORY": "${{ github.repository }}"
-          },
-          "id": "tip",
-          "if": "${{ github.event_name == 'push' && github.run_attempt == 1 }}",
-          "name": "Check that the commit is still the tip of the default branch",
-          "run": ". \"$VELNOR_EXEC\" image gate --repo=\"$REPOSITORY\" --sha=\"$COMMIT\" --only=tip"
-        },
-        {
-          "if": "${{ (github.server_url != 'https://github.com') && (github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true')) }}",
+          "if": "${{ github.server_url != 'https://github.com' }}",
           "name": "Say why: Refuse a GitHub host other than github.com",
           "run": "echo \"::error title=Image::Image workflows run on github.com only: their artifact actions and ghcr.io do not work on a GitHub Enterprise Server or a custom domain\""
         },
         {
-          "if": "${{ (github.server_url != 'https://github.com') && (github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true')) }}",
+          "if": "${{ github.server_url != 'https://github.com' }}",
           "name": "Refuse a GitHub host other than github.com",
           "run": "false"
         },
         {
-          "if": "${{ github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true') }}",
           "name": "Private mbx store",
           "run": "echo \"MBX_CACHE_DIR=$RUNNER_TEMP/mbx\" >> \"$GITHUB_ENV\""
         },
         {
-          "if": "${{ github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true') }}",
           "name": "Keep mbx build-script outputs in target",
           "run": "echo \"MBX_SHARE_OUT_DIR=0\" >> \"$GITHUB_ENV\""
         },
@@ -213,13 +199,11 @@
             "SOURCES_LOCKS": "${{ hashFiles('Cargo.lock') }}"
           },
           "id": "sources_locks",
-          "if": "${{ github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true') }}",
           "name": "Hash the sources lockfiles",
           "run": "echo \"hash=$SOURCES_LOCKS\" >> \"$GITHUB_OUTPUT\""
         },
         {
           "id": "sources_root",
-          "if": "${{ github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true') }}",
           "name": "Restore the sources cache",
           "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
           "with": {
@@ -229,7 +213,6 @@
           }
         },
         {
-          "if": "${{ github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true') }}",
           "name": "Install tools",
           "uses": "jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd",
           "with": {
@@ -239,25 +222,12 @@
           }
         },
         {
-          "if": "${{ github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true') }}",
           "name": "Add the x86_64-unknown-linux-gnu target",
           "run": "rustup target add x86_64-unknown-linux-gnu"
         },
         {
-          "if": "${{ github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true') }}",
           "name": "Refuse CPU-specific rustflags from the environment",
           "run": ". \"$VELNOR_EXEC\" image cpu-flags"
-        },
-        {
-          "env": {
-            "COMMIT": "${{ github.sha }}",
-            "GITHUB_TOKEN": "${{ github.token }}",
-            "REPOSITORY": "${{ github.repository }}"
-          },
-          "id": "recheck",
-          "if": "${{ (github.event_name == 'push' && github.run_attempt == 1) && (github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true')) }}",
-          "name": "Check that the commit is still the tip of the default branch",
-          "run": ". \"$VELNOR_EXEC\" image gate --repo=\"$REPOSITORY\" --sha=\"$COMMIT\" --only=tip"
         },
         {
           "env": {
@@ -265,13 +235,11 @@
             "CARGO_TERM_COLOR": "never",
             "SOURCE_DATE_EPOCH": "0"
           },
-          "if": "${{ github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true' && steps.recheck.outputs.ready == 'true') }}",
           "name": "Compile plain-svc with zigbuild",
           "run": ". \"$VELNOR_EXEC\" run -- cargo zigbuild --release --locked --target-dir target --target x86_64-unknown-linux-gnu.2.41 --package plain-svc --bin plain-svc"
         },
         {
           "id": "stage-plain-svc",
-          "if": "${{ github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true' && steps.recheck.outputs.ready == 'true') }}",
           "name": "Stage the plain-svc binaries and check their glibc ceiling",
           "run": ". \"$VELNOR_EXEC\" image stage --target-dir target --profile release --glibc 2.41 --openssl none --private-under \"$RUNNER_TEMP\" --bin plain-svc"
         },
@@ -280,12 +248,10 @@
             "STAGED": "${{ steps.stage-plain-svc.outputs.dir }}",
             "SUMS": "${{ steps.stage-plain-svc.outputs.sums }}"
           },
-          "if": "${{ github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true' && steps.recheck.outputs.ready == 'true') }}",
           "name": "Check that the plain-svc directory is unchanged right before the upload",
           "run": ". \"$VELNOR_EXEC\" image verify --dir \"$STAGED\" --sums \"$SUMS\""
         },
         {
-          "if": "${{ github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true' && steps.recheck.outputs.ready == 'true') }}",
           "name": "Upload image-plain-svc",
           "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
           "with": {
@@ -304,7 +270,7 @@
   "workflow": {
     "concurrency": {
       "cancel-in-progress": "${{ github.event_name == 'pull_request' && !((github.event.action == 'edited' && github.event.changes.base == null) || (github.event.action == 'labeled' && github.event.label.name != 'image-check')) }}",
-      "group": "image-${{ github.event_name == 'push' && (github.run_attempt == 1 && format('push-{0}', github.ref) || format('rerun-{0}', github.run_id)) || github.ref }}${{ ((github.event.action == 'edited' && github.event.changes.base == null) || (github.event.action == 'labeled' && github.event.label.name != 'image-check')) && format('-unrelated-{0}', github.run_id) || '' }}"
+      "group": "image-${{ github.event_name == 'push' && (github.run_attempt == 1 && format('push-{0}-{1}', github.ref, github.sha) || format('rerun-{0}', github.run_id)) || github.ref }}${{ ((github.event.action == 'edited' && github.event.changes.base == null) || (github.event.action == 'labeled' && github.event.label.name != 'image-check')) && format('-unrelated-{0}', github.run_id) || '' }}"
     },
     "defaults": {
       "run": {

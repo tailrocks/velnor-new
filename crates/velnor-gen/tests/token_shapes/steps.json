@@ -1977,9 +1977,10 @@
       "image-ops-job-promote",
       "image-ops-job-publish-2",
       "image-plain-svc-advance",
-      "image-plain-svc-oci",
+      "image-plain-svc-advance-2",
+      "image-plain-svc-oci-2",
       "image-plain-svc-promote",
-      "image-plain-svc-publish",
+      "image-plain-svc-publish-2",
       "image-plain-svc-publish-3",
       "image-plain-svc-publish-4",
       "private-sources",
@@ -2958,9 +2959,10 @@
       "image-ops-job-promote",
       "image-ops-job-publish-2",
       "image-plain-svc-advance",
-      "image-plain-svc-oci",
+      "image-plain-svc-advance-2",
+      "image-plain-svc-oci-2",
       "image-plain-svc-promote",
-      "image-plain-svc-publish",
+      "image-plain-svc-publish-2",
       "image-plain-svc-publish-3",
       "image-plain-svc-publish-4"
     ],
@@ -2986,9 +2988,10 @@
       "image-ops-job-promote",
       "image-ops-job-publish-2",
       "image-plain-svc-advance",
-      "image-plain-svc-oci",
+      "image-plain-svc-advance-2",
+      "image-plain-svc-oci-2",
       "image-plain-svc-promote",
-      "image-plain-svc-publish",
+      "image-plain-svc-publish-2",
       "image-plain-svc-publish-3",
       "image-plain-svc-publish-4"
     ],
@@ -3011,7 +3014,8 @@
       "image-ops-job-advance",
       "image-ops-job-promote",
       "image-plain-svc-advance",
-      "image-plain-svc-oci",
+      "image-plain-svc-advance-2",
+      "image-plain-svc-oci-2",
       "image-plain-svc-promote"
     ],
     "regions": [
@@ -3035,6 +3039,7 @@
       "image-ops-job-advance",
       "image-ops-job-promote",
       "image-plain-svc-advance",
+      "image-plain-svc-advance-2",
       "image-plain-svc-promote"
     ],
     "regions": [
@@ -3093,7 +3098,8 @@
       "image-cluster-svc-advance",
       "image-multi-bin-svc-advance",
       "image-ops-job-advance",
-      "image-plain-svc-advance"
+      "image-plain-svc-advance",
+      "image-plain-svc-advance-2"
     ],
     "regions": [
       "plain"
@@ -3109,7 +3115,8 @@
       "image-cluster-svc-advance",
       "image-multi-bin-svc-advance",
       "image-ops-job-advance",
-      "image-plain-svc-advance"
+      "image-plain-svc-advance",
+      "image-plain-svc-advance-2"
     ],
     "regions": [
       "plain"
@@ -3298,7 +3305,8 @@
   },
   {
     "jobs": [
-      "image-plain-svc-advance"
+      "image-plain-svc-advance",
+      "image-plain-svc-advance-2"
     ],
     "regions": [
       "plain"
@@ -3337,7 +3345,7 @@
   },
   {
     "jobs": [
-      "image-plain-svc-publish",
+      "image-plain-svc-publish-2",
       "image-plain-svc-publish-3",
       "image-plain-svc-publish-4"
     ],
@@ -3357,7 +3365,7 @@
   },
   {
     "jobs": [
-      "image-plain-svc-publish",
+      "image-plain-svc-publish-2",
       "image-plain-svc-publish-3",
       "image-plain-svc-publish-4"
     ],
@@ -4093,9 +4101,10 @@
       "image-ops-job-promote",
       "image-ops-job-publish-2",
       "image-plain-svc-advance",
-      "image-plain-svc-oci",
+      "image-plain-svc-advance-2",
+      "image-plain-svc-oci-2",
       "image-plain-svc-promote",
-      "image-plain-svc-publish",
+      "image-plain-svc-publish-2",
       "image-plain-svc-publish-3",
       "image-plain-svc-publish-4",
       "private-sources",
@@ -4117,7 +4126,7 @@
   },
   {
     "jobs": [
-      "image-plain-svc-publish",
+      "image-plain-svc-publish-2",
       "image-plain-svc-publish-3",
       "image-plain-svc-publish-4"
     ],
@@ -4135,7 +4144,7 @@
   },
   {
     "jobs": [
-      "image-plain-svc-publish",
+      "image-plain-svc-publish-2",
       "image-plain-svc-publish-3",
       "image-plain-svc-publish-4"
     ],
@@ -4153,7 +4162,7 @@
   },
   {
     "jobs": [
-      "image-plain-svc-publish",
+      "image-plain-svc-publish-2",
       "image-plain-svc-publish-3",
       "image-plain-svc-publish-4"
     ],
@@ -5395,28 +5404,7 @@
   },
   {
     "jobs": [
-      "image-plain-svc-advance",
-      "image-plain-svc-oci",
-      "image-plain-svc-promote",
-      "image-plain-svc-publish"
-    ],
-    "regions": [
-      "plain"
-    ],
-    "step": {
-      "name": "Install velnor-ci 0.1.139",
-      "uses": "tailrocks/velnor-new/actions/setup-velnor@a87c35aed5b68dd3e82b36df3e8d7364311abba8",
-      "with": {
-        "sha256-linux-arm64": "de279a7db363cf6943489b379e2c9360786156245ba7a3ae0fc85467ea860c2c",
-        "sha256-linux-x64": "659a551f2dbc7cd34c745dce2a787717aa8b8214841e4b9f9fa3a6334ebe8e3c",
-        "sha256-macos-arm64": "21015c7f0244d7fda84e36f26945ad11a811122b183224467ba4b8ed9bf68d51",
-        "version": "0.1.139"
-      }
-    }
-  },
-  {
-    "jobs": [
-      "image-plain-svc-oci"
+      "image-plain-svc-oci-2"
     ],
     "regions": [
       "plain"
@@ -5435,7 +5423,7 @@
   },
   {
     "jobs": [
-      "image-plain-svc-oci"
+      "image-plain-svc-oci-2"
     ],
     "regions": [
       "plain"
@@ -5451,7 +5439,7 @@
   },
   {
     "jobs": [
-      "image-plain-svc-oci"
+      "image-plain-svc-oci-2"
     ],
     "regions": [
       "plain"
@@ -5466,7 +5454,7 @@
   },
   {
     "jobs": [
-      "image-plain-svc-oci"
+      "image-plain-svc-oci-2"
     ],
     "regions": [
       "plain"
@@ -5478,7 +5466,7 @@
   },
   {
     "jobs": [
-      "image-plain-svc-oci"
+      "image-plain-svc-oci-2"
     ],
     "regions": [
       "plain"
@@ -5498,7 +5486,7 @@
   },
   {
     "jobs": [
-      "image-plain-svc-oci"
+      "image-plain-svc-oci-2"
     ],
     "regions": [
       "plain"
@@ -5520,7 +5508,7 @@
   },
   {
     "jobs": [
-      "image-plain-svc-oci"
+      "image-plain-svc-oci-2"
     ],
     "regions": [
       "plain"
@@ -5533,6 +5521,27 @@
         "name": "oci-image-plain-svc",
         "path": "${{ runner.temp }}/oci.tar",
         "retention-days": 7
+      }
+    }
+  },
+  {
+    "jobs": [
+      "image-plain-svc-advance-2",
+      "image-plain-svc-oci-2",
+      "image-plain-svc-promote",
+      "image-plain-svc-publish-2"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "name": "Install velnor-ci 0.1.144",
+      "uses": "tailrocks/velnor-new/actions/setup-velnor@a87c35aed5b68dd3e82b36df3e8d7364311abba8",
+      "with": {
+        "sha256-linux-arm64": "de279a7db363cf6943489b379e2c9360786156245ba7a3ae0fc85467ea860c2c",
+        "sha256-linux-x64": "659a551f2dbc7cd34c745dce2a787717aa8b8214841e4b9f9fa3a6334ebe8e3c",
+        "sha256-macos-arm64": "21015c7f0244d7fda84e36f26945ad11a811122b183224467ba4b8ed9bf68d51",
+        "version": "0.1.144"
       }
     }
   }

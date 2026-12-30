@@ -197,11 +197,17 @@ fn runs_only_on_a_branch_push(job: &RenderedJob) -> bool {
         .as_deref()
         .and_then(|text| text.strip_prefix("${{ "))
         .and_then(|text| text.strip_suffix(" }}"))
-        .filter(|text| !text.contains("||") && !text.contains('('))
+        .filter(|text| !text.contains("||"))
     else {
         return false;
     };
     let terms: Vec<&str> = condition.split("&&").map(str::trim).collect();
+    if terms
+        .iter()
+        .any(|term| *term != "!cancelled()" && term.contains(['(', ')', '!']))
+    {
+        return false;
+    }
     terms.contains(&"github.event_name == 'push'")
         && terms
             .iter()

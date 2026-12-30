@@ -109,3 +109,19 @@ fn the_pull_login_is_refused_in_a_job_that_does_not_require_a_branch_push() {
         );
     }
 }
+
+#[test]
+fn a_woken_pull_login_job_must_still_require_a_branch_push() {
+    let woken = "${{ !cancelled() && needs.c.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'a/b' }}";
+    assert_eq!(
+        refused_in(Some(woken), vec![pull_login(USER, TOKEN), build_step()]),
+        Vec::<usize>::new()
+    );
+    assert_eq!(
+        refused_in(
+            Some("${{ !cancelled() && needs.c.result == 'success' }}"),
+            vec![pull_login(USER, TOKEN), build_step()]
+        ),
+        vec![0]
+    );
+}
