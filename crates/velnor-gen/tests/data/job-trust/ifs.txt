@@ -90,7 +90,9 @@ ${{ (((github.event_name == 'merge_group' && steps.{id}.outputs.allowed == 'true
 ${{ ((github.event_name == 'merge_group' && steps.{id}.outputs.allowed == 'true') || (github.event_name != 'merge_group' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]'))))) && ((steps.{id}.outputs.cache-hit != 'true') && steps.{id}.outcome == 'success' && steps.{id}.outputs.rust_root_mode != 'none') }}
 ${{ ((steps.{id}.outputs.cache-hit != 'true') && steps.{id}.outcome == 'success' && steps.{id}.outputs.rust_root_mode != 'none') && steps.{id}.outputs.token == '' }}
 ${{ ((steps.{id}.outputs.cache-hit != 'true') && steps.{id}.outputs.token == '') && (github.event_name != 'push' || github.run_attempt != {n} || (steps.{id}.outputs.ready == 'true')) }}
+${{ (always() && (steps.{id}.outputs.cache-hit != 'true') && steps.{id}.outputs.token != '') && (github.event_name != 'push' || github.run_attempt != {n} || (steps.{id}.outputs.ready == 'true')) }}
 ${{ (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) && (github.event_name == 'pull_request' && github.event.pull_request.draft != true && !(github.event.pull_request.head.repo.full_name == github.repository && (contains(github.event.pull_request.labels.*.name, 'ci:run') || contains(github.event.pull_request.labels.*.name, 'ci:auto')))) }}
+${{ (github.event.action != 'edited' || github.event.changes.base != null || github.event.pull_request.head.repo.full_name != github.repository) }}
 ${{ (github.event.repository.visibility != 'private') && (github.event_name != 'push' || github.run_attempt != {n} || (steps.{id}.outputs.ready == 'true')) }}
 ${{ (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]'))) }}
 ${{ (github.event_name == 'merge_group') && (github.event_name != 'push' || github.run_attempt != {n} || (steps.{id}.outputs.ready == 'true')) }}
@@ -111,10 +113,9 @@ ${{ (steps.{id}.outcome == 'success') && (!cancelled()) }}
 ${{ (steps.{id}.outcome == 'success') && (failure()) }}
 ${{ (steps.{id}.outputs.cache-hit != 'true') && (github.event_name != 'push' || github.run_attempt != {n} || (steps.{id}.outputs.ready == 'true')) }}
 ${{ (steps.{id}.outputs.cache-hit != 'true') && steps.{id}.outcome == 'success' && steps.{id}.outputs.rust_root_mode != 'none' }}
-${{ always() }}
-${{ (always() && (steps.{id}.outputs.cache-hit != 'true') && steps.{id}.outputs.token != '') && (github.event_name != 'push' || github.run_attempt != {n} || (steps.{id}.outputs.ready == 'true')) }}
 ${{ always() && ((steps.{id}.outputs.cache-hit != 'true') && steps.{id}.outcome == 'success' && steps.{id}.outputs.rust_root_mode != 'none') && steps.{id}.outputs.token != '' }}
 ${{ always() && steps.{id}.outputs.token != '' }}
+${{ always() }}
 ${{ failure() }}
 ${{ github.event.pull_request.draft != true && (!((github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null)) || github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && (contains(github.event.pull_request.labels.*.name, 'ci:run') || contains(github.event.pull_request.labels.*.name, 'ci:auto')))) }}
 ${{ github.event.pull_request.draft != true && (github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null) && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && (contains(github.event.pull_request.labels.*.name, 'ci:run') || contains(github.event.pull_request.labels.*.name, 'ci:auto')))) }}
@@ -122,6 +123,7 @@ ${{ github.event.pull_request.draft == true }}
 ${{ github.event_name != 'push' || github.run_attempt != {n} || (steps.{id}.outputs.ready == 'true' && steps.{id}.outputs.ready == 'true') }}
 ${{ github.event_name != 'push' || github.run_attempt != {n} || (steps.{id}.outputs.ready == 'true') }}
 ${{ github.event_name == 'merge_group' }}
+${{ github.event_name == 'pull_request' && !(github.event.action != 'edited' || github.event.changes.base != null || github.event.pull_request.head.repo.full_name != github.repository) }}
 ${{ github.event_name == 'pull_request' && !cancelled() && github.event.pull_request.head.repo.full_name == github.repository && steps.{id}.outcome == 'success' && steps.{id}.outcome != 'failure' && steps.{id}.outcome == 'success' && (steps.{id}.outputs.rust_backend_rust_mode || steps.{id}.outputs.rust_backend_rust_mode) != 'none' }}
 ${{ github.event_name == 'pull_request' && !cancelled() && github.event.pull_request.head.repo.full_name == github.repository && steps.{id}.outcome == 'success' && steps.{id}.outcome != 'failure' && steps.{id}.outcome == 'success' && (steps.{id}.outputs.rust_root_mode || steps.{id}.outputs.rust_root_mode) != 'none' }}
 ${{ github.event_name == 'pull_request' && !cancelled() && github.event.pull_request.head.repo.full_name == github.repository && steps.{id}.outcome == 'success' && steps.{id}.outcome != 'failure' && steps.{id}.outputs.save == 'true' && steps.{id}.outputs.cold != 'true' && steps.{id}.outcome == 'success' && (steps.{id}.outputs.rust_backend_rust_mode || steps.{id}.outputs.rust_backend_rust_mode) != 'none' }}
@@ -130,6 +132,7 @@ ${{ github.event_name == 'pull_request' && !cancelled() && github.event.pull_req
 ${{ github.event_name == 'pull_request' && !cancelled() && github.event.pull_request.head.repo.full_name == github.repository && steps.{id}.outcome == 'success' && steps.{id}.outcome != 'failure' && steps.{id}.outputs.save == 'true' }}
 ${{ github.event_name == 'pull_request' && !cancelled() && github.event.pull_request.head.repo.full_name == github.repository && steps.{id}.outcome == 'success' && steps.{id}.outcome != 'failure' }}
 ${{ github.event_name == 'pull_request' && github.event.pull_request.draft != true && !((github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null)) }}
+${{ github.event_name == 'pull_request' && github.event.pull_request.draft != true && !((github.event.pull_request.head.repo.full_name != github.repository || ((github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null)))) }}
 ${{ github.event_name == 'pull_request' && steps.{id}.outcome == 'success' && steps.{id}.outputs.cache-matched-key != '' && steps.{id}.outcome == 'success' && steps.{id}.outputs.rust_backend_rust_mode != 'none' }}
 ${{ github.event_name == 'pull_request' && steps.{id}.outcome == 'success' && steps.{id}.outputs.cache-matched-key != '' && steps.{id}.outcome == 'success' && steps.{id}.outputs.rust_root_mode != 'none' }}
 ${{ github.event_name == 'pull_request' && steps.{id}.outcome == 'success' && steps.{id}.outputs.cache-matched-key != '' }}
@@ -197,4 +200,3 @@ ${{ steps.{id}.outputs.state == 'open' }}
 ${{ steps.{id}.outputs.state == 'published' && !cancelled() && steps.{id}.outcome == 'success' && steps.{id}.outputs.token != '' }}
 ${{ steps.{id}.outputs.state == 'published' }}
 ${{ steps.{id}.outputs.token != '' }}
-${{ github.event_name == 'pull_request' && github.event.pull_request.draft != true && !((github.event.pull_request.head.repo.full_name != github.repository || ((github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null)))) }}

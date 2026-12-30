@@ -5,14 +5,14 @@ use std::collections::BTreeMap;
 use std::error::Error;
 
 use serde_json::Value;
-use velnor_gen::GenerateError;
+use velnor_gen::{GenerateError, expected_files};
 use velnor_model::{RELEASE_WORKFLOW_PATH, RepoView};
 use velnor_render::Rule;
 use velnor_rust::LOCK_PATH;
 
 use crate::facts::TestResult;
 use crate::release_family_fixture::{TOOLS_LIKE, family_view};
-use crate::release_fixture::{APP, APP_MINT_FLOOR, LOCK, TOOLS, release_view};
+use crate::release_fixture::{APP, APP_MINT_FLOOR, LOCK, RELEASE_HELPER_FLOOR, TOOLS, release_view};
 use crate::release_unguarded::expected_release;
 
 const KEY: &str = "${{ secrets.RELEASE_APP_PRIVATE_KEY }}";
@@ -88,7 +88,7 @@ fn a_release_below_helper_0_1_114_is_refused_because_the_release_app_key_would_r
 #[test]
 fn from_helper_0_1_114_the_release_app_key_reaches_only_a_helper_mint_that_every_job_revokes()
 -> TestResult {
-    let helpers = mints(APP_MINT_FLOOR)?;
+    let helpers = mints(RELEASE_HELPER_FLOOR)?;
     assert_eq!(
         helpers.keys().collect::<Vec<_>>(),
         [
@@ -146,7 +146,7 @@ fn from_helper_0_1_114_the_release_app_key_reaches_only_a_helper_mint_that_every
         );
         assert_eq!(last["run"], "velnor-ci revoke-token", "{job}: {last}");
     }
-    for (index, text) in workflows(APP_MINT_FLOOR)?.iter().enumerate() {
+    for (index, text) in workflows(RELEASE_HELPER_FLOOR)?.iter().enumerate() {
         assert!(
             !text.contains("create-github-app-token") && !text.contains("private-key"),
             "an action receives the release App key"
@@ -161,5 +161,35 @@ fn from_helper_0_1_114_the_release_app_key_reaches_only_a_helper_mint_that_every
             "workflow {index}: the release App key is referenced outside the mint steps"
         );
     }
+    Ok(())
+}
+
+#[test]
+fn a_release_below_helper_0_1_143_is_refused_because_preflight_takes_the_app()
+-> TestResult {
+    for helper in ["0.1.114", "0.1.142"] {
+        let mut view = release_view(&[APP], Some("roots = [\".\"]\n"))?;
+        view.files
+            .insert(LOCK_PATH, LOCK.replace("0.1.81", helper).into_bytes());
+        let refused = expected_files(&view).err();
+        assert!(
+            matches!(&refused, Some(GenerateError::PreflightAppHelperTooOld(found)) if found.to_string() == helper),
+            "{helper}: {refused:?}"
+        );
+        if helper == "0.1.142" {
+            let message = refused.map_or_default(|error| error.to_string());
+            assert!(
+                message.contains("pin velnor-ci 0.1.143 or later"),
+                "{message}"
+            );
+        }
+    }
+    let mut view = release_view(&[APP], Some("roots = [\".\"]\n"))?;
+    view.files.insert(
+        LOCK_PATH,
+        LOCK.replace("0.1.81", RELEASE_HELPER_FLOOR).into_bytes(),
+    );
+    let accepted = expected_files(&view);
+    assert!(accepted.is_ok(), "{:?}", accepted.as_ref().err());
     Ok(())
 }

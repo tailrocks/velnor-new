@@ -112,8 +112,9 @@ anywhere in the job, or a change to the workflow header or a needed job, returns
 and an exception whose job no longer has a violation of its class is stale and fails. The exception table is
 `job_trust_boundary_job_exceptions.rs`; one entry is `(workflow, job, class, reason, shape)` with the class
 `token`, `write` or `secret`. The three copies of `tag-ruleset-drift.yml` share one shape file. The three
-copies of `qualification.yml` share one shape file except `mbx-cache-write-hosted`, whose repository copy
-is recorded separately from the two samples.
+copies of `qualification.yml` share one shape file except `mbx-cache-write-hosted`, whose qualification
+sample copy is recorded separately from the repository and `velnor-new` copies, which render the same helper
+pin.
 Tests only compare. `mise run job-shapes` rewrites the shape files from the committed workflows (an ignored
 test, `write_the_job_shapes`); review its diff before committing. `velnor-gen bless` is the only writer of the
 goldens: it needs `--root` to contain `generator/samples`, never searches

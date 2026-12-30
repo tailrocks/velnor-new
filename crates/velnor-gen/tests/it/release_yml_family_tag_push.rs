@@ -11,7 +11,7 @@ use velnor_rust::{CONFIG_PATH, LOCK_PATH};
 
 use crate::private_sources::section_at;
 use crate::release_family_fixture::{HELPER, generate, refused_releasing, tools_like};
-use crate::release_fixture::{APP, APP_MINT_FLOOR, LOCK, jobs, release_plz, release_view, steps};
+use crate::release_fixture::{APP, APP_MINT_FLOOR, RELEASE_HELPER_FLOOR, LOCK, jobs, release_plz, release_view, steps};
 use crate::release_yml_binaries::{job, permissions, runs};
 use crate::yaml_tree::Node;
 
@@ -57,6 +57,29 @@ fn a_tag_push_family_starts_on_the_family_tag_glob_and_has_no_release_plz_jobs()
             "publish-family",
         ])
     );
+    Ok(())
+}
+
+#[test]
+fn every_tag_push_job_condition_is_bound_to_the_pushed_tag() -> TestResult {
+    let (_, tree) = generate(HELPER, &tools_like(TAG_PUSH))?;
+    let gate = job(&tree, "gate")?;
+    assert_eq!(
+        gate.get("if").and_then(Node::text),
+        Some("${{ github.ref_type == 'tag' }}")
+    );
+    for (id, member) in jobs(&tree)? {
+        let condition = member.get("if").and_then(Node::text).ok_or("no if")?;
+        assert!(
+            condition.contains("github.ref_type == 'tag'"),
+            "{id}: {condition}"
+        );
+        assert!(!condition.contains("workflow_run"), "{id}: {condition}");
+        assert!(
+            !condition.contains("head_sha == github.sha"),
+            "{id}: {condition}"
+        );
+    }
     Ok(())
 }
 
@@ -129,7 +152,7 @@ fn tag_push_needs_a_helper_that_checks_the_pushed_tag() -> TestResult {
         )),
         Ok(_) => return Err("an old helper was accepted".into()),
     }
-    assert!(generate(APP_MINT_FLOOR, &tools_like("")).is_ok());
+    assert!(generate(RELEASE_HELPER_FLOOR, &tools_like("")).is_ok());
     Ok(())
 }
 
@@ -172,6 +195,37 @@ pub(crate) fn tag_push_with_private_sources(
     private: bool,
 ) -> Result<BTreeMap<RepoPath, String>, GenerateError> {
     expected_files(&tag_push_view(helper, private)?)
+}
+
+#[test]
+fn a_tag_push_workflow_below_the_preflight_app_floor_is_still_accepted() {
+    for helper in ["0.1.114", "0.1.124", "0.1.125"] {
+        let accepted = tag_push_view(helper, false).and_then(|view| expected_files(&view));
+        assert!(accepted.is_ok(), "{helper}: {:?}", accepted.err());
+    }
+}
+
+#[test]
+fn a_release_plz_workflow_below_the_preflight_app_floor_names_the_required_helper()
+-> TestResult {
+    for helper in ["0.1.142", "0.1.143"] {
+        let mut view = release_view(&[APP], Some("roots = [\".\"]\n"))?;
+        view.files
+            .insert(LOCK_PATH, LOCK.replace("0.1.81", helper).into_bytes());
+        let rendered = expected_files(&view);
+        if helper == "0.1.142" {
+            let refused = rendered.err();
+            assert!(
+                matches!(&refused, Some(GenerateError::PreflightAppHelperTooOld(found)) if found.to_string() == helper),
+                "{helper}: {refused:?}"
+            );
+            let message = refused.map_or_default(|error| error.to_string());
+            assert!(message.contains("0.1.143"), "{message}");
+        } else {
+            assert!(rendered.is_ok(), "{:?}", rendered.err());
+        }
+    }
+    Ok(())
 }
 
 #[test]

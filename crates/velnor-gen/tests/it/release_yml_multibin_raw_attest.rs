@@ -11,6 +11,7 @@ use crate::yaml_tree::Node;
 type TestResult = Result<(), Box<dyn Error>>;
 
 const HOST: &str = "[[binaries]]\npackage = \"app\"\nformat = \"raw\"\nplatforms = [\"macos-arm64\"]\nattest = true\nbins = [{ bin = \"rg\" }]\n";
+const GH: &str = "\"$RUNNER_TEMP/gh_2.104.0_linux_amd64/bin/gh\" attestation verify ";
 
 fn members() -> Vec<String> {
     ["app", "rg"]
@@ -47,10 +48,9 @@ fn raw_multibin_attest_lists_each_member_and_sidecar_as_a_verified_asset() -> Te
 
     let verified: BTreeSet<String> = runs(job(&tree, "verify-app")?)
         .into_iter()
-        .filter(|run| run.contains("gh attestation verify"))
+        .filter(|run| run.contains("attestation verify"))
         .filter_map(|run| {
-            run.split(" -- gh attestation verify ")
-                .nth(1)?
+            run.strip_prefix(GH)?
                 .split(' ')
                 .next()
                 .map(str::to_owned)
