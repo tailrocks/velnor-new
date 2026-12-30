@@ -108,13 +108,17 @@ pub fn waste(metrics: &LaneMetrics) -> Vec<String> {
             let workspace_waste = event.unchanged
                 && accountable(metrics, invocation, event)
                 && !rebuild_explained(metrics, invocation, event);
-            if (same_lock && !event.workspace && event.restored == Some(true)) || workspace_waste {
+            if same_lock && !event.workspace && event.restored == Some(true) {
                 violations.push(format!(
                     "{}: {} v{} compiled despite usable restored inputs{}",
                     invocation.root,
                     event.package,
                     event.version,
                     crate::restored_units::cargo_reason(event)
+                ));
+            } else if workspace_waste {
+                violations.push(crate::report_restored::workspace(
+                    metrics, invocation, event, same_lock,
                 ));
             }
         }

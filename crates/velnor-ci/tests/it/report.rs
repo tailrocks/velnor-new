@@ -7,6 +7,7 @@ use velnor_ci::telemetry::configuration;
 
 mod fallback;
 mod pruned_outputs;
+mod restored_identities;
 mod restored_units;
 
 pub(crate) fn lane() -> Value {
@@ -14,6 +15,27 @@ pub(crate) fn lane() -> Value {
 }
 pub(crate) fn metrics(value: Value) -> LaneMetrics {
     serde_json::from_value(value).unwrap_or_else(|error| unreachable!("{error}"))
+}
+
+fn root_lines(findings: &[String]) -> Vec<&str> {
+    findings
+        .iter()
+        .filter(|line| line.starts_with(".: "))
+        .map(String::as_str)
+        .collect()
+}
+
+fn assert_indeterminate_app(findings: &[String]) {
+    let roots = root_lines(findings);
+    assert_eq!(roots.len(), 1, "{findings:?}");
+    assert!(
+        roots[0].starts_with(".: cannot verify restored-input reuse for app v1.0.0: "),
+        "{findings:?}"
+    );
+    assert!(
+        roots[0].ends_with("; the restore does not show a matching unit"),
+        "{findings:?}"
+    );
 }
 
 #[test]

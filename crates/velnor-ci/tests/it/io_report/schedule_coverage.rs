@@ -219,9 +219,12 @@ fn partial_cache() -> Result<Repo, Box<dyn std::error::Error>> {
 }
 
 fn assert_waste(metrics: &LaneMetrics, package: &str) {
-    let message = format!(".: {package} v0.1.0 compiled despite usable restored inputs");
+    let prefix = format!(".: cannot verify restored-input reuse for {package} v0.1.0: ");
     assert!(
-        waste(metrics).iter().any(|line| line == &message),
+        waste(metrics).iter().any(|line| {
+            line.starts_with(&prefix)
+                && line.ends_with("; the restore does not show a matching unit")
+        }),
         "{:?}",
         waste(metrics)
     );
