@@ -8,7 +8,7 @@ use velnor_model::{
 
 use crate::base_steps::base_age;
 use crate::gate::{MERGE_GROUP_ASKED_ON, PLAN_STEP, REPLAN_STEP};
-use crate::pinned_actions::{MR_BOXINGTON, MR_BOXINGTON_V110, mr_boxington_locked_off};
+use crate::pinned_actions::{MR_BOXINGTON, MR_BOXINGTON_V1101, mr_boxington_locked_off};
 use crate::release_steps::shell_word;
 use crate::rules::{MAX_RUN_CHARACTERS, RenderedStep, Value};
 use crate::steps::PREPARE_STEP;
@@ -292,7 +292,7 @@ pub(crate) fn mbx_pin_step() -> RenderedStep {
 
 pub(crate) fn mbx_remote_step(from_pin: bool, use_current_pin: bool) -> RenderedStep {
     let pin = if use_current_pin {
-        MR_BOXINGTON_V110
+        MR_BOXINGTON_V1101
     } else {
         MR_BOXINGTON
     };
