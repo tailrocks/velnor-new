@@ -178,7 +178,8 @@ same-lock restored inputs counts as waste only when multiple observations show
 non-empty identical observed unit identities. Otherwise the report instead
 says it cannot verify restored-input reuse for that package and version, lists
 the observed unit identities (or says that no unit identity was recorded), and
-ends `the restore does not show a matching unit`. The `doc/` directory is the one directly inside the
+ends `the restore does not show a matching unit` (followed by cargo's dirty
+reason as above when recorded). The `doc/` directory is the one directly inside the
 invocation's target directory, including a Windows path recorded by another
 runner. Cargo records that same directory as a relative `target/doc/` path
 when the invocation stores an absolute target directory, and that relative
