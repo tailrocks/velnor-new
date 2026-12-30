@@ -276,10 +276,15 @@ fn read_batch(
             continue;
         }
         let (oid, object) = header.split_once(' ')?;
-        let (kind, size) = object.split_once(' ')?;
         if !object_name(oid) {
             return None;
         }
+        let Some((kind, size)) = object.split_once(' ') else {
+            if object == "submodule" {
+                continue;
+            }
+            return None;
+        };
         let size = size.parse::<u64>().ok()?;
         bytes.clear();
         stdout.by_ref().take(size).read_to_end(&mut bytes).ok()?;
