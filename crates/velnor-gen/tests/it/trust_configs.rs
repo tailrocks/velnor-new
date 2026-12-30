@@ -13,7 +13,7 @@ use velnor_model::{RELEASE_WORKFLOW_PATH, RepoPath};
 use crate::golden::{sample_dirs, samples};
 use crate::pinned_generator_guard::{committed, pinned_snapshot};
 use crate::private_sources_handoff::{ASSET, HANDOFF_SECTION, ci, image_with_assets, release};
-use crate::release_fixture::RELEASE_HELPER_FLOOR;
+use crate::release_fixture::{APP_MINT_FLOOR, RELEASE_HELPER_FLOOR};
 use crate::release_yml_family_tag_push::tag_push_with_private_sources;
 use crate::release_yml_private::release_at;
 use crate::step_refs_sweep::gate_patch;
@@ -52,9 +52,9 @@ pub(crate) fn built() -> Result<Vec<Tree>, Box<dyn Error>> {
         ("release-plz-floor".into(), release_at(RELEASE_HELPER_FLOOR, true)?),
         ("release-plz-handoff".into(), release_at(&handoff_pin(), true)?),
         ("release-plz-pin".into(), release_at(&pin, true)?),
-        ("tag-push-floor".into(), tag_push(RELEASE_HELPER_FLOOR)?),
-        ("tag-push-handoff".into(), tag_push(&handoff_pin())?),
-        ("tag-push-pin".into(), tag_push(&pin)?),
+        ("tag-push-floor".into(), tag_push(APP_MINT_FLOOR)?),
+        ("tag-push-handoff".into(), tag_push(&format!("0.1.{}", PRIVATE_HANDOFF_HELPER.patch()))?),
+        ("tag-push-pin".into(), tag_push(&format!("0.1.{}", gate_patch("release_app_slug")?))?),
     ])
 }
 
