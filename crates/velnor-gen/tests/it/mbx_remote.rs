@@ -33,7 +33,7 @@ fn pinned_at_helper(
 fn the_action_pin_changes_at_helper_0_1_132() -> TestResult {
     for (helper, pin) in [
         ("0.1.131", "88acf2bb50552c7c508cbac13e5f8c576b95b1de  # v1.7.3"),
-        ("0.1.132", "3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6  # v1.10.0"),
+        ("0.1.132", "b150db08a5c8bee93ac1dd6a04088a542b425718  # v1.10.1"),
     ] {
         let text = workflow(&pinned_at_helper(&["Cargo.toml"], Some(ON), helper)?)?;
         assert!(
@@ -41,7 +41,7 @@ fn the_action_pin_changes_at_helper_0_1_132() -> TestResult {
             "helper {helper}: expected {pin} in workflow\n{text}"
         );
         let absent = if helper == "0.1.131" {
-            "3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6"
+            "b150db08a5c8bee93ac1dd6a04088a542b425718"
         } else {
             "88acf2bb50552c7c508cbac13e5f8c576b95b1de"
         };
@@ -57,11 +57,11 @@ fn a_declared_workflow_action_pin_changes_at_helper_0_1_132() -> TestResult {
         (
             "0.1.131",
             "88acf2bb50552c7c508cbac13e5f8c576b95b1de",
-            "3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6",
+            "b150db08a5c8bee93ac1dd6a04088a542b425718",
         ),
         (
             "0.1.132",
-            "3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6",
+            "b150db08a5c8bee93ac1dd6a04088a542b425718",
             "88acf2bb50552c7c508cbac13e5f8c576b95b1de",
         ),
     ] {

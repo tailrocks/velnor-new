@@ -53,10 +53,10 @@ pub const MR_BOXINGTON: PinnedAction = PinnedAction {
     commit: "88acf2bb50552c7c508cbac13e5f8c576b95b1de",
     tag: "v1.7.3",
 };
-pub(crate) const MR_BOXINGTON_V110: PinnedAction = PinnedAction {
+pub(crate) const MR_BOXINGTON_V1101: PinnedAction = PinnedAction {
     action: "jdx/mr-boxington-action",
-    commit: "3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6",
-    tag: "v1.10.0",
+    commit: "b150db08a5c8bee93ac1dd6a04088a542b425718",
+    tag: "v1.10.1",
 };
 pub const ACTIONS_CACHE: PinnedAction = PinnedAction {
     action: "actions/cache",
@@ -99,7 +99,7 @@ const CREDENTIAL_INPUTS: [(&str, &str, Shape); 10] = [
 
 pub(crate) fn pin_rules(action: &str, reference: &str, rules: &mut Vec<Rule>) {
     if action == MR_BOXINGTON.action
-        && [MR_BOXINGTON.commit, MR_BOXINGTON_V110.commit].contains(&reference)
+        && [MR_BOXINGTON.commit, MR_BOXINGTON_V1101.commit].contains(&reference)
     {
         return;
     }
