@@ -81,7 +81,7 @@ pub(crate) fn pipe(uid: u32, gid: u32) -> Result<(PipeWriter, Watch)> {
     hand_over(&writer, uid, gid)?;
     #[cfg(not(target_os = "linux"))]
     let _ = (uid, gid);
-    fcntl_setfd(&writer, FdFlags::empty()).context("let the runner inherit the started pipe")?;
+    fcntl_setfd(&writer, FdFlags::CLOEXEC).context("close the started pipe to other children")?;
     let (sender, receiver) = channel();
     std::thread::Builder::new()
         .name("started-watch".to_owned())

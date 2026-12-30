@@ -4,12 +4,12 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 
 use super::cancel::{Groups, KILL_GRACE};
+pub(crate) use super::contexts::Stuck;
 use super::contexts::set_output;
 use super::declared::DeclaredInputs;
 use super::output::Output;
@@ -19,6 +19,7 @@ use super::timeout::{Timeout, interrupted, stop_result};
 use super::{AnnotationLevel, ExecError, Inputs, JobCancel, JobFacts, StepResult};
 use crate::expr::ExprEnv;
 use crate::job_message::AgentJobRequestMessage;
+use crate::job_path::JobRoots;
 use crate::secret::Secret;
 
 pub const CANCEL_GRACE: Duration = Duration::from_secs(KILL_GRACE.as_secs() + 1);
@@ -32,23 +33,6 @@ fn cancel_grace() -> Duration {
             .map_or(CANCEL_GRACE, Duration::from_millis)
     } else {
         CANCEL_GRACE
-    }
-}
-
-#[derive(Debug, Clone, Default)]
-pub(crate) struct Stuck(Arc<AtomicBool>);
-
-impl Stuck {
-    pub(crate) fn new() -> Self {
-        Self::default()
-    }
-
-    pub(crate) fn set(&self) {
-        self.0.store(true, Ordering::Relaxed);
-    }
-
-    pub(crate) fn is_set(&self) -> bool {
-        self.0.load(Ordering::Relaxed)
     }
 }
 
@@ -146,6 +130,7 @@ pub struct StepContext<'a> {
     pub job: &'a JobFacts,
     pub workspace: &'a Path,
     pub temp: &'a Path,
+    pub(crate) roots: Arc<JobRoots>,
     pub github_token: Option<String>,
     pub cancel: Option<JobCancel>,
     pub(crate) expressions: ExprEnv,
@@ -205,6 +190,7 @@ impl StepContext<'_> {
             env,
             isolated,
             exec,
+            inherit: &[],
         };
         let limits = Limits {
             timeout: None,
@@ -228,6 +214,7 @@ impl StepContext<'_> {
             env,
             isolated,
             exec,
+            inherit: &[],
         };
         let limits = Limits {
             timeout: None,
@@ -254,7 +241,8 @@ impl StepContext<'_> {
             cancel: self.cancel.as_ref(),
             groups: self.groups,
         };
-        run_script(&step, self.temp, &limits, self.out).await
+        let temp = self.roots.temp_dir()?;
+        run_script(&step, &temp, &limits, self.out).await
     }
 
     pub(crate) fn add_mask(&mut self, value: &str) {
@@ -290,6 +278,7 @@ impl StepContext<'_> {
             env: &env,
             isolated: false,
             exec: ExecSpec::direct(),
+            inherit: &[],
         };
         let limits = Limits {
             timeout: None,
@@ -313,6 +302,7 @@ impl StepContext<'_> {
             env: &env,
             isolated: false,
             exec: ExecSpec::direct(),
+            inherit: &[],
         };
         let limits = Limits {
             timeout: None,
@@ -331,6 +321,7 @@ pub(super) struct AdapterCall<'a> {
     pub(super) job: &'a JobFacts,
     pub(super) workspace: &'a Path,
     pub(super) temp: &'a Path,
+    pub(super) roots: Arc<JobRoots>,
     pub(super) github_token: Option<String>,
     pub(super) cancel: Option<JobCancel>,
     pub(super) expressions: ExprEnv,
@@ -359,6 +350,7 @@ pub(super) async fn invoke(
         job: call.job,
         workspace: call.workspace,
         temp: call.temp,
+        roots: call.roots,
         github_token: call.github_token,
         cancel: Some(step_cancel.clone()),
         expressions: call.expressions,

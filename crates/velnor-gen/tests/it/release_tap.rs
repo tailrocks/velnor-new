@@ -15,7 +15,7 @@ use velnor_rust::LOCK_PATH;
 use crate::facts::TestResult;
 use crate::golden::{load, samples};
 use crate::release_family_fixture::{TOOLS_LIKE, family_view, generate};
-use crate::release_fixture::{APP, LOCK, release_view};
+use crate::release_fixture::{APP, LOCK, RELEASE_HELPER_FLOOR, release_view};
 use crate::yaml_tree::document;
 
 fn sample_release(name: &str) -> Result<(String, Value), Box<dyn Error>> {
@@ -188,9 +188,9 @@ fn two_binary_view_renders_ordered_dispatches_and_timeout_12() -> TestResult {
     let config = format!(
         "family_trigger = \"tag_push\"\nattest = true\n{TOOLS_LIKE}[tap]\nrepo = \"acme/homebrew-tools\"\n"
     );
-    let view = family_view("0.1.132", &config, false)?;
+    let view = family_view(RELEASE_HELPER_FLOOR, &config, false)?;
     assert!(view.files.contains_key(&LOCK_PATH));
-    let (text, _) = generate("0.1.132", &config)?;
+    let (text, _) = generate(RELEASE_HELPER_FLOOR, &config)?;
     let doc = document(&text)?;
     assert_eq!(doc["jobs"]["notify-tap"]["timeout-minutes"], json!(12));
     assert_tap_job(
@@ -283,7 +283,7 @@ fn fifty_formula_boundary_renders_timeout_60_and_enforces_helper_gate() -> TestR
             if file == ".velnor/release.toml" && key == "tap"
     ));
 
-    let at_floor = fifty_formula_view("0.1.132")?;
+    let at_floor = fifty_formula_view(RELEASE_HELPER_FLOOR)?;
     let files = expected_files(&at_floor)?;
     let text = files
         .get(&RELEASE_WORKFLOW_PATH)

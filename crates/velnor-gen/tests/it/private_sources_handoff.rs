@@ -13,7 +13,7 @@ use crate::image_workflow::{edited, image};
 use crate::pipeline::workflow;
 use crate::private_base_caches::GIT_LOCK;
 use crate::private_sources::{SECTION, private_repo};
-use crate::release_fixture::{APP, LOCK, release_view};
+use crate::release_fixture::{APP, LOCK, RELEASE_HELPER_FLOOR, release_view};
 use crate::yaml_tree::document;
 
 mod fetch_only;
@@ -50,7 +50,7 @@ pub(crate) fn release_repo(config: &str) -> Result<RepoView, Box<dyn Error>> {
         format!("full_run = \"off\"\n{config}").into_bytes(),
     );
     view.files
-        .insert(LOCK_PATH, LOCK.replace("0.1.81", "0.1.135").into_bytes());
+        .insert(LOCK_PATH, LOCK.replace("0.1.81", RELEASE_HELPER_FLOOR).into_bytes());
     Ok(view)
 }
 

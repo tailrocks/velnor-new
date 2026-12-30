@@ -14,6 +14,7 @@ type TestResult = Result<(), Box<dyn Error>>;
 
 const PLAIN: &str = "[[binaries]]\npackage = \"app\"\nattest = true\n";
 const DIGESTS: &str = "[[binaries]]\npackage = \"app\"\nattest = true\nmember_digests = \"sha256\"\nbins = [{ bin = \"rg\" }]\n";
+const GH: &str = "\"$RUNNER_TEMP/gh_2.104.0_linux_amd64/bin/gh\" attestation verify ";
 const TRIPLES: &[&str] = &[
     "x86_64-unknown-linux-musl",
     "aarch64-unknown-linux-musl",
@@ -92,7 +93,7 @@ fn the_binary_digest_file_is_attested_verified_uploaded_and_published() -> TestR
     assert!(
         verify
             .iter()
-            .any(|run| run.contains("gh attestation verify dist/BINARY-SHA256SUMS "))
+            .any(|run| run.contains(&format!("{GH}dist/BINARY-SHA256SUMS ")))
     );
     let publish = runs(job(&tree, "publish-app")?)[0].to_owned();
     assert!(publish.ends_with(" BINARY-SHA256SUMS"), "{publish}");

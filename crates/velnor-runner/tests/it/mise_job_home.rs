@@ -6,7 +6,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Child;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 
 use crate::exec_support::Ran;
 use crate::mise_server::Server;
@@ -145,6 +145,22 @@ pub(crate) fn link_refusal(path: &Path) -> String {
         "mise policy: {} is a link or not a directory; refusing to install through it",
         path.display()
     )
+}
+
+pub(crate) fn untouched(world: &World, ran: &Ran) -> Result<()> {
+    let outside = world.outside()?;
+    ensure!(
+        !world.install_ran(),
+        "mise install ran: {:?}",
+        world.mise_calls()
+    );
+    ensure!(
+        tree(&outside)?.len() == 1,
+        "the outside directory changed: {:?}\n{}",
+        tree(&outside)?,
+        ran.stdout
+    );
+    Ok(())
 }
 
 impl World {

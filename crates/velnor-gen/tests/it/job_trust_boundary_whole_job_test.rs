@@ -114,7 +114,7 @@ fn a_change_outside_the_job_header_of_one_copy_withdraws_the_exception_of_that_c
     Ok(())
 }
 
-const REFUSAL: &str = "Refuse a release-plz config that runs commands, changes the tag patterns or names another registry";
+const REFUSAL: &str = "Refuse a release-plz config that runs commands, changes the tag patterns or the branch prefixes or names another registry";
 
 fn release_pr_with(probe: Option<Value>, before_refusal: bool) -> Result<Vec<String>, Box<dyn std::error::Error>> {
     let mut workflow = golden("release-bin", "release.yml")?;

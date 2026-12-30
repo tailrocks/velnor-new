@@ -119,6 +119,22 @@ pub(crate) fn run_path(job: &Path, scratch: &Scratch) -> Result<Ran> {
     run_path_env(job, scratch, &[], None)
 }
 
+pub(crate) fn limited(inner: &Command, prelude: &str) -> Command {
+    let mut outer = Command::new("sh");
+    outer
+        .arg("-c")
+        .arg(format!("{prelude} exec \"$0\" \"$@\""))
+        .arg(inner.get_program())
+        .args(inner.get_args());
+    for (name, value) in inner.get_envs() {
+        match value {
+            Some(value) => outer.env(name, value),
+            None => outer.env_remove(name),
+        };
+    }
+    outer
+}
+
 pub(crate) fn run_path_env(
     job: &Path,
     scratch: &Scratch,

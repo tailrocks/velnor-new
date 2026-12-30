@@ -8,7 +8,7 @@ use velnor_rust::LOCK_PATH;
 
 use crate::release_family_fixture::{generate, tools_like};
 use crate::release_fixture::{APP, APP_MINT_FLOOR, LOCK, Root, jobs, release_view};
-use crate::release_unguarded::expected_release;
+use crate::release_unguarded::expected_release_nested;
 use crate::yaml_tree::{Node, parse};
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -44,7 +44,7 @@ fn render(pin: &str, roots: &[Root], config: &str) -> Result<Node, Box<dyn Error
     let mut view: RepoView = release_view(roots, Some(config))?;
     view.files
         .insert(LOCK_PATH, LOCK.replace("0.1.81", pin).into_bytes());
-    let text = expected_release(&view)?
+    let text = expected_release_nested(&view)?
         .remove(&RELEASE_WORKFLOW_PATH)
         .ok_or("no release.yml")?;
     Ok(parse(&text)?)

@@ -68,6 +68,41 @@ fn names_other_default_registry(document: &Value) -> bool {
         .is_some_and(|default| default.as_str() != Some("crates-io"))
 }
 
+const CRATES_IO_SOURCE: &str = "crates-io";
+const SOURCE_REDIRECT_KEYS: &[&str] = &[
+    "replace-with",
+    "registry",
+    "directory",
+    "local-registry",
+    "git",
+    "branch",
+    "tag",
+    "rev",
+];
+
+fn redirects_crates_io_source(document: &Value) -> bool {
+    let Value::Table(table) = document else {
+        return false;
+    };
+    table
+        .iter()
+        .filter(|(key, _)| key.eq_ignore_ascii_case("source"))
+        .any(|(_, source)| {
+            source.as_table().is_some_and(|sources| {
+                sources.iter().any(|(name, source)| {
+                    name.eq_ignore_ascii_case(CRATES_IO_SOURCE)
+                        && source.as_table().is_some_and(|source| {
+                            source.keys().any(|key| {
+                                SOURCE_REDIRECT_KEYS
+                                    .iter()
+                                    .any(|redirect| key.eq_ignore_ascii_case(redirect))
+                            })
+                        })
+                })
+            })
+        })
+}
+
 fn offline(document: &Value) -> bool {
     document
         .get("net")
@@ -152,8 +187,9 @@ pub(crate) fn cargo_config(
             file: file.to_owned(),
         });
     }
-    if publishes_to_crates_io
-        && (redirects_crates_io(&document) || names_other_default_registry(&document))
+    if (release_plz_token && redirects_crates_io_source(&document))
+        || (publishes_to_crates_io
+            && (redirects_crates_io(&document) || names_other_default_registry(&document)))
     {
         return Err(ReleaseError::CargoRedirectsCratesIo {
             file: file.to_owned(),

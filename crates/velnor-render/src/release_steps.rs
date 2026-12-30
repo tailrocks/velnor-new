@@ -181,7 +181,7 @@ pub(crate) fn revoke_app_token(mut job: RenderedJob) -> RenderedJob {
     job
 }
 
-pub(crate) fn refuse_commands(roots: &[RootPlan], tag_job: bool) -> RenderedStep {
+pub(crate) fn refuse_commands(roots: &[RootPlan], released_versions: bool) -> RenderedStep {
     let files: Vec<String> = roots
         .iter()
         .map(|root| shell_word(&join(&root.root, RELEASE_PLZ_FILE)))
@@ -205,7 +205,6 @@ pub(crate) fn refuse_commands(roots: &[RootPlan], tag_job: bool) -> RenderedStep
         .collect();
     let prefixes: Vec<String> = roots
         .iter()
-        .filter(|_| tag_job)
         .map(|root| {
             format!(
                 "--branch-prefix {} {}",
@@ -227,13 +226,8 @@ pub(crate) fn refuse_commands(roots: &[RootPlan], tag_job: bool) -> RenderedStep
             .iter()
             .map(|(key, value)| ((*key).to_owned(), Value::Text((*value).to_owned()))),
     );
-    let name = if prefixes.is_empty() {
-        "Refuse a release-plz config that runs commands, changes the tag patterns or names another registry"
-    } else {
-        "Refuse a release-plz config that runs commands, changes the tag patterns or the branch prefixes or names another registry"
-    };
     RenderedStep {
-        name: name.to_owned(),
+        name: "Refuse a release-plz config that runs commands, changes the tag patterns or the branch prefixes or names another registry".to_owned(),
         env,
         run: Some(
             std::iter::once(format!(
@@ -243,7 +237,7 @@ pub(crate) fn refuse_commands(roots: &[RootPlan], tag_job: bool) -> RenderedStep
             .chain(tags)
             .chain(prefixes)
             .chain(["--repo=\"$REPOSITORY\" --manifests".to_owned()])
-            .chain(tag_job.then(|| "--released-versions".to_owned()))
+            .chain(released_versions.then(|| "--released-versions".to_owned()))
             .collect::<Vec<_>>()
             .join(" "),
         ),
@@ -251,11 +245,27 @@ pub(crate) fn refuse_commands(roots: &[RootPlan], tag_job: bool) -> RenderedStep
     }
 }
 
+const GIT_ISOLATION: &[(&str, &str)] = &[
+    ("GIT_CONFIG_NOSYSTEM", "1"),
+    ("GIT_CONFIG_GLOBAL", "/dev/null"),
+    ("GIT_CONFIG_COUNT", "3"),
+    ("GIT_CONFIG_KEY_0", "core.hooksPath"),
+    ("GIT_CONFIG_VALUE_0", "/dev/null"),
+    ("GIT_CONFIG_KEY_1", "tag.gpgSign"),
+    ("GIT_CONFIG_VALUE_1", "false"),
+    ("GIT_CONFIG_KEY_2", "commit.gpgSign"),
+    ("GIT_CONFIG_VALUE_2", "false"),
+];
+
 pub(crate) const NO_VERIFY: &str = "--no-verify";
 fn release_plz_step(name: String, run: String) -> RenderedStep {
     let mut env = variables(&[
         ("GITHUB_TOKEN", APP_TOKEN_OUTPUT),
         ("GIT_TOKEN", APP_TOKEN_OUTPUT),
+        (
+            "CARGO_HOME",
+            "${{ runner.temp }}/velnor-release-plz/cargo-home",
+        ),
     ]);
     env.push((
         "RUSTUP_TOOLCHAIN".to_owned(),
@@ -264,6 +274,7 @@ fn release_plz_step(name: String, run: String) -> RenderedStep {
     env.extend(
         NO_PROGRAM_VARIABLES
             .iter()
+            .chain(GIT_ISOLATION)
             .map(|(key, value)| ((*key).to_owned(), Value::Text((*value).to_owned()))),
     );
     RenderedStep {

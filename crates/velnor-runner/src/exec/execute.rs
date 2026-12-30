@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use super::adapter::{AdapterCall, ResultsScope, invoke};
 use super::contexts::{github_token, set_output};
-use super::env_files::{Collected, FileCommands, failure, save_summary};
+use super::env_files::{Collected, FileCommands, SavedSummary, failure, save_summary};
 use super::evaluate;
 use super::job::Job;
 use super::output::Output;
@@ -21,7 +21,7 @@ use crate::job_message::ActionStep;
 pub(super) struct Executed {
     pub(super) result: StepResult,
     pub(super) outputs: Vec<(String, String)>,
-    pub(super) summary: Option<PathBuf>,
+    pub(super) summary: Option<SavedSummary>,
     pub(super) env: Vec<(String, String)>,
 }
 
@@ -62,8 +62,9 @@ impl Job<'_> {
         out: &mut Output<'_>,
     ) -> Result<Executed, ExecError> {
         let timeout = Timeout::start(step_timeout(step, env, out).await);
-        let files = FileCommands::create(&self.options.temp).await?;
-        let process_env = self.ctx.process_env(&step_env, &files.variables()?);
+        let files = FileCommands::create(&self.ctx.roots())?;
+        let variables = files.variables()?;
+        let process_env = self.ctx.process_env(&step_env, &variables);
         let limits = Limits {
             timeout,
             cancel,
@@ -86,7 +87,7 @@ impl Job<'_> {
         };
         let result = settle(result, survival, &self.cancel, timeout, out).await;
         let collected = files.collect().await;
-        self.finish(result, adapter_outputs, collected, out).await
+        Ok(self.finish(result, adapter_outputs, collected, out))
     }
 
     async fn run_script_step(
@@ -105,7 +106,8 @@ impl Job<'_> {
             dir: self.working_directory(step, env).await?,
             env: process_env,
         };
-        let result = run_script(&script, &self.options.temp, limits, out).await?;
+        let temp = self.ctx.roots().temp_dir()?;
+        let result = run_script(&script, &temp, limits, out).await?;
         Ok((result, Vec::new()))
     }
 
@@ -152,6 +154,7 @@ impl Job<'_> {
             job: self.ctx.facts(),
             workspace: &self.options.workspace,
             temp: &self.options.temp,
+            roots: self.ctx.roots(),
             github_token: github_token(self.message),
             cancel: limits.cancel.cloned(),
             expressions: env.clone(),
@@ -163,17 +166,23 @@ impl Job<'_> {
         invoke(adapter, call, out).await
     }
 
-    async fn finish(
+    fn finish(
         &mut self,
         result: StepResult,
         adapter_outputs: Vec<(String, String)>,
         collected: Collected,
         out: &mut Output<'_>,
-    ) -> Result<Executed, ExecError> {
+    ) -> Executed {
         let mut result = result;
         let command_failed = out.issues.take_command_failure();
         let mut failures = collected.failures;
-        let summary = match save_summary(&self.options.temp, &collected.summary, out).await {
+        let summary = match self
+            .ctx
+            .roots()
+            .temp_dir()
+            .map_err(|error| ExecError::Invalid(error.to_string()))
+            .and_then(|temp| save_summary(&temp, &collected.summary, out))
+        {
             Ok(summary) => summary,
             Err(error) => {
                 failures.extend(failure("step_summary", &error));
@@ -204,11 +213,11 @@ impl Job<'_> {
         for (name, value) in &collected.outputs {
             set_output(&mut outputs, name, value);
         }
-        Ok(Executed {
+        Executed {
             result,
             outputs,
             summary,
             env: writes,
-        })
+        }
     }
 }

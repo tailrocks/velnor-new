@@ -30,18 +30,33 @@ fn text(view: &RepoView, path: &RepoPath) -> String {
 
 fn helper(view: &RepoView) -> Result<HelperRelease, Box<dyn Error>> {
     let lock = text(view, &LOCK_PATH);
-    let version = lock
-        .lines()
-        .find_map(|line| line.strip_prefix("version = "))
-        .map(|value| value.trim_matches('"').to_owned())
-        .ok_or("no helper version in the lock")?;
+    let parsed: toml::Value = toml::from_str(&lock)?;
+    let field = |name: &str| {
+        parsed
+            .get(name)
+            .and_then(toml::Value::as_str)
+            .map(str::to_owned)
+            .ok_or_else(|| format!("no {name} in the helper lock"))
+    };
+    let version = field("version")?;
+    let commit = field("commit")?;
+    let ci = parsed
+        .get("velnor-ci")
+        .and_then(toml::Value::as_table)
+        .ok_or("no velnor-ci section in the helper lock")?;
+    let mut digests = BTreeMap::new();
+    for platform in Platform::ALL {
+        let key = platform.file_suffix();
+        let digest = ci
+            .get(key)
+            .and_then(toml::Value::as_str)
+            .ok_or_else(|| format!("no {key} digest in the helper lock"))?;
+        digests.insert(platform, Sha256::new(digest)?);
+    }
     Ok(HelperRelease::new(
         HelperVersion::new(version)?,
-        CommitSha::new("a".repeat(40))?,
-        Platform::ALL
-            .into_iter()
-            .map(|platform| Ok((platform, Sha256::new("a".repeat(64))?)))
-            .collect::<Result<BTreeMap<_, _>, Box<dyn Error>>>()?,
+        CommitSha::new(commit)?,
+        digests,
     )?)
 }
 
@@ -80,18 +95,25 @@ fn release_files(view: &RepoView) -> ReleaseFiles {
 pub(crate) fn expected_release_nested(
     view: &RepoView,
 ) -> Result<BTreeMap<RepoPath, String>, GenerateError> {
-    render_with(view, true)
+    render_with(view, true, false)
+}
+
+pub(crate) fn expected_release_nested_private(
+    view: &RepoView,
+) -> Result<BTreeMap<RepoPath, String>, GenerateError> {
+    render_with(view, true, true)
 }
 
 pub(crate) fn render_without_tools(
     view: &RepoView,
 ) -> Result<BTreeMap<RepoPath, String>, GenerateError> {
-    render_with(view, false)
+    render_with(view, false, false)
 }
 
 fn render_with(
     view: &RepoView,
     keep_tools: bool,
+    with_private: bool,
 ) -> Result<BTreeMap<RepoPath, String>, GenerateError> {
     let helper = helper(view).map_err(|_| GenerateError::HelperNotPinned)?;
     let files = ReleaseFiles {
@@ -108,11 +130,20 @@ fn render_with(
         return Err(GenerateError::HelperTooOld(helper.version().clone()));
     }
     velnor_gen::check_config_keys(view, helper.version())?;
+    let facts = with_private
+        .then(|| velnor_rust::detect(view).map_err(GenerateError::Detect))
+        .transpose()?;
+    let branch = facts
+        .as_ref()
+        .map_or("main", |facts| facts.config.default_branch.as_str());
+    let private = facts
+        .as_ref()
+        .and_then(|facts| facts.config.private_sources.as_ref());
     let mut files = render_release(
         &plan,
         &helper,
-        "main",
-        None,
+        branch,
+        private,
         tools.as_ref(),
         LintSyntax::Jactionlint,
     )
