@@ -722,17 +722,20 @@ run's. Nothing secret travels through a job output or an expression.
 
 Request count. Backoff from 5 seconds doubling to 60 seconds, with a factor of
 0.75 to 1, gives at most 23 polls in 15 minutes. A typical wait of under a
-minute costs few of them. The first step of `private-sources` reads `GET
-/rate_limit` before it mints any token. It fails, naming the cause, when the
-requests that remain do not cover the worst case of the seal and of the
+minute costs few of them. While `private-sources` has no runner, `sources open`
+lists the jobs at 5 seconds doubling to 2 minutes, at most 34 listings an hour
+at jitter 0, each up to 2 requests. The first step of `private-sources` reads
+`GET /rate_limit` before it mints any token. It fails, naming the cause, when
+the requests that remain do not cover the worst case of the seal and of the
 compiling jobs: 2 requests (the jobs API, a second page for a run of more than
 100 jobs) for each poll of the longest deadline, counted for at most 60 minutes,
-and 33 per selected job (one run attempt request for `sources open`, one
-artifact listing per poll, a jobs listing on every 4th poll and the
+and 101 per selected job (up to 34 jobs listings at 2 requests each while
+`private-sources` has no runner, one run attempt request for `sources open`,
+one artifact listing per poll, a jobs listing on every 4th poll and the
 download), plus two run attempt requests for the seal and the hold of
 `private-sources`. So the generator sets no cap on jobs, but the budget
 does. With all of the 1000 requests per hour and repository of the run token, a
-run with a deadline of an hour or more can select 25 jobs, and fewer when other
+run with a deadline of an hour or more can select 8 jobs, and fewer when other
 runs have used requests. The later hold is not part of that limit: when only its
 polls do not fit, the step warns and the run goes on.
 
@@ -800,7 +803,7 @@ label spelling—unless `private_sources.hold = true`, on `ubuntu-slim` and in `
   names the unfinished jobs.
 - There is no hold when no time is left for one, as on `ubuntu-slim`, whose jobs
   end after 15 minutes. When the timeouts are so long that the longest seal would
-  leave at most 5 of the 360 minutes, `--minutes` is 0 and only `--until-job-minute`, 355,
+  leave at most 15 of the 360 minutes, `--minutes` is 0 and only `--until-job-minute`, 355,
   counts. Until a listing shows when the job started, the hold then goes on for 4
   minutes. There is none in `preview.yml` either, because its attempt guard refuses
   a partial re-run.

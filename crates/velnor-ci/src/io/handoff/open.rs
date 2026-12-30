@@ -23,7 +23,7 @@ use crate::handoff::{
     queued_poll_delay, signing_message,
 };
 use crate::handoff_crypto::{OpenReader, verify};
-use crate::io::artifact_api::harness_divisor;
+use crate::io::artifact_api::harness_scaled;
 use crate::io::release_assets_files::Entry;
 
 const RERUN_MESSAGE: &str =
@@ -70,7 +70,7 @@ fn create_staging(temp: &Path) -> Result<PathBuf, CiError> {
 
 fn download_copy(api: &RunApi, job: &JobKey, from: &Path, temp: &Path) -> Result<(), CiError> {
     let name = job.sources_artifact(api.ctx.attempt);
-    let wait = Duration::from_secs(u64::from(KEY_WAIT_MINUTES) * 60) / harness_divisor();
+    let wait = harness_scaled(Duration::from_secs(u64::from(KEY_WAIT_MINUTES) * 60));
     let mut deadline = Instant::now() + wait;
     let mut start_seen = None;
     let mut unlisted = None;
@@ -99,7 +99,7 @@ fn download_copy(api: &RunApi, job: &JobKey, from: &Path, temp: &Path) -> Result
             if let JobState::Running { started_at } = producer.state
                 && start_seen.replace(started_at) != Some(started_at)
             {
-                let left = copy_wait_left(started_at, super::now_epoch()) / harness_divisor();
+                let left = harness_scaled(copy_wait_left(started_at, super::now_epoch()));
                 deadline = deadline.max(Instant::now() + left);
             }
         }
@@ -107,7 +107,7 @@ fn download_copy(api: &RunApi, job: &JobKey, from: &Path, temp: &Path) -> Result
         if remaining.is_zero() {
             break;
         }
-        std::thread::sleep((poll_delay(round, super::jitter()) / harness_divisor()).min(remaining));
+        std::thread::sleep(harness_scaled(poll_delay(round, super::jitter())).min(remaining));
     }
     match find(api, &name)? {
         Some(found) => fetch_into(api, found, from, temp),
@@ -142,7 +142,7 @@ fn started_producer(api: &RunApi) -> Result<JobEntry, CiError> {
             Err(why) if waits => report_unlisted(&why),
             Err(why) => return Err(why),
         }
-        std::thread::sleep(queued_poll_delay(look, super::jitter()) / harness_divisor());
+        std::thread::sleep(harness_scaled(queued_poll_delay(look, super::jitter())));
         look = look.saturating_add(1);
     }
 }

@@ -228,7 +228,7 @@ fn handoff_a_budget_too_low_for_the_expected_jobs_is_refused_and_a_long_timeout_
         "{}",
         stderr(&low)
     );
-    let clamped = budget(&world, 260, &[("test-a", "test-a", 360, &[])], "0")?;
+    let clamped = budget(&world, 280, &[("test-a", "test-a", 360, &[])], "0")?;
     assert!(clamped.status.success(), "{}", stderr(&clamped));
     Ok(())
 }
@@ -238,7 +238,7 @@ fn handoff_the_budget_only_warns_when_the_remaining_requests_do_not_cover_the_ho
     let world = World::new("handoff-budget-hold");
     let jobs: &[(&str, &str, u32, &[usize])] = &[("test-a", "test-a", 30, &[])];
     for (remaining, hold_minutes, warns) in
-        [(203, "0", false), (203, "30", true), (217, "30", false)]
+        [(271, "0", false), (271, "30", true), (285, "30", false)]
     {
         let output = budget(&world, remaining, jobs, hold_minutes)?;
         assert!(output.status.success(), "{}", stderr(&output));
@@ -247,5 +247,23 @@ fn handoff_the_budget_only_warns_when_the_remaining_requests_do_not_cover_the_ho
     }
     let too_low = budget(&world, 100, jobs, "30")?;
     assert!(!too_low.status.success());
+    Ok(())
+}
+
+#[test]
+fn handoff_a_budget_that_does_not_cover_queued_job_listings_is_refused() -> TestResult {
+    let world = World::new("handoff-budget-queued");
+    let names: Vec<String> = (0..9).map(|index| format!("test-{index}")).collect();
+    let empty: &[usize] = &[];
+    let entries: Vec<(&str, &str, u32, &[usize])> = names
+        .iter()
+        .map(|name| (name.as_str(), name.as_str(), 30, empty))
+        .collect();
+    let eight = budget(&world, 1000, &entries[..8], "0")?;
+    assert!(eight.status.success(), "{}", stderr(&eight));
+    let nine = budget(&world, 1000, &entries, "0")?;
+    assert!(!nine.status.success());
+    let message = stderr(&nine);
+    assert!(message.contains("1079"), "{message}");
     Ok(())
 }

@@ -320,7 +320,7 @@ pub enum SourcesCommand {
     )]
     Open(SourcesOpenArgs),
     #[command(
-        about = "Run first in the private-sources job: read GET /rate_limit and fail, naming the cause, when the remaining requests are below the polls that the shortest backoff allows in the longest wait (the longest timeout_minutes of --recipients-env, at least 120, plus 15, counted for at most 60 minutes) at 2 requests each, plus 2, plus the 15-minute wait of each recipient as a consumer (one artifact listing per poll, a jobs listing on every 4th poll, the download). When they cover that but not also the polls of the hold that --hold-minutes gives, it only warns"
+        about = "Run first in the private-sources job: read GET /rate_limit and fail, naming the cause, when the remaining requests are below the polls that the shortest backoff allows in the longest wait (the longest timeout_minutes of --recipients-env, at least 120, plus 15, counted for at most 60 minutes) at 2 requests each, plus 2, plus the 15-minute wait of each recipient as a consumer (up to 34 jobs listings at 2 requests each while private-sources has no runner, one artifact listing per poll, a jobs listing on every 4th poll, the download). When they cover that but not also the polls of the hold that --hold-minutes gives, it only warns"
     )]
     Budget(SourcesBudgetArgs),
 }

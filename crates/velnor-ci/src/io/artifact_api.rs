@@ -35,12 +35,11 @@ pub(super) struct Bound {
 
 impl Bound {
     fn divided(self, divisor: u32) -> Self {
-        let floor = |budget: Duration| (budget / divisor.max(1)).max(Duration::from_millis(1));
         Self {
-            timeout: floor(self.timeout),
-            download_timeout: floor(self.download_timeout),
-            connect_timeout: floor(self.connect_timeout),
-            read_timeout: floor(self.read_timeout),
+            timeout: scaled_duration(self.timeout, divisor),
+            download_timeout: scaled_duration(self.download_timeout, divisor),
+            connect_timeout: scaled_duration(self.connect_timeout, divisor),
+            read_timeout: scaled_duration(self.read_timeout, divisor),
             attempts: self.attempts,
         }
     }
@@ -74,6 +73,14 @@ pub(super) fn harness_divisor() -> u32 {
         .and_then(|value| value.parse().ok())
         .unwrap_or(1)
         .max(1)
+}
+
+pub(super) fn scaled_duration(duration: Duration, divisor: u32) -> Duration {
+    (duration / divisor.max(1)).max(Duration::from_millis(1))
+}
+
+pub(super) fn harness_scaled(duration: Duration) -> Duration {
+    scaled_duration(duration, harness_divisor())
 }
 
 #[derive(Clone)]

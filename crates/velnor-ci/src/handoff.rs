@@ -159,7 +159,27 @@ pub fn consumer_requests() -> u64 {
     let checks = (0..polls)
         .filter(|round| producer_due(u32::try_from(*round).unwrap_or(0)))
         .count() as u64;
-    polls + checks + DOWNLOAD_REQUESTS + OPEN_ATTEMPT_REQUESTS
+    polls
+        + checks
+        + DOWNLOAD_REQUESTS
+        + OPEN_ATTEMPT_REQUESTS
+        + REQUESTS_PER_POLL * queued_listings_within(BUDGET_WINDOW_MINUTES * 60)
+}
+
+fn queued_listings_within(seconds: u64) -> u64 {
+    let end = Duration::from_secs(seconds);
+    let mut waited = Duration::ZERO;
+    let mut listings = 1;
+    let mut look = 0_u32;
+    loop {
+        let delay = queued_poll_delay(look, 0.0);
+        if waited.saturating_add(delay) >= end {
+            return listings;
+        }
+        waited += delay;
+        listings += 1;
+        look = look.saturating_add(1);
+    }
 }
 
 fn polls_within(seconds: u64) -> u64 {

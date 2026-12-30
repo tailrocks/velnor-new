@@ -11,7 +11,7 @@ use crate::escape::{command_line, stderr_line};
 use crate::handoff::{JobState, PRIVATE_SOURCES_JOB};
 use crate::handoff_hold::{Settled, hold_delay, hold_ends_in, hold_reserve, judge_recipient};
 use crate::handoff_recipients::Recipient;
-use crate::io::artifact_api::harness_divisor;
+use crate::io::artifact_api::harness_scaled;
 
 const NO_RECIPIENTS: &str = "[]";
 
@@ -132,6 +132,6 @@ pub(super) fn run(args: &SourcesHoldArgs) -> Result<String, CiError> {
             return Ok(limit_warning(&pending, started.elapsed()));
         }
         let delay = hold_delay(api.remaining_requests().ok(), reserve, super::jitter());
-        std::thread::sleep((delay / harness_divisor()).min(left));
+        std::thread::sleep(harness_scaled(delay).min(left));
     }
 }
