@@ -11,7 +11,7 @@ use velnor_rust::{CONFIG_PATH, LOCK_PATH};
 
 use crate::private_sources::section_at;
 use crate::release_family_fixture::{HELPER, generate, refused_releasing, tools_like};
-use crate::release_fixture::{APP, RELEASE_HELPER_FLOOR, LOCK, jobs, release_plz, release_view, steps};
+use crate::release_fixture::{APP, APP_MINT_FLOOR, RELEASE_HELPER_FLOOR, LOCK, jobs, release_plz, release_view, steps};
 use crate::release_yml_binaries::{job, permissions, runs};
 use crate::yaml_tree::Node;
 
@@ -237,7 +237,7 @@ fn tag_push_with_private_sources_needs_a_helper_that_mints_the_release_token() {
         ))
     );
     assert_eq!(
-        tag_push_with_private_sources(RELEASE_HELPER_FLOOR, true).map(|_| ()),
+        tag_push_with_private_sources(APP_MINT_FLOOR, true).map(|_| ()),
         Ok(())
     );
 }
