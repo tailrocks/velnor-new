@@ -147,7 +147,7 @@ completed local update-set checks. Required pull-request and protected-main
 hosted checks remain separate publication gates:
 
 ```yaml
-uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
 uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
 uses: jdx/mr-boxington-action@b3ef673bd77c5426927fe8836c6185cdae04c2dd # v1.7.4
@@ -160,7 +160,7 @@ For the optional remote-cache step, velnor-ci below 0.1.126 keeps emitting
 mr-boxington-action v1.7.3 so existing workflows stay byte-identical. Helper
 0.1.126 and later emit v1.7.4; the policy records that current pin.
 
-Release records: [mise-action v5.2.3](https://github.com/jdx/mise-action/releases/tag/v5.2.3),
+Release records: [mise-action v5.6.1](https://github.com/jdx/mise-action/releases/tag/v5.6.1),
 [checkout v7.0.1](https://github.com/actions/checkout/releases/tag/v7.0.1),
 [download-artifact v8.0.2](https://github.com/actions/download-artifact/releases/tag/v8.0.2),
 [mr-boxington-action v1.7.4](https://github.com/jdx/mr-boxington-action/releases/tag/v1.7.4),
@@ -246,7 +246,7 @@ Alint runs as a separate job only in Velnor's `velnor-repository-v1` profile,
 installed through Mise from the `mise.toml` pin (`v0.23.0`, digests in `mise.lock`):
 
 ```yaml
-- uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92
+- uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd
   with:
     install_args: 'github:tailrocks/alint'
 - run: alint --format github --config .alint.yml --fail-on-warning check .
