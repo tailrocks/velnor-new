@@ -7,6 +7,7 @@ use crate::error::CiError;
 use crate::escape::inert;
 
 use super::super::fetch_credentials::aliases;
+use super::super::fetch_toolchain::chosen;
 
 pub(super) fn refuse(root: &Path, directory: &Path, run: &[String]) -> Result<(), CiError> {
     let directories: Vec<&Path> = directory
@@ -22,8 +23,7 @@ pub(super) fn refuse(root: &Path, directory: &Path, run: &[String]) -> Result<()
             )));
         }
     }
-    if std::env::var_os("RUSTUP_TOOLCHAIN").is_none() && directories.iter().any(|d| names_a_path(d))
-    {
+    if chosen().is_none() && directories.iter().any(|d| names_a_path(d)) {
         return Err(CiError::new(
             "a rust-toolchain file of the checkout names a toolchain path, so the change would supply its own cargo",
         ));

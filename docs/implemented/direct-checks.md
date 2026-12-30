@@ -26,22 +26,24 @@ Every named check is validated before the first one runs.
 
 - `<SHA>` is not a full commit SHA, is `HEAD`, or is not an ancestor of `HEAD`,
   or the commit has no `.velnor/checks.toml`.
-- In GitHub Actions, `<SHA>` is not the base the event names: the base of a
-  pull request or merge group, or `before` of a push to the default branch.
-  Other events name none, so the command fails in them.
+- In GitHub Actions, `<SHA>` is not the base the event names on the default
+  branch: the base of a pull request or merge group that targets it, or
+  `before` of a push to it. A pull request into another branch and every other
+  event, `pull_request_target` included, name no base, so the command fails.
 - A name is not declared, or the file has an unknown key, a repeated name, a
   program that `programs` does not list, a program named with a path, a shell
   or command wrapper, or a `dir` outside the checkout.
 - `env` names a credential (`*_TOKEN`, `*_SECRET`, `*_PASSWORD`, signing, API,
   access and private keys), an `ACTIONS_`, `GIT_CONFIG`, `LD_` or `DYLD_`
   variable, or one that the step sets itself.
-- The step's own environment holds a credential or a proxy URL with one,
-  `$CARGO_HOME` or `~/.cargo` holds a credential file or a registry token, or
-  the git configuration of the checkout holds an `extraheader`, a
+- The step's own environment holds a credential or a proxy variable with a user
+  part, `$CARGO_HOME` or `~/.cargo` holds a credential file or a registry
+  token, or the git configuration of the checkout holds an `extraheader`, a
   `credential.*` key, `core.sshCommand` or a URL with a credential.
 - The checkout declares a Cargo alias that a `cargo` command names, or, when
   the step pins no Rust channel itself, a channel file of the checkout names a
-  local directory to run Rust from.
+  local directory to run Rust from. This is checked for every command before
+  the first one runs, and again before each one.
 - A command fails, or `min_tests` is set and the nextest summary reports fewer
   tests or is absent.
 
@@ -57,6 +59,11 @@ A tool that resolves only through a version manager shim can fail to run,
 because the empty `HOME` holds none of the manager's own state.
 
 ## What this is not
+
+It does not stop the change from weakening what a command does: the change's
+own sources and Cargo configuration apply, so a compiler wrapper or an `allow`
+attribute can disarm a lint. An earlier command can also change the checkout
+for a later one, so a check whose result matters needs its own job.
 
 It is not a sandbox. A command runs as the same user as the step, so code
 under test can still read files by absolute path (`~/.netrc`, `~/.ssh`), reach

@@ -13,7 +13,6 @@ use crate::error::CiError;
 use crate::escape::inert;
 
 use super::super::fetch_credentials::holds_token;
-use super::git::has_userinfo;
 
 const INHERITED: &[&str] = &[
     "CARGO_TERM_COLOR",
@@ -42,7 +41,7 @@ pub(super) fn refuse_inherited_credentials() -> Result<(), CiError> {
         .filter(|(name, value)| {
             let name = name.to_string_lossy();
             let proxy = name.to_ascii_uppercase().ends_with("_PROXY")
-                && has_userinfo(&value.to_string_lossy());
+                && value.to_string_lossy().contains('@');
             !value.is_empty() && (proxy || credential_name(&name))
         })
         .map(|(name, _)| inert(&name.to_string_lossy()))
@@ -113,11 +112,10 @@ pub(super) fn environment(
         ("HOME".into(), scratch.join("home").into()),
         ("TMPDIR".into(), scratch.join("tmp").into()),
     ];
-    environment.extend(
-        INHERITED
-            .iter()
-            .filter_map(|name| Some((OsString::from(name), std::env::var_os(name)?))),
-    );
+    environment.extend(INHERITED.iter().filter_map(|name| {
+        let value = std::env::var_os(name).filter(|value| !value.is_empty())?;
+        Some((OsString::from(name), value))
+    }));
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let tool_home = |variable: &str, default: &str| {
         std::env::var_os(variable)

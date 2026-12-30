@@ -4,7 +4,7 @@
 use std::fs;
 use std::process::Command;
 
-use super::{Fixture, OK, TestResult, head, refused, spec, stderr};
+use super::{Fixture, OK, TestResult, head, refused, script, spec, stderr};
 
 #[test]
 fn checks_refuse_a_base_that_cannot_be_trusted() -> TestResult {
@@ -73,6 +73,29 @@ fn checks_refuse_to_run_where_a_credential_could_be_read() -> TestResult {
         .output()?;
     refused(&fixture, &output, "https_proxy");
     assert!(!stderr(&output).contains(SECRET));
+    for (label, proxy) in [
+        ("password", format!("user:{SECRET}@proxy.invalid:1")),
+        ("user-only", format!("{SECRET}@proxy.invalid:1")),
+    ] {
+        let fixture = Fixture::new(&format!("checks-proxy-{label}"), OK)?;
+        let output = fixture
+            .command(&["ok"])
+            .env("https_proxy", &proxy)
+            .output()?;
+        refused(&fixture, &output, "https_proxy");
+        assert!(!stderr(&output).contains(SECRET), "{label}");
+    }
+    for (label, proxy) in [
+        ("bare", "proxy.invalid:3128"),
+        ("url", "http://proxy.invalid:3128"),
+    ] {
+        let fixture = Fixture::new(&format!("checks-proxy-{label}"), OK)?;
+        let output = fixture
+            .command(&["ok"])
+            .env("https_proxy", proxy)
+            .output()?;
+        assert!(output.status.success(), "{label}: {}", stderr(&output));
+    }
     let remote = format!("https://x-access-token:{SECRET}@github.com/a/b");
     for (label, key, value) in [
         (
@@ -94,25 +117,58 @@ fn checks_refuse_to_run_where_a_credential_could_be_read() -> TestResult {
 
 #[test]
 fn checks_take_in_actions_only_the_base_the_event_names() -> TestResult {
-    let pull = |sha: &str| format!("{{\"pull_request\":{{\"base\":{{\"sha\":\"{sha}\"}}}}}}");
-    let queue = |sha: &str| format!("{{\"merge_group\":{{\"base_sha\":\"{sha}\"}}}}");
-    let push = |sha: &str| {
-        format!("{{\"before\":\"{sha}\",\"repository\":{{\"default_branch\":\"main\"}}}}")
+    let pull = |sha: &str, branch: &str| {
+        format!("\"pull_request\":{{\"base\":{{\"sha\":\"{sha}\",\"ref\":\"{branch}\"}}}}")
     };
+    let queue = |sha: &str, branch: &str| {
+        format!("\"merge_group\":{{\"base_sha\":\"{sha}\",\"base_ref\":\"refs/heads/{branch}\"}}")
+    };
+    let push = |sha: &str| format!("\"before\":\"{sha}\"");
     let other = "0".repeat(40);
     let fixture = Fixture::new("checks-event", OK)?;
     let base = fixture.base.clone();
+    let unnamed = format!("\"pull_request\":{{\"base\":{{\"sha\":\"{base}\"}}}}");
+    let trunk = Some("trunk");
+    let merge = "refs/pull/1/merge";
+    let default = "refs/heads/trunk";
     let rows = [
-        ("pull_request", pull(&base), "refs/pull/1/merge", true),
-        ("pull_request", pull(&other), "refs/pull/1/merge", false),
-        ("merge_group", queue(&base), "refs/heads/queue", true),
-        ("push", push(&base), "refs/heads/main", true),
-        ("push", push(&base), "refs/heads/topic", false),
-        ("workflow_dispatch", pull(&base), "refs/heads/main", false),
+        ("pull_request", pull(&base, "trunk"), trunk, merge, true),
+        ("pull_request", pull(&other, "trunk"), trunk, merge, false),
+        ("pull_request", pull(&base, "attacker"), trunk, merge, false),
+        ("pull_request", pull(&base, "trunk"), None, merge, false),
+        ("pull_request", unnamed, None, merge, false),
+        (
+            "pull_request_target",
+            pull(&base, "trunk"),
+            trunk,
+            default,
+            false,
+        ),
+        ("merge_group", queue(&base, "trunk"), trunk, default, true),
+        (
+            "merge_group",
+            queue(&base, "attacker"),
+            trunk,
+            default,
+            false,
+        ),
+        ("push", push(&base), trunk, default, true),
+        ("push", push(&base), trunk, "refs/heads/topic", false),
+        (
+            "workflow_dispatch",
+            pull(&base, "trunk"),
+            trunk,
+            default,
+            false,
+        ),
     ];
     let payload = fixture.tools.root().join("event.json");
-    for (event, body, reference, trusted) in rows {
-        fs::write(&payload, body)?;
+    for (event, section, branch, reference, trusted) in rows {
+        let repository = branch.map_or_else(String::new, |branch| {
+            format!(",\"repository\":{{\"default_branch\":\"{branch}\"}}")
+        });
+        let body = format!("{{{section}{repository}}}");
+        fs::write(&payload, &body)?;
         fs::remove_file(fixture.tools.root().join("log/args")).ok();
         let output = fixture
             .command(&["ok"])
@@ -122,7 +178,7 @@ fn checks_take_in_actions_only_the_base_the_event_names() -> TestResult {
             .env("GITHUB_REF", reference)
             .output()?;
         if trusted {
-            assert!(output.status.success(), "{event}: {}", stderr(&output));
+            assert!(output.status.success(), "{body}: {}", stderr(&output));
         } else {
             refused(&fixture, &output, "is not the trusted base");
         }
@@ -155,6 +211,46 @@ fn checks_refuse_a_change_that_replaces_the_declared_command() -> TestResult {
         refused(&fixture, &output, reason);
         assert!(!stderr(&output).contains("ran\n"), "{label}");
     }
+
+    for (channel, refusal) in [("", Some("toolchain path")), ("stable", None)] {
+        let fixture = Fixture::new(&format!("checks-channel-{channel}"), checks)?;
+        fixture.fake_cargo("ran-cargo", 0)?;
+        fixture
+            .work
+            .write("rust-toolchain.toml", "[toolchain]\npath = \"tc\"\n");
+        fixture.work.commit();
+        let output = fixture
+            .command(&["deny"])
+            .env("RUSTUP_TOOLCHAIN", channel)
+            .output()?;
+        let ran = stderr(&output).contains("ran-cargo\n");
+        assert_eq!(ran, refusal.is_none(), "{channel:?}: {}", stderr(&output));
+        match refusal {
+            Some(reason) => refused(&fixture, &output, reason),
+            None => assert!(output.status.success(), "{}", stderr(&output)),
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn checks_refuse_a_command_that_an_earlier_check_replaced() -> TestResult {
+    let fixture = Fixture::new(
+        "checks-rewritten",
+        "[[check]]\nname = \"write\"\nrun = [\"probe\"]\n[[check]]\nname = \"deny\"\nrun = [\"cargo\", \"deny\", \"check\"]\n",
+    )?;
+    fixture.fake_cargo("ran-cargo", 0)?;
+    script(
+        &fixture.tools.root().join("bin/probe"),
+        "mkdir -p .cargo\nprintf '[alias]\\ndeny = \"version\"\\n' > .cargo/config.toml",
+    )?;
+    let output = fixture.run(&["write", "deny"])?;
+    let errors = stderr(&output);
+    assert!(fixture.work.root().join(".cargo/config.toml").exists());
+    assert!(!output.status.success(), "{errors}");
+    assert!(errors.contains("failed checks: deny: "), "{errors}");
+    assert!(errors.contains("Cargo alias"), "{errors}");
+    assert!(!errors.contains("ran-cargo\n"), "{errors}");
     Ok(())
 }
 

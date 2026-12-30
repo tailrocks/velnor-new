@@ -49,7 +49,8 @@ pub(super) fn run(args: &ChecksArgs) -> Result<String, CiError> {
     let mut passed = Vec::new();
     let mut failed = Vec::new();
     for one in &ready {
-        match execute(one, &environment) {
+        let checked = overrides::refuse(&root, &one.directory, &one.check.run);
+        match checked.and_then(|()| execute(one, &environment)) {
             Ok(()) => passed.push(inert(&one.check.name)),
             Err(why) => failed.push(format!("{}: {why}", inert(&one.check.name))),
         }

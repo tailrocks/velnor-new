@@ -31,20 +31,7 @@ struct Declared {
 }
 
 pub(super) fn neutralise(directories: &[&Path], cargo_home: &Path) -> Result<Neutralised, CiError> {
-    let mut declared = Declared::default();
-    let mut starts = Vec::new();
-    for directory in directories {
-        starts.push(std::path::absolute(directory).unwrap_or_else(|_| directory.into()));
-        if let Ok(real) = std::fs::canonicalize(directory) {
-            starts.push(real);
-        }
-    }
-    for start in &starts {
-        for ancestor in start.ancestors() {
-            declared.scan_directory(&ancestor.join(".cargo"));
-        }
-    }
-    declared.scan_directory(cargo_home);
+    let declared = Declared::in_reach(directories, cargo_home);
     if declared.too_deep {
         return Err(CiError::new(format!(
             "a Cargo config include chain is deeper than {MAX_INCLUDE_DEPTH} files, so its credential providers cannot all be found; refusing to run with the token"
@@ -92,12 +79,7 @@ pub(super) fn aliases(directories: &[&Path]) -> Result<BTreeSet<String>, CiError
 }
 
 pub(super) fn refuse_tokens_in_reach(directory: &Path, cargo_home: &Path) -> Result<(), CiError> {
-    let mut declared = Declared::default();
-    let start = std::path::absolute(directory).unwrap_or_else(|_| directory.into());
-    for ancestor in start.ancestors() {
-        declared.scan_directory(&ancestor.join(".cargo"));
-    }
-    declared.scan_directory(cargo_home);
+    let declared = Declared::in_reach(&[directory], cargo_home);
     if declared.token_file.is_some() || declared.too_deep {
         return Err(CiError::new(format!(
             "a Cargo configuration that {} reads holds a registry token, or includes too deep to tell; refusing to fetch online",
@@ -128,6 +110,24 @@ fn registry_variable(name: &str) -> Result<String, CiError> {
 }
 
 impl Declared {
+    fn in_reach(directories: &[&Path], cargo_home: &Path) -> Self {
+        let mut declared = Self::default();
+        let mut starts = Vec::new();
+        for directory in directories {
+            starts.push(std::path::absolute(directory).unwrap_or_else(|_| directory.into()));
+            if let Ok(real) = std::fs::canonicalize(directory) {
+                starts.push(real);
+            }
+        }
+        for start in &starts {
+            for ancestor in start.ancestors() {
+                declared.scan_directory(&ancestor.join(".cargo"));
+            }
+        }
+        declared.scan_directory(cargo_home);
+        declared
+    }
+
     fn scan_directory(&mut self, directory: &Path) {
         for name in ["config.toml", "config"] {
             self.scan(&directory.join(name), 0);

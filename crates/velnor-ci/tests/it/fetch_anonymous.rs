@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::fs;
+use std::os::unix::fs::symlink;
 use std::process::Output;
 
 use crate::fetch::{Fixture, TOKEN, TestResult, script, serve};
+use crate::io::Repo;
 
 const CLOSED: &str = "http://127.0.0.1:9";
 const HOME: &str = "home/.cargo";
@@ -39,12 +41,20 @@ fn run(
     fixture: &Fixture,
     token: Option<&str>,
 ) -> Result<(Output, crate::fetch::Api), Box<dyn std::error::Error>> {
+    run_at(fixture, token, "Cargo.toml")
+}
+
+fn run_at(
+    fixture: &Fixture,
+    token: Option<&str>,
+    manifest: &str,
+) -> Result<(Output, crate::fetch::Api), Box<dyn std::error::Error>> {
     let api = serve(204)?;
     let output = fixture.run_arguments(
         &api,
         token,
         None,
-        &["--anonymous", "--manifest-path", "Cargo.toml"],
+        &["--anonymous", "--manifest-path", manifest],
         &[
             ("HTTPS_PROXY", CLOSED),
             ("HTTP_PROXY", CLOSED),
@@ -264,5 +274,33 @@ fn fetch_anonymous_refuses_a_registry_token_in_a_config_cargo_would_read() -> Te
     assert!(!output.status.success(), "{output:?}");
     assert!(String::from_utf8_lossy(&output.stderr).contains("holds a registry token"));
     assert_eq!(fixture.log("cargo.args"), "");
+
+    for (label, token) in [("linked", false), ("linked-token", true)] {
+        let fixture = Fixture::new(&format!("fetch-anonymous-{label}"), 0)?;
+        offline_cargo(&fixture)?;
+        fill(&fixture, true, true)?;
+        let outside = Repo::empty(&format!("fetch-anonymous-{label}-outside"));
+        let project = outside.root().join("project");
+        fs::create_dir_all(&project)?;
+        fs::copy(
+            fixture.repo.root().join("Cargo.toml"),
+            project.join("Cargo.toml"),
+        )?;
+        if token {
+            let config = outside.root().join(".cargo");
+            fs::create_dir_all(&config)?;
+            fs::write(config.join("config.toml"), "[registry]\ntoken = \"abc\"\n")?;
+        }
+        symlink(&project, fixture.repo.root().join("svc"))?;
+        let (output, _) = run_at(&fixture, None, "svc/Cargo.toml")?;
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.success(), !token, "{label}: {errors}");
+        assert_eq!(
+            errors.contains("holds a registry token"),
+            token,
+            "{label}: {errors}"
+        );
+        assert_eq!(fixture.log("cargo.args").is_empty(), token, "{label}");
+    }
     Ok(())
 }

@@ -4,6 +4,8 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use serde_json::Value;
+
 use crate::check_spec::SPEC_PATH;
 use crate::error::CiError;
 use crate::escape::inert;
@@ -105,13 +107,35 @@ impl Git<'_> {
     }
 }
 
-pub(super) fn has_userinfo(text: &str) -> bool {
+fn has_userinfo(text: &str) -> bool {
     text.split_once("://").is_some_and(|(scheme, rest)| {
         let authority = rest.split('/').next().unwrap_or(rest);
         authority.split_once('@').is_some_and(|(userinfo, _)| {
             scheme.ends_with("http") || scheme.ends_with("https") || userinfo.contains(':')
         })
     })
+}
+
+fn named_on_the_default_branch<'a>(event: &str, payload: &'a Value) -> Option<&'a str> {
+    let reference = std::env::var("GITHUB_REF").ok();
+    let (sha, branch) = match event {
+        "pull_request" => {
+            let base = &payload["pull_request"]["base"];
+            (&base["sha"], base["ref"].as_str())
+        }
+        "merge_group" => {
+            let group = &payload["merge_group"];
+            (&group["base_sha"], head_name(group["base_ref"].as_str()))
+        }
+        "push" => (&payload["before"], head_name(reference.as_deref())),
+        _ => return None,
+    };
+    let default = payload["repository"]["default_branch"].as_str()?;
+    sha.as_str().filter(|_| branch == Some(default))
+}
+
+fn head_name(reference: Option<&str>) -> Option<&str> {
+    reference?.strip_prefix("refs/heads/")
 }
 
 fn refuse_a_base_the_event_does_not_name(base: &str) -> Result<(), CiError> {
@@ -122,22 +146,9 @@ fn refuse_a_base_the_event_does_not_name(base: &str) -> Result<(), CiError> {
     let event = std::env::var("GITHUB_EVENT_NAME").unwrap_or_default();
     let payload = payload
         .and_then(|path| std::fs::read(path).ok())
-        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
         .ok_or_else(|| CiError::new("cannot read the event at GITHUB_EVENT_PATH"))?;
-    let named = match event.as_str() {
-        "pull_request" | "pull_request_target" => payload["pull_request"]["base"]["sha"].as_str(),
-        "merge_group" => payload["merge_group"]["base_sha"].as_str(),
-        "push" => payload["before"].as_str().filter(|_| {
-            payload["repository"]["default_branch"]
-                .as_str()
-                .is_some_and(|branch| {
-                    std::env::var("GITHUB_REF")
-                        .is_ok_and(|reference| reference == format!("refs/heads/{branch}"))
-                })
-        }),
-        _ => None,
-    };
-    match named {
+    match named_on_the_default_branch(&event, &payload) {
         Some(named) if named.eq_ignore_ascii_case(base) => Ok(()),
         _ => Err(CiError::new(format!(
             "--base is not the trusted base this {} event names",
