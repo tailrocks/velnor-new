@@ -358,7 +358,7 @@ its GitHub releases on 2026-12-04) tags `v0.23.0` at commit
 repository-structure checking, distinct from workflow-syntax jactionlint:
 
 ```yaml
-- uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd
+- uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01
   with:
     install_args: 'github:tailrocks/alint'
 - run: alint --format github --config .alint.yml --fail-on-warning check .

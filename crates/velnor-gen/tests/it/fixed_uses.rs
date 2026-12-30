@@ -221,7 +221,7 @@ fn the_other_credential_inputs_refuse_a_literal_too() {
 
 #[test]
 fn mise_action_refuses_a_literal_github_token_input() {
-    let uses = "jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd";
+    let uses = "jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01";
     for input in ["github_token", "github_server_token", "github_job_token"] {
         assert_eq!(
             rules_of(step(uses, vec![(input, Value::Text("ghp_literal".to_owned()))])),
