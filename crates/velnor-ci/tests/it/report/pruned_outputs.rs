@@ -49,10 +49,7 @@ fn pruned_doc_and_executable_outputs_are_not_workspace_waste() {
             &["target/debug/deps/libapp-aaaaaaaaaaaaaaaa.rlib"]
         ),
     ]);
-    assert_eq!(
-        waste(&metrics(value)),
-        [".: app v1.0.0 compiled despite usable restored inputs"]
-    );
+    assert_indeterminate_app(&waste(&metrics(value)));
 }
 
 #[test]
@@ -94,10 +91,7 @@ fn normalized_root_package_keeps_pruned_outputs_distinct_from_retained_units() {
         normalize(&mut metrics.invocations[0], checkout, &target);
         let violations = waste(&metrics);
         if expected {
-            assert_eq!(
-                violations,
-                [".: app v1.0.0 compiled despite usable restored inputs"]
-            );
+            assert_indeterminate_app(&violations);
         } else {
             assert!(violations.is_empty(), "{violations:?}");
         }
@@ -112,7 +106,6 @@ fn normalized_root_package_keeps_pruned_outputs_distinct_from_retained_units() {
 
 #[test]
 fn pruned_output_classification_keeps_real_library_rebuilds() {
-    let waste_line = [".: app v1.0.0 compiled despite usable restored inputs"];
     let under_doc_checkout = workspace_app(
         json!([artifact(
             "path+file:///srv/doc/project/app#1.0.0",
@@ -121,7 +114,7 @@ fn pruned_output_classification_keeps_real_library_rebuilds() {
         )]),
         Some("/srv/doc/project/target"),
     );
-    assert_eq!(waste(&metrics(under_doc_checkout)), waste_line);
+    assert_indeterminate_app(&waste(&metrics(under_doc_checkout)));
 
     let windows_doc = workspace_app(
         json!([artifact(
@@ -142,7 +135,7 @@ fn pruned_output_classification_keeps_real_library_rebuilds() {
         )]),
         None,
     );
-    assert_eq!(waste(&metrics(build_script)), waste_line);
+    assert_indeterminate_app(&waste(&metrics(build_script)));
 
     let same_name = workspace_app(
         json!([

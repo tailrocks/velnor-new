@@ -173,7 +173,13 @@ the report keeps cargo's `dirty:` reason, from either fingerprint namespace
 crate whose only stale path artifacts are files the prune always removes —
 pages under the target `doc/` directory and extensionless executables other
 than a kept build script — is not waste. A stale `.rlib`, `.rmeta`, or build
-script still is. The `doc/` directory is the one directly inside the
+script still is. A workspace crate whose compilation is reported as unchanged despite usable
+same-lock restored inputs counts as waste only when multiple observations show
+non-empty identical observed unit identities. Otherwise the report instead
+says it cannot verify restored-input reuse for that package and version, lists
+the observed unit identities (or says that no unit identity was recorded), and
+ends `the restore does not show a matching unit` (followed by cargo's dirty
+reason as above when recorded). The `doc/` directory is the one directly inside the
 invocation's target directory, including a Windows path recorded by another
 runner. Cargo records that same directory as a relative `target/doc/` path
 when the invocation stores an absolute target directory, and that relative

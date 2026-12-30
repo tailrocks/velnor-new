@@ -92,6 +92,7 @@ pub mod report;
 mod report_caches;
 mod report_compilations;
 mod report_prune;
+mod report_restored;
 pub mod reports;
 pub mod required;
 pub mod resolve_qualification;
