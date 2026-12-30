@@ -69,8 +69,24 @@ fn publish_waits_for_a_verification_of_every_family_file() -> TestResult {
     );
     let verified: Vec<&str> = runs(verify)
         .into_iter()
-        .filter(|run| run.contains("gh attestation verify"))
+        .filter(|run| run.contains("attestation verify"))
         .collect();
+    for run in &verified {
+        assert!(
+            run.contains("\"$RUNNER_TEMP/gh_2.104.0_linux_amd64/bin/gh\" attestation verify "),
+            "{run}"
+        );
+    }
+    for run in runs(verify) {
+        assert!(!run.contains("mise") && !run.contains("gh@"), "{run}");
+    }
+    for step in steps(verify) {
+        assert!(
+            uses(step).is_none_or(|uses| !uses.starts_with("jdx/mise-action@")),
+            "{:?}",
+            uses(step)
+        );
+    }
     for file in [
         "dist/app-x86_64-unknown-linux-musl.tar.gz",
         "dist/tools-aarch64-unknown-linux-musl.tar.gz",

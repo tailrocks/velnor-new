@@ -128,10 +128,12 @@ pub(crate) fn prepared() -> Result<World> {
 }
 
 pub(crate) fn private_dirs(world: &World) -> Result<Vec<String>> {
-    let mut names: Vec<String> = std::fs::read_dir(world.canonical_temp()?)
-        .context("read the temp directory")?
+    let temp = world.canonical_temp()?;
+    let parent = temp.parent().context("the temp directory parent")?;
+    let mut names: Vec<String> = std::fs::read_dir(parent)
+        .context("read the temp parent")?
         .filter_map(|entry| Some(entry.ok()?.file_name().to_string_lossy().into_owned()))
-        .filter(|name| name.starts_with("velnor-mise-"))
+        .filter(|name| name.starts_with(".velnor-command-"))
         .collect();
     names.sort();
     Ok(names)

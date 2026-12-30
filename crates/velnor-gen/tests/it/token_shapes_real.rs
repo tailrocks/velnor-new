@@ -12,15 +12,15 @@ use velnor_render::IMAGE_WORKFLOW_PATH;
 use crate::facts::{TestResult, lock_pinned_tools};
 use crate::golden::{load, sample_dirs, samples};
 use crate::private_sources_handoff::{ASSET, HANDOFF_SECTION, ci_view, image_assets_view, release_repo};
-use crate::release_fixture::APP_MINT_FLOOR;
+use crate::release_fixture::{APP_MINT_FLOOR, RELEASE_HELPER_FLOOR};
 use crate::release_token_order::handoff_holds_the_key_and_token_only_in_the_private_sources_job;
 use crate::release_yml_family_tag_push::tag_push_view;
-use crate::step_refs_sweep::gate_patch;
 use crate::release_token_pin::{
     Rendered, rendered_of, rendered_view, secret_job_ids, steps, token_job_is_pinned,
     token_jobs_are_pinned,
 };
-use crate::release_yml_private::rendered_release_at;
+use crate::release_yml_private::{rendered_release_at, rendered_release_at_unguarded};
+use crate::step_refs_sweep::gate_patch;
 use crate::token_identity::mints_a_token;
 use crate::token_shapes::STEPS_FILE;
 
@@ -31,7 +31,7 @@ pub(crate) fn handoff() -> Result<Rendered, Box<dyn Error>> {
 }
 
 pub(crate) fn release() -> Result<Rendered, Box<dyn Error>> {
-    rendered_release_at(APP_MINT_FLOOR, true)
+    rendered_release_at(RELEASE_HELPER_FLOOR, true)
 }
 
 pub(crate) fn every_rendering() -> Result<Vec<(String, Rendered)>, Box<dyn Error>> {
@@ -45,7 +45,7 @@ pub(crate) fn every_rendering() -> Result<Vec<(String, Rendered)>, Box<dyn Error
     all.push((String::from("handoff ci"), handoff()?));
     all.push((String::from("handoff image"), rendered_view(&image_assets_view()?, &IMAGE_WORKFLOW_PATH)?));
     all.push((String::from("release"), release()?));
-    all.push((String::from("release without private sources"), rendered_release_at(APP_MINT_FLOOR, false)?));
+    all.push((String::from("release without private sources"), rendered_release_at(RELEASE_HELPER_FLOOR, false)?));
     all.extend(helper_pinned()?);
     Ok(all)
 }
@@ -67,7 +67,7 @@ fn every_rendering_pins_its_token_jobs_to_reviewed_shapes() -> TestResult {
 #[test]
 fn the_token_jobs_found_by_behaviour_include_the_release_family_and_image_jobs() -> TestResult {
     let release = release()?;
-    for job in ["release-pr", "tag", "build-app-linux-x64"] {
+    for job in ["release-pr", "tag", "private-sources"] {
         assert!(token_jobs(&release).iter().any(|id| id == job), "{job}");
     }
     assert!(token_jobs(&handoff()?).iter().any(|id| id == "private-sources"));
@@ -98,17 +98,35 @@ fn a_renderer_change_to_a_token_job_fails_naming_the_step_and_the_field() -> Tes
     Ok(())
 }
 
+fn unguarded_rendered(
+    view: &velnor_model::RepoView,
+    path: &velnor_model::RepoPath,
+) -> Result<Rendered, Box<dyn Error>> {
+    let files = crate::release_unguarded::expected_release_nested_private(view)?;
+    let text = files.get(path).ok_or("the workflow was not rendered")?;
+    Ok(Rendered {
+        workflow: crate::yaml_tree::document(text)?,
+    })
+}
+
 fn helper_pinned() -> Result<Vec<(String, Rendered)>, Box<dyn Error>> {
     let (major, minor, patch) = PRIVATE_HANDOFF_HELPER.first();
     let pins = [
         APP_MINT_FLOOR.to_owned(),
+        RELEASE_HELPER_FLOOR.to_owned(),
         format!("0.1.{}", gate_patch("release_app_slug")?),
         format!("{major}.{minor}.{patch}"),
     ];
     let mut all = Vec::new();
     for pin in pins {
-        all.push((format!("release at {pin}"), rendered_release_at(&pin, true)?));
-        all.push((format!("tag push at {pin}"), rendered_view(&tag_push_view(&pin, true)?, &RELEASE_WORKFLOW_PATH)?));
+        all.push((
+            format!("release at {pin}"),
+            rendered_release_at_unguarded(&pin, true)?,
+        ));
+        all.push((
+            format!("tag push at {pin}"),
+            unguarded_rendered(&tag_push_view(&pin, true)?, &RELEASE_WORKFLOW_PATH)?,
+        ));
     }
     let config = format!("{HANDOFF_SECTION}{ASSET}");
     all.push((String::from("release with assets"), rendered_view(&release_repo(&config)?, &RELEASE_WORKFLOW_PATH)?));

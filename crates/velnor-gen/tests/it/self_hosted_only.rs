@@ -13,7 +13,7 @@ use velnor_rust::{CONFIG_PATH, LOCK_PATH};
 use crate::facts::TestResult;
 use crate::image_workflow::sample;
 use crate::private_sources::private_repo;
-use crate::release_fixture::{APP, LOCK, release_view};
+use crate::release_fixture::{APP, LOCK, RELEASE_HELPER_FLOOR, release_view};
 use crate::yaml_tree::document;
 
 mod moved;
@@ -139,7 +139,7 @@ fn release(extra: &str) -> Result<RepoView, Box<dyn Error>> {
         format!("full_run = \"off\"\n{ONLY}").into_bytes(),
     );
     view.files
-        .insert(LOCK_PATH, LOCK.replace("0.1.81", "0.1.129").into_bytes());
+        .insert(LOCK_PATH, LOCK.replace("0.1.81", RELEASE_HELPER_FLOOR).into_bytes());
     Ok(view)
 }
 

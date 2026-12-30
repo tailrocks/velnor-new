@@ -112,6 +112,11 @@ fn a_cargo_config_on_the_path_that_runs_a_program_or_redirects_is_refused() {
         "[build]\nrustc-wrapper = \"/tmp/evil\"\n",
         "[build]\nrustc-workspace-wrapper = \"/tmp/evil\"\n",
         "[env]\nLD_PRELOAD = \"/tmp/evil.so\"\n",
+        "[source.crates-io]\nreplace-with = \"evil\"\n[source.evil]\nregistry = \"sparse+https://example.invalid/index/\"\n",
+        "[source.crates-io]\nreplace-with = \"mirror\"\n[source.mirror]\ndirectory = \"vendor\"\n",
+        "[source.crates-io]\nreplace-with = \"local\"\n[source.local]\nlocal-registry = \"local-registry\"\n",
+        "[source.crates-io]\nregistry = \"sparse+https://example.invalid/index/\"\n",
+        "[source.Crates-IO]\nreplace-with = \"evil\"\n[source.evil]\nregistry = \"sparse+https://example.invalid/index/\"\n",
     ] {
         for place in [
             ".cargo/config.toml",
@@ -239,7 +244,7 @@ fn a_cargo_config_of_harmless_keys_passes_on_the_checkout() {
     checkout.write("tools/release-plz.toml", COMPLIANT);
     checkout.write(
         ".cargo/config.toml",
-        "[build]\ntarget-dir = \"out\"\njobs = 2\n[net]\nretry = 3\n[term]\ncolor = \"never\"\n[profile.release]\nlto = true\n[registries.mirror]\nindex = \"sparse+https://example.org/index/\"\n",
+        "[build]\ntarget-dir = \"out\"\njobs = 2\n[net]\nretry = 3\n[term]\ncolor = \"never\"\n[profile.release]\nlto = true\n[registries.mirror]\nindex = \"sparse+https://example.org/index/\"\n[source.vendor]\nreplace-with = \"mirror\"\n[source.mirror]\ndirectory = \"vendor\"\n",
     );
     assert_eq!(checkout.check("tools/release-plz.toml").0, Some(0));
 }
@@ -257,6 +262,25 @@ fn a_non_crates_io_default_registry_is_refused_only_for_a_root_that_publishes() 
         checkout.write("tools/release-plz.toml", &plz);
         checkout.write(".cargo/config.toml", OTHER_DEFAULT);
         assert_eq!(checkout.check("tools/release-plz.toml").0, code, "{plz}");
+    }
+}
+
+const CRATES_IO_REPLACEMENT: &str = "[source.crates-io]\nreplace-with = \"evil\"\n[source.evil]\nregistry = \"sparse+https://example.invalid/index/\"\n";
+const MIXED_CASE_SOURCE_REPLACEMENT: &str = "[Source]\n[source.crates-io]\nreplace-with = \"evil\"\n[source.evil]\nregistry = \"sparse+https://example.invalid/index/\"\n";
+
+#[test]
+fn crates_io_source_replacement_is_refused_for_roots_that_do_not_publish() {
+    for config in [CRATES_IO_REPLACEMENT, MIXED_CASE_SOURCE_REPLACEMENT] {
+        for plz in [
+            COMPLIANT.to_owned(),
+            format!("{COMPLIANT}git_only = true\n"),
+            format!("{COMPLIANT}publish = false\n"),
+        ] {
+            let checkout = Checkout::new("source-replacement");
+            checkout.write("tools/release-plz.toml", &plz);
+            checkout.write(".cargo/config.toml", config);
+            refused(&checkout, "tools/release-plz.toml", ".cargo/config.toml");
+        }
     }
 }
 

@@ -184,7 +184,8 @@ impl Shape for Release {
         match expected_release(&repo) {
             Err(
                 GenerateError::MachoHelperTooOld(_)
-                | GenerateError::PrivateSourcesHelperTooOld(_),
+                | GenerateError::PrivateSourcesHelperTooOld(_)
+                | GenerateError::PreflightAppHelperTooOld(_),
             ) => Ok(None),
             Err(error) if below_app_mint(&error) => Ok(None),
             other => Ok(Some((effective, other?))),

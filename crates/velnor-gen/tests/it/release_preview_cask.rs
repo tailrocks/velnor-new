@@ -8,7 +8,7 @@ use velnor_model::PREVIEW_WORKFLOW_PATH;
 use crate::facts::TestResult;
 use crate::golden::{load, samples};
 use crate::job_trust_boundary::{secret_job_violations, violations};
-use crate::release_fixture::APP;
+use crate::release_fixture::{APP, RELEASE_HELPER_FLOOR};
 use crate::release_preview_tap::{preview_tap_view, render_pair};
 use crate::step_refs::{Callees, dangling_refs};
 use crate::yaml_tree::document;
@@ -66,7 +66,7 @@ fn preview_workflow_dispatches_preview_casks_for_sample_and_mixed_tap() -> TestR
     )?;
 
     let toml = "family_tag = \"tools-v{{ version }}\"\nfamily_trigger = \"tag_push\"\nattest = true\n[[binaries]]\npackage = \"app\"\n[preview]\nkeep = 5\n[tap]\nrepo = \"acme/homebrew-tools\"\nformulas = [\"app\"]\ncasks = [\"app-cask\"]\n";
-    let mixed = preview_tap_view(&[APP], toml, "0.1.132")?;
+    let mixed = preview_tap_view(&[APP], toml, RELEASE_HELPER_FLOOR)?;
     let (mixed_preview, mixed_doc, _, _) = render_pair(&mixed)?;
     assert_preview_cask_dispatches(
         &mixed_preview,

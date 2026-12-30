@@ -86,6 +86,13 @@ fn family_tag_gives_every_binary_one_tag_and_one_publish() -> TestResult {
         "publish-family",
     ]);
     assert_eq!(ids, want);
+    for (id, member) in jobs(&tree)? {
+        let condition = member.get("if").and_then(Node::text).ok_or("no if")?;
+        assert!(
+            condition.contains("github.event.workflow_run.head_sha == github.sha"),
+            "{id}: {condition}"
+        );
+    }
     let tag = job(&tree, "tag")?;
     assert!(
         tag.get("outputs")

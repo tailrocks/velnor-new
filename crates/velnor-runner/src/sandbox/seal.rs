@@ -100,9 +100,8 @@ fn start(layout: &Layout, command: &[String]) -> Result<Child> {
     if let Some(descriptor) = std::env::var_os(BROKER_FD_ENV) {
         command.env(BROKER_FD_ENV, descriptor);
     }
-    let child = command
-        .spawn()
-        .with_context(|| format!("start {program}"))?;
+    let child =
+        crate::spawn_lock::run(|| command.spawn()).with_context(|| format!("start {program}"))?;
     if let Some(descriptor) = inherited_descriptor() {
         nix::unistd::close(descriptor).context("close the store broker socket of the init")?;
     }
