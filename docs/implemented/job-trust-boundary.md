@@ -1024,9 +1024,9 @@ isolation than a fresh GitHub-hosted virtual machine:
   after its last copy; a compiling job opens its copy before it runs repository
   code, so with one compiling job the two hardly overlap. With several
   recipients, one can run repository code while the producer waits for another
-  queued job, up to that job's `timeout-minutes` (120 minutes on a hosted
-  producer; a configured self-hosted runner without hold keeps the recipient
-  timeout). With a hold (helper 0.1.144; off by default when
+  queued job, up to that job's `timeout-minutes` (at least 120 minutes on a
+  hosted producer; a configured self-hosted runner without hold keeps the
+  recipient timeout). With a hold (helper 0.1.144; off by default when
   `private_sources.runner` is configured, even with a GitHub-hosted label
   spelling, unless `private_sources.hold = true`), the producer is alive for as
   long as the compiling jobs run and keeps the 120-minute queue floor, so

@@ -138,7 +138,13 @@ pub fn copy_wait_left(producer_started_at: i64, now: i64) -> Duration {
 pub fn required_requests(timeouts: &[u32], queue_minimum: u32) -> u64 {
     let longest = timeouts
         .iter()
-        .map(|minutes| u64::from((*minutes).max(queue_minimum) + KEY_WAIT_MINUTES))
+        .map(|minutes| {
+            u64::from(
+                (*minutes)
+                    .max(queue_minimum)
+                    .saturating_add(KEY_WAIT_MINUTES),
+            )
+        })
         .max()
         .unwrap_or(0)
         .min(BUDGET_WINDOW_MINUTES);

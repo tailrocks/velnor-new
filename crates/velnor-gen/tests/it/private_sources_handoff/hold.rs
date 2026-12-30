@@ -56,13 +56,13 @@ pub(super) fn producer_trees(helper: &str, ci_head: &str) -> Result<Trees, Box<d
     .collect()
 }
 
-fn running<'a>(producer: &'a Value, needle: &str) -> Option<&'a Value> {
+pub(super) fn running<'a>(producer: &'a Value, needle: &str) -> Option<&'a Value> {
     steps(producer)
         .iter()
         .find(|step| step["run"].as_str().is_some_and(|run| run.contains(needle)))
 }
 
-fn argument(step: &Value, name: &str) -> Result<u64, Box<dyn Error>> {
+pub(super) fn argument(step: &Value, name: &str) -> Result<u64, Box<dyn Error>> {
     let mut words = step["run"].as_str().unwrap_or_default().split_whitespace();
     words
         .find(|word| *word == name)
@@ -72,7 +72,7 @@ fn argument(step: &Value, name: &str) -> Result<u64, Box<dyn Error>> {
         .map_err(Into::into)
 }
 
-fn queue_wait(step: &Value) -> Result<Option<u64>, Box<dyn Error>> {
+pub(super) fn queue_wait(step: &Value) -> Result<Option<u64>, Box<dyn Error>> {
     let mut words = step["run"].as_str().unwrap_or_default().split_whitespace();
     while let Some(word) = words.next() {
         if word == "--queue-wait-minutes" {
@@ -263,60 +263,11 @@ fn below_the_helper_that_has_hold_the_producer_is_unchanged() -> TestResult {
     Ok(())
 }
 
-#[test]
-fn queue_wait_floor_is_rendered_only_for_hosted_or_opted_in_producers() -> TestResult {
-    let self_hosted = with_line("runner = 'ubuntu-26.04-scale-set'\n");
-    let self_hosted_hold = with_line("runner = 'ubuntu-26.04-scale-set'\nhold = true\n");
-    let explicit_runner = with_line("runner = 'ubuntu-26.04'\n");
-    let explicit_runner_hold = with_line("runner = 'ubuntu-26.04'\nhold = true\n");
-    let disabled = with_line("hold = false\n");
-    for (case, section, queue, has_hold, timeout) in [
-        ("hosted", HANDOFF_SECTION, Some(120), true, 210),
-        ("hosted disabled", disabled.as_str(), Some(120), false, 135),
-        ("self-hosted", self_hosted.as_str(), None, false, 75),
-        ("self-hosted hold", self_hosted_hold.as_str(), Some(120), true, 210),
-        ("explicit runner", explicit_runner.as_str(), None, false, 75),
-        ("explicit runner hold", explicit_runner_hold.as_str(), Some(120), true, 210),
-    ] {
-        for (name, tree) in guard_trees(section, QUEUE)? {
-            let producer = &tree["jobs"][PRODUCER];
-            let budget = running(producer, "sources budget ").ok_or("no budget")?;
-            let seal = running(producer, "sources seal ").ok_or("no seal")?;
-            let hold = running(producer, "sources hold ");
-            assert_eq!(queue_wait(budget)?, queue, "{case} {name} budget");
-            assert_eq!(queue_wait(seal)?, queue, "{case} {name} seal");
-            assert_eq!(
-                producer["timeout-minutes"].as_u64(),
-                Some(timeout),
-                "{case} {name}"
-            );
-            if has_hold {
-                let hold = hold.ok_or_else(|| format!("{case} {name}: no hold"))?;
-                assert_eq!(queue_wait(hold)?, queue, "{case} {name} hold");
-                assert_eq!(argument(hold, "--minutes")?, 60, "{case} {name}");
-                assert_eq!(
-                    argument(hold, "--until-job-minute")?,
-                    205,
-                    "{case} {name}"
-                );
-                assert_eq!(
-                    argument(budget, "--hold-minutes")?,
-                    60,
-                    "{case} {name}"
-                );
-            } else {
-                assert!(hold.is_none(), "{case} {name}: {producer}");
-            }
-        }
-    }
-    Ok(())
-}
-
-fn with_line(line: &str) -> String {
+pub(super) fn with_line(line: &str) -> String {
     HANDOFF_SECTION.replace("[private_sources]\n", &format!("[private_sources]\n{line}"))
 }
 
-fn guard_trees(section: &str, helper: &str) -> Result<Trees, Box<dyn Error>> {
+pub(super) fn guard_trees(section: &str, helper: &str) -> Result<Trees, Box<dyn Error>> {
     let config = format!("{section}{ASSET}");
     [
         (
