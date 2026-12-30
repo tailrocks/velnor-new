@@ -169,7 +169,7 @@ with = {{ {with} }}
     };
     let restore = |tree: &Node| -> Result<Option<String>, Box<dyn std::error::Error>> {
         let mbx = steps(job(tree, "check")?)
-            .into_iter()
+            .iter()
             .find(|step| step.get("name").and_then(Node::text) == Some("MBX"))
             .ok_or("no mbx step")?;
         Ok(mbx
