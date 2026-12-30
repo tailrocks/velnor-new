@@ -100,6 +100,7 @@ mod feature_lane_dedup;
 mod feature_lane_scope;
 mod feature_lanes;
 mod fixed_uses;
+mod fixed_uses_cache_mode;
 mod fixed_uses_comment;
 mod fork_default_gate;
 mod fork_fence;
