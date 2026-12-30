@@ -202,8 +202,17 @@ fn descend(parent: BorrowedFd<'_>, name: &OsStr, root: BorrowedFd<'_>, deep: boo
     match open_level(parent, name) {
         Ok(_) if deep => {
             let hoisted = OsString::from(format!(".purge-{}", uuid::Uuid::new_v4()));
-            renameat(parent, name, root, hoisted.as_os_str())?;
-            Ok(Step::Hoisted(hoisted))
+            match renameat(parent, name, root, hoisted.as_os_str()) {
+                Ok(()) => Ok(Step::Hoisted(hoisted)),
+                Err(Errno::NOENT) => Ok(Step::Gone),
+                Err(error) => {
+                    if matches!(open_level(parent, name), Err(Errno::NOENT)) {
+                        Ok(Step::Gone)
+                    } else {
+                        Err(error.into())
+                    }
+                }
+            }
         }
         Ok(fd) => {
             let _ = grant_owner(&fd);
@@ -234,9 +243,16 @@ fn purge_one(root: BorrowedFd<'_>, name: &OsStr, pending: &mut Vec<OsString>) ->
     }
     while let Some(top) = stack.len().checked_sub(1) {
         let Some(child) = stack[top].children.pop() else {
-            if let Some(done) = stack.pop() {
+            if let Some(mut done) = stack.pop() {
                 let parent = stack.last().map_or(root, |level| level.fd.as_fd());
-                unlinkat(parent, &done.name, AtFlags::REMOVEDIR)?;
+                match unlinkat(parent, &done.name, AtFlags::REMOVEDIR) {
+                    Ok(()) | Err(Errno::NOENT) => {}
+                    Err(Errno::NOTEMPTY) => {
+                        done.children = names(&done.fd)?;
+                        stack.push(done);
+                    }
+                    Err(error) => return Err(error.into()),
+                }
             }
             continue;
         };
@@ -255,9 +271,14 @@ pub(crate) fn purge(parent: BorrowedFd<'_>, name: &OsStr) -> Result<()> {
         return Ok(());
     };
     let mut pending = children;
-    while let Some(next) = pending.pop() {
-        purge_one(fd.as_fd(), &next, &mut pending)?;
+    loop {
+        while let Some(next) = pending.pop() {
+            purge_one(fd.as_fd(), &next, &mut pending)?;
+        }
+        match unlinkat(parent, name, AtFlags::REMOVEDIR) {
+            Ok(()) | Err(Errno::NOENT) => return Ok(()),
+            Err(Errno::NOTEMPTY) => pending.extend(names(&fd)?),
+            Err(error) => return Err(error.into()),
+        }
     }
-    unlinkat(parent, name, AtFlags::REMOVEDIR)?;
-    Ok(())
 }

@@ -7,12 +7,14 @@ use std::os::fd::AsFd;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Arc, Barrier};
+use std::thread;
 
 use anyhow::{Context, Result, ensure};
 use rustix::fs::{CWD, Mode, OFlags, fstat, mkdirat, openat};
 use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
 
-use super::safe_fs::{directory_flags, open_path, remove_entry};
+use super::safe_fs::{directory_flags, open_path, purge, remove_entry};
 use super::tests::{Fixture, Scratch};
 
 const HOISTED_DEPTH: usize = 40;
@@ -191,5 +193,90 @@ fn evicting_an_entry_keeps_the_directory_access_of_a_job_restoring_it() -> Resul
     remove_entry(scope_fd.as_fd(), OsStr::new("entry"), aside_fd.as_fd())?;
     assert!(!scope.join("entry").exists());
     assert_eq!(fstat(&held)?.st_mode & 0o777, 0o755);
+    Ok(())
+}
+
+fn deep_isolation(control: &Path) -> Result<PathBuf> {
+    let isolation = control.join("velnor-mise-test");
+    fs::create_dir_all(&isolation)?;
+    for branch in ["a", "b", "c", "d"] {
+        let leaf = isolation.join(branch);
+        fs::create_dir(&leaf)?;
+        deep_tree(&leaf, HOISTED_DEPTH)?;
+    }
+    Ok(isolation)
+}
+
+#[test]
+fn concurrent_isolation_and_control_purges_converge() -> Result<()> {
+    for round in 0..8 {
+        let scratch = Scratch::new()?;
+        let control = scratch.0.join("control");
+        deep_isolation(&control)?;
+        let barrier = Arc::new(Barrier::new(2));
+        let isolation_thread = {
+            let barrier = Arc::clone(&barrier);
+            let control = control.clone();
+            thread::spawn(move || -> Result<()> {
+                let parent = open_path(&control)?;
+                barrier.wait();
+                purge(parent.as_fd(), OsStr::new("velnor-mise-test"))
+            })
+        };
+        let control_thread = {
+            let barrier = Arc::clone(&barrier);
+            let root = scratch.0.clone();
+            thread::spawn(move || -> Result<()> {
+                let parent = open_path(&root)?;
+                barrier.wait();
+                purge(parent.as_fd(), OsStr::new("control"))
+            })
+        };
+        let isolation_result = isolation_thread
+            .join()
+            .map_err(|_| anyhow::anyhow!("the isolation purge thread panicked"))?;
+        let control_result = control_thread
+            .join()
+            .map_err(|_| anyhow::anyhow!("the control purge thread panicked"))?;
+        isolation_result.with_context(|| format!("round {round}: isolation purge failed"))?;
+        control_result.with_context(|| format!("round {round}: control purge failed"))?;
+        assert!(
+            !control.exists(),
+            "round {round}: the control directory survived"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn concurrent_purges_of_the_same_tree_converge() -> Result<()> {
+    for round in 0..8 {
+        let scratch = Scratch::new()?;
+        let control = scratch.0.join("control");
+        let isolation = deep_isolation(&control)?;
+        let barrier = Arc::new(Barrier::new(2));
+        let handles: Vec<_> = (0..2)
+            .map(|worker| {
+                let barrier = Arc::clone(&barrier);
+                let control = control.clone();
+                thread::spawn(move || -> Result<()> {
+                    let parent = open_path(&control)?;
+                    barrier.wait();
+                    purge(parent.as_fd(), OsStr::new("velnor-mise-test"))
+                        .with_context(|| format!("worker {worker}"))
+                })
+            })
+            .collect();
+        for handle in handles {
+            handle
+                .join()
+                .map_err(|_| anyhow::anyhow!("a purge thread panicked"))?
+                .with_context(|| format!("round {round}"))?;
+        }
+        assert!(
+            !isolation.exists(),
+            "round {round}: the isolation directory survived"
+        );
+    }
     Ok(())
 }

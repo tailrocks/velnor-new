@@ -84,6 +84,24 @@ fn plant_declared(temp: &PinnedTemp, name: &str) -> Result<(), ExecError> {
     Ok(())
 }
 
+#[cfg(feature = "test-support")]
+fn stall_cleanup() -> Result<(), ExecError> {
+    let Some(marker) = std::env::var_os("VELNOR_TEST_MISE_PURGE_STALL") else {
+        return Ok(());
+    };
+    let marker = PathBuf::from(marker);
+    std::fs::write(&marker, b"").map_err(io("write", &marker))?;
+    while marker.exists() {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    Ok(())
+}
+
+#[cfg(not(feature = "test-support"))]
+fn stall_cleanup() -> Result<(), ExecError> {
+    Ok(())
+}
+
 impl Isolation {
     pub(super) fn create(temp: &PinnedTemp, accepted: &AcceptedConfig) -> Result<Self, ExecError> {
         let name = match declared_name() {
@@ -173,6 +191,7 @@ impl Isolation {
             return Ok(());
         }
         self.removed = true;
+        stall_cleanup()?;
         safe_fs::purge(self.parent.as_fd(), OsStr::new(&self.name)).map_err(|error| {
             ExecError::io(
                 format!("remove {}", self.shown.display()),
