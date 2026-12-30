@@ -152,6 +152,46 @@ fn base_files_use_one_batched_git_read_without_changing_the_plan() {
 }
 
 #[test]
+fn base_files_skip_sizeless_submodule_headers() {
+    let gone = velnor_render::seal(HEADER, "name: Gone\n");
+    let repo = world_over("gc-base-gitlink", FLAT, PINNED, |repo| {
+        repo.write_unstaged(".github/workflows/d-sealed.yml", &gone);
+        repo.git(&[
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            "160000,1111111111111111111111111111111111111111,.github/workflows/b-gitlink.yml",
+        ]);
+        fs::create_dir_all(repo.root().join(".github/workflows/b-gitlink.yml"))
+            .unwrap_or_else(|e| unreachable!("{e}"));
+    });
+    merge(&repo, |repo| {
+        fs::remove_file(repo.root().join(".github/workflows/d-sealed.yml"))
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        fs::remove_dir_all(repo.root().join(".github/workflows/b-gitlink.yml"))
+            .unwrap_or_else(|e| unreachable!("{e}"));
+    });
+    let run = planned(&repo, "none");
+    let text = String::from_utf8_lossy(&run.output.stdout);
+    assert_eq!(run.count("show"), 0, "{:?}", run.calls);
+    assert_eq!(run.count("cat-file"), 1, "{:?}", run.calls);
+    assert_eq!(
+        run.values.get("lint_generated_check").map(String::as_str),
+        Some("run"),
+        "{:?}",
+        run.values
+    );
+    assert!(
+        text.contains("unknown path: .github/workflows/b-gitlink.yml"),
+        "{text}"
+    );
+    assert!(
+        !text.contains("unknown path: .github/workflows/d-sealed.yml"),
+        "{text}"
+    );
+}
+
+#[test]
 fn base_files_stop_inserting_after_the_byte_cap() {
     let small = velnor_render::seal(HEADER, "name: Small\n");
     let large = velnor_render::seal(HEADER, &"x".repeat((4 << 20) + 1));
