@@ -3,6 +3,7 @@
 
 mod advance;
 mod authority;
+mod buildkit;
 mod changes;
 mod cpu;
 mod elf;

@@ -61,6 +61,46 @@ impl ImageCredential {
     pub fn expression(&self) -> String {
         format!("${{{{ {}.{} }}}}", self.context, self.name)
     }
+
+    #[must_use]
+    pub fn from_expression(expression: &str) -> Option<Self> {
+        let (context, name) = expression
+            .strip_prefix("${{ ")?
+            .strip_suffix(" }}")?
+            .split_once('.')?;
+        (matches!(context, "secrets" | "vars")
+            && !name.is_empty()
+            && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
+        .then(|| Self {
+            context: context.to_owned(),
+            name: name.to_owned(),
+        })
+    }
+
+    #[must_use]
+    pub fn may_be_pull_token(&self) -> bool {
+        self.context == "secrets" && Self::names_pull_token(&self.name)
+    }
+
+    #[must_use]
+    pub fn may_be_pull_username(&self) -> bool {
+        self.context == "vars" || Self::names_pull_username(&self.name)
+    }
+
+    #[must_use]
+    pub fn names_pull_token(secret: &str) -> bool {
+        secret.to_ascii_uppercase().ends_with("PULL_TOKEN")
+    }
+
+    #[must_use]
+    pub fn names_pull_username(secret: &str) -> bool {
+        secret.to_ascii_uppercase().ends_with("USERNAME")
+    }
+
+    #[must_use]
+    pub fn reserved_for_pull_login(secret: &str) -> bool {
+        Self::names_pull_token(secret) || Self::names_pull_username(secret)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -102,6 +142,8 @@ pub struct ImageConfig {
     pub control_runner: Option<RunnerLabel>,
     pub publish_runner: Option<RunnerLabel>,
     pub registries: Vec<ImageRegistry>,
+    pub hub_pull: Option<(ImageCredential, ImageCredential)>,
+    pub hub_pull_runners: Vec<RunnerLabel>,
     pub pinned: Option<PinnedImage>,
 }
 

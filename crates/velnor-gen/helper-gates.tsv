@@ -37,6 +37,7 @@ GROUP_HELPER	96	61067c17fc
 HELPER_MINIMUM	81	-
 HTTP_GIT_HELPER	116	974de6fae1
 IGNORED_COUNT_HELPER	86	-
+IMAGE_BUILDKIT_HELPER	144	-
 IMAGE_HELPER	116	1adc10de34
 IMAGE_OCI_HELPER	132	-
 IMAGE_WAKE_HELPER	140	-
@@ -232,6 +233,10 @@ rust-ci:image.bins	116	-
 rust-ci:image.context	116	-
 rust-ci:image.control_runner	116	-
 rust-ci:image.default_features	116	-
+rust-ci:image.docker_hub_pull	144	-
+rust-ci:image.docker_hub_pull.runner	144	-
+rust-ci:image.docker_hub_pull.token	144	-
+rust-ci:image.docker_hub_pull.username	144	-
 rust-ci:image.dockerfile	116	-
 rust-ci:image.features	116	-
 rust-ci:image.glibc	116	-

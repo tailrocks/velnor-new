@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{ImageConfig, MisePlatform, RepoFacts, RunnerLabel};
+use velnor_model::{ImageConfig, ImageHost, MisePlatform, RepoFacts, RunnerLabel};
 
 use crate::ImageError;
 
@@ -43,6 +43,12 @@ pub(crate) fn check_runners(facts: &RepoFacts, images: &[ImageConfig]) -> Result
                 runner: runner.to_string(),
             });
         }
+        if let Some(pool) = reusable_pull_pool(facts, image) {
+            return Err(ImageError::PullPoolReusable {
+                image: image.name.clone(),
+                runner: pool.to_string(),
+            });
+        }
         let chosen = image.control_runner.as_ref();
         match control {
             None => control = Some((&image.name, chosen)),
@@ -56,6 +62,30 @@ pub(crate) fn check_runners(facts: &RepoFacts, images: &[ImageConfig]) -> Result
         }
     }
     Ok(())
+}
+
+fn reusable_pull_pool<'a>(facts: &'a RepoFacts, image: &'a ImageConfig) -> Option<&'a RunnerLabel> {
+    image.hub_pull.as_ref()?;
+    let runner = &facts.config.runner;
+    let pushes_to_hub = image
+        .registries
+        .iter()
+        .any(|registry| registry.host == ImageHost::DockerHub);
+    let publish = (!pushes_to_hub).then(|| image.publish_runner.as_ref().unwrap_or(runner));
+    [Some(runner), publish].into_iter().flatten().find(|pool| {
+        !is_hosted_pool(facts, pool)
+            && !image
+                .hub_pull_runners
+                .iter()
+                .any(|declared| same(Some(declared), Some(pool)))
+    })
+}
+
+fn is_hosted_pool(facts: &RepoFacts, pool: &RunnerLabel) -> bool {
+    let hosted = &facts.config.hosted_runners;
+    hosted.contains(pool)
+        || (velnor_model::names_known_github_runner(pool.as_str())
+            && !hosted.declares_self_hosted(pool.as_str()))
 }
 
 fn same(left: Option<&RunnerLabel>, right: Option<&RunnerLabel>) -> bool {

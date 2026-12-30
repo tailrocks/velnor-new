@@ -62,7 +62,12 @@ fn needs(job: &serde_json::Value) -> Vec<&str> {
 fn push_only(jobs: &serde_json::Map<String, serde_json::Value>, job: &serde_json::Value) -> bool {
     match job["if"].as_str() {
         Some(condition) => {
-            !condition.contains("||") && condition.contains("github.event_name == 'push'")
+            !condition.contains("||")
+                && (condition.contains("github.event_name == 'push'")
+                    || needs(job).into_iter().any(|id| {
+                        condition.contains(&format!("needs.{id}.result == 'success'"))
+                            && jobs.get(id).is_some_and(|needed| push_only(jobs, needed))
+                    }))
         }
         None => needs(job)
             .into_iter()

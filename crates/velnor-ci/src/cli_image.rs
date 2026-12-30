@@ -141,6 +141,20 @@ pub struct ImageWakeArgs {
 }
 
 #[derive(Debug, Args)]
+pub struct ImageBuildkitArgs {
+    #[arg(
+        long,
+        help = "The registry host that mirrors Docker Hub, like mirror.gcr.io"
+    )]
+    pub mirror: String,
+    #[arg(
+        long,
+        help = "The digest-pinned image on Docker Hub, like moby/buildkit@sha256:<64 hex>"
+    )]
+    pub image: String,
+}
+
+#[derive(Debug, Args)]
 pub struct ImagePreflightArgs {
     #[arg(long, help = "The Docker Hub repository as namespace/name")]
     pub repository: String,
