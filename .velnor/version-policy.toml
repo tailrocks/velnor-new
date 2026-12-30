@@ -108,8 +108,8 @@ reviewed = "2026-09-28"
 name = "jdx/mr-boxington-action"
 version = "v1.10.0"
 sha = "3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6"
-reviewed = "2026-12-08"
-eligible_on = "2026-12-18"
+reviewed = "2026-12-30"
+eligible_on = "2026-12-30"
 
 [[actions]]
 name = "aws-actions/configure-aws-credentials"

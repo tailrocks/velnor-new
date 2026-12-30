@@ -156,7 +156,7 @@ uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
 uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
 ```
 
-For the optional remote-cache step, velnor-ci below 0.1.126 keeps emitting
+For the optional remote-cache step, velnor-ci below 0.1.132 keeps emitting
 mr-boxington-action v1.7.3 so existing workflows stay byte-identical. Helper
 0.1.132 and later emit v1.10.0; the policy records that current pin.
 
