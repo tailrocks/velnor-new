@@ -8,6 +8,7 @@ mod guard;
 mod inputs;
 mod nest;
 mod place;
+mod plan;
 mod restore;
 mod scope;
 mod stamp;
@@ -15,92 +16,31 @@ mod store;
 #[cfg(test)]
 mod tests;
 
-use std::fs;
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context, anyhow, bail};
 
-use crate::broker::cache::{CacheOwner, sha256_hex};
+use crate::broker::cache::CacheOwner;
 use crate::broker::{Request, Response, StoreWriter};
 use crate::exec::{
     DeclaredInputs, ExecError, JobCancel, StepAdapter, StepContext, StepFuture, StepResult,
 };
-use crate::native::Umask;
+use crate::job_path::PathError;
+use crate::native::{Umask, escape};
 use crate::store::store_root;
 use inputs::{CacheInputs, CacheKind, invalid};
-use scope::{CacheAccess, CacheMode};
+use plan::Plan;
+use scope::CacheMode;
 
-struct Plan {
-    root: PathBuf,
-    owner: CacheOwner,
-    access: CacheAccess,
-    roots: Vec<PathBuf>,
-    umask: Umask,
-    version: String,
-    inputs: CacheInputs,
-}
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+struct Confined(String);
 
 #[derive(Default)]
 struct Done {
     lines: Vec<String>,
     outputs: Vec<(&'static str, String)>,
     hit: Option<store::CacheEntry>,
-}
-
-fn resolve(path: &str, workspace: &Path, home: Option<&str>) -> Result<PathBuf, ExecError> {
-    let expanded = match path.strip_prefix('~') {
-        Some(rest) if rest.is_empty() || rest.starts_with('/') => {
-            let home = home.ok_or_else(|| invalid("cannot expand '~' without HOME"))?;
-            PathBuf::from(format!("{home}{rest}"))
-        }
-        _ => PathBuf::from(path),
-    };
-    Ok(archive::normalize(&workspace.join(expanded)))
-}
-
-fn portable(path: &str, temp: &Path, workspace: &Path) -> String {
-    for (base, marker) in [(temp, "\0runner.temp"), (workspace, "\0workspace")] {
-        if let Ok(rest) = Path::new(path).strip_prefix(base) {
-            return format!("{marker}/{}", rest.display());
-        }
-    }
-    path.to_owned()
-}
-
-impl Plan {
-    fn new(
-        root: PathBuf,
-        owner: CacheOwner,
-        umask: Umask,
-        ctx: &StepContext<'_>,
-        inputs: CacheInputs,
-    ) -> Result<Self, ExecError> {
-        let home = ctx
-            .env
-            .get("HOME")
-            .cloned()
-            .or_else(|| std::env::var("HOME").ok());
-        let roots = inputs
-            .paths
-            .iter()
-            .map(|path| resolve(path, ctx.workspace, home.as_deref()))
-            .collect::<Result<Vec<_>, _>>()?;
-        let declared: Vec<String> = inputs
-            .paths
-            .iter()
-            .map(|path| portable(path, ctx.temp, ctx.workspace))
-            .collect();
-        Ok(Self {
-            root,
-            owner,
-            access: scope::cache_access(ctx.job)?,
-            roots,
-            umask,
-            version: sha256_hex(&declared.join("\n")),
-            inputs,
-        })
-    }
 }
 
 fn read_denied(mode: CacheMode, inputs: &CacheInputs) -> Done {
@@ -156,7 +96,8 @@ fn restore_hit(
             hit.key
         ));
     } else {
-        let members = match restore::unpack(&hit.data(), &plan.roots, plan.umask, cancel) {
+        let members = match restore::unpack(&hit.data(), &plan.roots, &plan.job, plan.umask, cancel)
+        {
             Err(error) if error.is::<restore::Vanished>() => {
                 done.lines.push(format!(
                     "::warning::Failed to restore: the cache entry for key {} vanished before it was opened",
@@ -204,10 +145,10 @@ async fn publish(
         Err(other) => bail!("the store broker answered a cache upload with {other:?}"),
     };
     let writer = upload.take_writer().context("the cache pipe is missing")?;
-    let roots = plan.roots.clone();
+    let (roots, job) = (plan.roots.clone(), Arc::clone(&plan.job));
     let watch = cancel.clone();
     let packed =
-        tokio::task::spawn_blocking(move || archive::pack(&roots, writer, cancel.as_ref()))
+        tokio::task::spawn_blocking(move || archive::pack(&roots, &job, writer, cancel.as_ref()))
             .await
             .context("pack task failed")?;
     let bytes = match packed {
@@ -217,6 +158,13 @@ async fn publish(
             return Err(error);
         }
         Err(error) => {
+            if error
+                .chain()
+                .any(<dyn std::error::Error + 'static>::is::<PathError>)
+            {
+                upload.abort().await;
+                return Err(Confined(format!("{error:#}")).into());
+            }
             return Ok(match upload.abort().await {
                 Response::Failed { message } => saving(&message),
                 _ => saving(&format!("{error:#}")),
@@ -240,9 +188,20 @@ async fn publish(
     })
 }
 
-async fn save(store: &StoreWriter, plan: &Plan, cancel: Option<JobCancel>) -> anyhow::Result<Done> {
-    let key = &plan.inputs.key;
+async fn save(
+    store: &StoreWriter,
+    plan: Arc<Plan>,
+    cancel: Option<JobCancel>,
+) -> anyhow::Result<Done> {
+    let confined = {
+        let plan = Arc::clone(&plan);
+        tokio::task::spawn_blocking(move || plan.confine().map_err(Confined))
+            .await
+            .map_err(|error| anyhow!("cache task failed: {error}"))?
+    };
+    let key = plan.inputs.key.clone();
     let line = if !plan.access.mode.can_write() {
+        confined?;
         saving(&format!(
             "cache write denied: cache-mode is {}",
             plan.access.mode
@@ -252,23 +211,36 @@ async fn save(store: &StoreWriter, plan: &Plan, cancel: Option<JobCancel>) -> an
         .ok()
         .and_then(|facts| facts.cache_write_scope().err())
     {
+        confined?;
         saving(&format!("cache write denied: {denied}"))
-    } else if !plan
-        .roots
-        .iter()
-        .any(|root| fs::symlink_metadata(root).is_ok())
-    {
-        "[warning]Path Validation Error: Path(s) specified in the action for caching do(es) not exist, hence no cache is being saved.".to_owned()
-    } else if store::exists(
-        &plan.root,
-        &plan.owner,
-        &plan.access.rules.write,
-        &plan.version,
-        key,
-    ) {
-        format!("Cache already exists for key {key}")
     } else {
-        publish(store, plan, cancel).await?
+        confined?;
+        let checked = {
+            let plan = Arc::clone(&plan);
+            let key = key.clone();
+            tokio::task::spawn_blocking(move || {
+                let existing = plan.has_existing_root().map_err(Confined)?;
+                let exists = existing
+                    && store::exists(
+                        &plan.root,
+                        &plan.owner,
+                        &plan.access.rules.write,
+                        &plan.version,
+                        &key,
+                    );
+                Ok::<_, Confined>((existing, exists))
+            })
+            .await
+            .map_err(|error| anyhow!("cache task failed: {error}"))?
+        };
+        let (existing, exists) = checked?;
+        if !existing {
+            "[warning]Path Validation Error: Path(s) specified in the action for caching do(es) not exist, hence no cache is being saved.".to_owned()
+        } else if exists {
+            format!("Cache already exists for key {key}")
+        } else {
+            publish(store, &plan, cancel).await?
+        }
     };
     Ok(Done {
         lines: vec![line],
@@ -326,24 +298,32 @@ async fn cache_step(
         }
         Err(reason) => return Err(invalid(reason)),
     };
-    let plan = match Plan::new(store_root(), owner, umask, ctx, inputs) {
+    let plan = Arc::new(match Plan::new(store_root(), owner, umask, ctx, inputs) {
         Ok(plan) => plan,
         Err(error) => return failed_to_save(kind, ctx, error),
-    };
+    });
     let cancel = ctx.cancel.clone();
     let outcome = match kind {
         CacheKind::Restore => {
             let cancel = cancel.clone();
-            tokio::task::spawn_blocking(move || restore(&plan, cancel.as_ref()))
-                .await
-                .map_err(|error| anyhow!("cache task failed: {error}"))
-                .and_then(|restored| restored)
+            let plan = Arc::clone(&plan);
+            tokio::task::spawn_blocking(move || {
+                plan.confine().map_err(Confined)?;
+                restore(&plan, cancel.as_ref())
+            })
+            .await
+            .map_err(|error| anyhow!("cache task failed: {error}"))
+            .and_then(|restored| restored)
         }
-        CacheKind::Save => save(store, &plan, cancel).await,
+        CacheKind::Save => save(store, Arc::clone(&plan), cancel).await,
     };
     let done = match outcome {
         Ok(done) => done,
         Err(error) if error.is::<archive::Cancelled>() => return Ok(StepResult::Cancelled),
+        Err(error) if error.is::<Confined>() => {
+            ctx.log(&format!("::error::{}", escape(&error.to_string())));
+            return Ok(StepResult::Failed);
+        }
         Err(error) => return Err(invalid(format!("{error:#}"))),
     };
     for line in &done.lines {

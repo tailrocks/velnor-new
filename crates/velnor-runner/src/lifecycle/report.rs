@@ -335,24 +335,23 @@ impl Reporter {
                     Some(record.conclusion),
                 ));
             }
-            self.upload_summary(record.number, record.summary_path.as_deref());
+            self.upload_summary(record.number, record.summary.clone());
         }
         if !late.is_empty() {
             self.update_steps(late);
         }
     }
 
-    fn upload_summary(&mut self, number: u32, path: Option<&std::path::Path>) {
-        let (Some(path), Some(results)) = (path, self.results.clone()) else {
+    fn upload_summary(&mut self, number: u32, content: Option<Vec<u8>>) {
+        let (Some(content), Some(results)) = (content, self.results.clone()) else {
             return;
         };
-        let path = path.to_path_buf();
         let plan_id = self.plan_id.clone();
         let job_id = self.job_id.clone();
         let step_id = self.step_id(number);
         self.spawn_upload("upload step summary", false, async move {
             results
-                .upload_step_summary(&plan_id, &job_id, &step_id, &path)
+                .upload_step_summary_content(&plan_id, &job_id, &step_id, content)
                 .await
         });
     }

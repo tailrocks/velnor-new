@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use crate::release_steps::APP_TOKEN_COMMIT;
-use crate::rules::{APP_TOKEN_ACTION, RenderedStep, Rule, Trust, Value};
+use crate::rules::{APP_TOKEN_ACTION, MISE_ACTION, RenderedStep, Rule, Trust, Value};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PinnedAction {
@@ -53,10 +53,10 @@ pub const MR_BOXINGTON: PinnedAction = PinnedAction {
     commit: "88acf2bb50552c7c508cbac13e5f8c576b95b1de",
     tag: "v1.7.3",
 };
-pub(crate) const MR_BOXINGTON_V174: PinnedAction = PinnedAction {
+pub(crate) const MR_BOXINGTON_V110: PinnedAction = PinnedAction {
     action: "jdx/mr-boxington-action",
-    commit: "b3ef673bd77c5426927fe8836c6185cdae04c2dd",
-    tag: "v1.7.4",
+    commit: "3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6",
+    tag: "v1.10.0",
 };
 pub const ACTIONS_CACHE: PinnedAction = PinnedAction {
     action: "actions/cache",
@@ -80,7 +80,7 @@ enum Shape {
     KeyedReferences,
 }
 
-const CREDENTIAL_INPUTS: [(&str, &str, Shape); 5] = [
+const CREDENTIAL_INPUTS: [(&str, &str, Shape); 10] = [
     (DOCKER_LOGIN.action, "password", Shape::Reference),
     (DOCKER_BUILD_PUSH.action, "github-token", Shape::Reference),
     (DOCKER_BUILD_PUSH.action, "secrets", Shape::KeyedReferences),
@@ -90,11 +90,16 @@ const CREDENTIAL_INPUTS: [(&str, &str, Shape); 5] = [
         Shape::Reference,
     ),
     (GITHUB_SCRIPT.action, "github-token", Shape::Reference),
+    (MR_BOXINGTON.action, "github-token", Shape::Reference),
+    (MR_BOXINGTON.action, "token", Shape::Reference),
+    (MISE_ACTION, "github_token", Shape::Reference),
+    (MISE_ACTION, "github_server_token", Shape::Reference),
+    (MISE_ACTION, "github_job_token", Shape::Reference),
 ];
 
 pub(crate) fn pin_rules(action: &str, reference: &str, rules: &mut Vec<Rule>) {
     if action == MR_BOXINGTON.action
-        && [MR_BOXINGTON.commit, MR_BOXINGTON_V174.commit].contains(&reference)
+        && [MR_BOXINGTON.commit, MR_BOXINGTON_V110.commit].contains(&reference)
     {
         return;
     }
@@ -168,4 +173,12 @@ fn name_chars(text: &str) -> bool {
         && text.bytes().all(|byte| {
             byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-' || byte == b'.'
         })
+}
+
+pub(crate) fn mr_boxington_locked_off(supported: bool) -> &'static [&'static str] {
+    if supported {
+        velnor_workflows::Action::MrBoxington.locked_off()
+    } else {
+        &[]
+    }
 }

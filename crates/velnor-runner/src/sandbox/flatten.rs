@@ -70,7 +70,8 @@ fn skipped(name: &std::ffi::CStr) -> bool {
 
 fn clear_read_only(subvolume: &OwnedFd, name: &CString) -> Result<()> {
     let path = format!("/proc/{}/fd/{}", std::process::id(), subvolume.as_raw_fd());
-    let cleared = Command::new(BTRFS)
+    let mut command = Command::new(BTRFS);
+    command
         .args(["property", "set", "-ts"])
         .arg(&path)
         .args(["ro", "false"])
@@ -78,8 +79,11 @@ fn clear_read_only(subvolume: &OwnedFd, name: &CString) -> Result<()> {
         .env("PATH", "/usr/sbin:/usr/bin:/sbin:/bin")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::inherit())
-        .status()
+        .stderr(Stdio::inherit());
+    let mut child = crate::spawn_lock::run(|| command.spawn())
+        .with_context(|| format!("run btrfs for {}", lossy(name)))?;
+    let cleared = child
+        .wait()
         .with_context(|| format!("run btrfs for {}", lossy(name)))?;
     if cleared.success() {
         Ok(())

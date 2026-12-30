@@ -193,19 +193,19 @@ impl TwirpResultsClient {
         self.upload_log(JOB_LOG, &scope, path).await
     }
 
-    pub async fn upload_step_summary(
+    pub async fn upload_step_summary_content(
         &self,
         plan_id: &str,
         job_id: &str,
         step_id: &str,
-        path: &Path,
+        content: Vec<u8>,
     ) -> Result<()> {
         let scope = ScopeRequest {
             run: plan_id,
             job: job_id,
             step: Some(step_id),
         };
-        self.upload_summary(&scope, path).await
+        self.upload_summary_content(&scope, content).await
     }
 
     pub(super) fn receiver_url(&self, method: &str) -> String {

@@ -126,7 +126,8 @@ pub(in crate::sandbox) fn tool_with_input(
     deadline: Duration,
 ) -> Result<String> {
     let command = format!("{program} {}", arguments.join(" "));
-    let mut child = Command::new(program)
+    let mut child = Command::new(program);
+    child
         .args(arguments)
         .env_clear()
         .env("PATH", "/usr/sbin:/usr/bin:/sbin:/bin")
@@ -136,9 +137,9 @@ pub(in crate::sandbox) fn tool_with_input(
             Stdio::null()
         })
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .with_context(|| format!("run {program}"))?;
+        .stderr(Stdio::piped());
+    let mut child =
+        crate::spawn_lock::run(|| child.spawn()).with_context(|| format!("run {program}"))?;
     let stdout = drained(child.stdout.take());
     let stderr = drained(child.stderr.take());
     if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
