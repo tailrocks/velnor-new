@@ -44,6 +44,7 @@ pub struct SourcesSealArgs {
         long,
         value_name = "MINUTES",
         default_value_t = 0,
+        value_parser = clap::value_parser!(u32).range(0..=i64::from(crate::handoff_recipients::MAX_TIMEOUT_MINUTES)),
         help = "The minimum minutes a queued recipient is waited for before it is treated as lost; 0 keeps each recipient's timeout-minutes"
     )]
     pub queue_wait_minutes: u32,
@@ -102,6 +103,7 @@ pub struct SourcesBudgetArgs {
         long,
         value_name = "MINUTES",
         default_value_t = 0,
+        value_parser = clap::value_parser!(u32).range(0..=i64::from(crate::handoff_recipients::MAX_TIMEOUT_MINUTES)),
         help = "The minimum minutes a queued recipient is waited for before it is treated as lost; 0 keeps each recipient's timeout-minutes"
     )]
     pub queue_wait_minutes: u32,
@@ -132,6 +134,7 @@ pub struct SourcesHoldArgs {
         long,
         value_name = "MINUTES",
         default_value_t = 0,
+        value_parser = clap::value_parser!(u32).range(0..=i64::from(crate::handoff_recipients::MAX_TIMEOUT_MINUTES)),
         help = "The minimum minutes a queued recipient was waited for when the hand-off was priced; 0 keeps each recipient's timeout-minutes"
     )]
     pub queue_wait_minutes: u32,

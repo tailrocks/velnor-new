@@ -303,3 +303,46 @@ fn handoff_a_budget_without_a_queue_floor_prices_only_the_recipient_timeout() ->
     assert!(text.contains("938"), "{text}");
     Ok(())
 }
+
+#[test]
+fn handoff_a_queue_wait_above_the_recipient_timeout_bound_is_refused() -> TestResult {
+    let world = World::new("handoff-queue-wait-bound");
+    let jobs: &[(&str, &str, u32, &[usize])] = &[("test-a", "test-a", 30, &[])];
+    let accepted = budget(&world, 300, jobs, "0", Some("10080"))?;
+    assert!(accepted.status.success(), "{}", stderr(&accepted));
+    let refused = budget(&world, 300, jobs, "0", Some("10081"))?;
+    assert!(!refused.status.success());
+    let message = stderr(&refused);
+    assert!(
+        message.contains("--queue-wait-minutes") && message.contains("10080"),
+        "{message}"
+    );
+
+    let f = fixture("handoff-seal-queue-wait-bound")?;
+    let key = encode_public(&f.public);
+    f.world
+        .server
+        .set_job("test-a", "completed", Some("success"), None);
+    f.world
+        .server
+        .set_steps("test-a", &[&format!("velnor-key {key}")], 2);
+    let entries = recipients(&[("test-a", "test-a", 30, &[0])]);
+    let accepted = f.world.seal(
+        &f.sealer,
+        &entries,
+        &["--asset", &f.asset, "--queue-wait-minutes", "10080"],
+    )?;
+    assert!(accepted.status.success(), "{}", stderr(&accepted));
+    let refused = f.world.seal(
+        &f.sealer,
+        &entries,
+        &["--asset", &f.asset, "--queue-wait-minutes", "10081"],
+    )?;
+    assert!(!refused.status.success());
+    let message = stderr(&refused);
+    assert!(
+        message.contains("--queue-wait-minutes") && message.contains("10080"),
+        "{message}"
+    );
+    Ok(())
+}

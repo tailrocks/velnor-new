@@ -346,3 +346,20 @@ fn handoff_hold_reads_attempt_metadata_only_above_attempt_one() -> TestResult {
     assert_eq!(world.server.count("attempt"), 0);
     Ok(())
 }
+
+#[test]
+fn handoff_hold_refuses_a_queue_wait_above_the_recipient_timeout_bound() -> TestResult {
+    let world = World::new("handoff-hold-queue-wait-bound");
+    ended(&world, "Test A", Some("success"));
+    ended(&world, "Test B", Some("success"));
+    let accepted = hold_until(&world, &two(), ["5", "0"], FAST_POLLS, Some("10080"))?;
+    assert!(accepted.status.success(), "{}", stderr(&accepted));
+    let refused = hold_until(&world, &two(), ["5", "0"], FAST_POLLS, Some("10081"))?;
+    assert!(!refused.status.success());
+    let message = stderr(&refused);
+    assert!(
+        message.contains("--queue-wait-minutes") && message.contains("10080"),
+        "{message}"
+    );
+    Ok(())
+}
