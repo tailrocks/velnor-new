@@ -8,7 +8,7 @@ use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
 
-use crate::job_path::{JobRoots, PathError};
+use crate::job_path::{JobRoots, PathError, lexical};
 
 pub(super) enum Parent {
     Unresolved,
@@ -38,23 +38,22 @@ fn names(path: &Path) -> impl DoubleEndedIterator<Item = OsString> + '_ {
 }
 
 fn nested_outer(path: &Path, declared: &[PathBuf]) -> Option<usize> {
-    if path.components().any(|part| part == Component::ParentDir) {
-        return None;
-    }
+    let path = lexical(path);
     declared
         .iter()
         .enumerate()
-        .filter(|(_, outer)| {
-            outer.as_path() != path
-                && !outer.components().any(|part| part == Component::ParentDir)
-                && path.strip_prefix(outer).is_ok_and(|rest| {
+        .filter_map(|(index, outer)| {
+            let outer = lexical(outer);
+            (outer != path
+                && path.strip_prefix(&outer).is_ok_and(|rest| {
                     !rest.as_os_str().is_empty()
                         && rest
                             .components()
                             .all(|part| matches!(part, Component::Normal(_)))
-                })
+                }))
+            .then_some((index, outer.components().count()))
         })
-        .max_by_key(|(_, outer)| outer.components().count())
+        .max_by_key(|(_, depth)| *depth)
         .map(|(index, _)| index)
 }
 

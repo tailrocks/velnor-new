@@ -192,3 +192,34 @@ fn a_trailing_dotdot_path_does_not_follow_an_archive_link_into_another_root() ->
     assert!(!temp.join("escaped").exists());
     Ok(())
 }
+
+#[test]
+fn a_parent_component_nested_root_restores_after_the_outer_root_replaced_a_file() -> Result<()> {
+    const PATHS: &str = "data\ndata/sub/../other";
+    let store = Store::new()?;
+    saved_with(
+        &store,
+        PATHS,
+        "mkdir -p data/sub data/other && printf outer > data/top && printf inner > data/other/f",
+    )?;
+    overwrite_entry(
+        &store,
+        &[
+            tar_member(b"0/", b'5', b"", b""),
+            tar_member(b"0/sub/", b'5', b"", b""),
+            tar_member(b"0/top", b'0', b"", b"outer"),
+            tar_member(b"1/", b'5', b"", b""),
+            tar_member(b"1/f", b'0', b"", b"inner"),
+        ],
+    )?;
+    let work = Scratch::new()?;
+    fs::create_dir_all(work.workspace())?;
+    fs::write(work.workspace().join("data"), b"file")?;
+    let restored = run_in(work, "cache-restore-exact", &store, &[("path", PATHS)])?;
+    assert!(restored.succeeded(), "{}", restored.ran.stdout);
+    let data = restored.workspace_file("data");
+    assert!(fs::symlink_metadata(&data)?.is_dir(), "{}", data.display());
+    assert_eq!(fs::read_to_string(data.join("top"))?, "outer");
+    assert_eq!(fs::read_to_string(data.join("other/f"))?, "inner");
+    Ok(())
+}

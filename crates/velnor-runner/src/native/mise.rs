@@ -164,7 +164,7 @@ async fn mise_action(
     }
     source.require_read_only(false).await?;
     export(ctx, &mise, &source, accepted.route, &temp).await?;
-    isolation.remove()?;
+    isolation.remove().await?;
     Ok(StepResult::Succeeded)
 }
 

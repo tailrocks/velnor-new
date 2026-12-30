@@ -181,8 +181,19 @@ impl Isolation {
         })
     }
 
-    pub(super) fn remove(mut self) -> Result<(), ExecError> {
-        self.purge()
+    pub(super) async fn remove(self) -> Result<(), ExecError> {
+        let shown = self.shown.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut isolation = self;
+            isolation.purge()
+        })
+        .await
+        .map_err(|error| {
+            ExecError::Invalid(format!(
+                "the mise isolation removal task failed for {}: {error}",
+                shown.display()
+            ))
+        })?
     }
 }
 
