@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use velnor_ci::handoff_recipients::encode_public;
+
 use super::hold::hold;
 use super::waiting::minutes_ago;
 use super::world::{TestResult, recipients, stderr, write};
@@ -92,5 +94,77 @@ fn handoff_open_gives_no_carried_over_advice_when_private_sources_ran_in_this_at
             && !message.contains("did not run in this attempt"),
         "{message}"
     );
+    Ok(())
+}
+
+#[test]
+fn handoff_seal_ignores_carried_over_recipient_entries_in_any_conclusion() -> TestResult {
+    for (conclusion, with_key) in [("cancelled", true), ("skipped", false)] {
+        let f = fixture(&format!("handoff-seal-carried-{conclusion}"))?;
+        let server = &f.world.server;
+        server.rerun(&[], &minutes_ago(5));
+        f.world.keygen(&f.a)?;
+        server.set_job(
+            "test-b",
+            "completed",
+            Some(conclusion),
+            Some(&minutes_ago(10)),
+        );
+        if with_key {
+            let key = encode_public(&f.public);
+            server.set_steps("test-b", &[&format!("velnor-key {key}")], 0);
+        }
+        let list = recipients(&[
+            ("test-a", "test-a", 30, &[0]),
+            ("test-b", "test-b", 30, &[]),
+        ]);
+        let output = f.world.seal(&f.sealer, &list, &["--asset", &f.asset])?;
+        assert!(output.status.success(), "{conclusion}: {}", stderr(&output));
+        assert!(
+            server.has_artifact("velnor-sources-test-a-2"),
+            "{conclusion}"
+        );
+        assert!(
+            !server.has_artifact("velnor-sources-test-b-2"),
+            "{conclusion}"
+        );
+        assert_eq!(server.count("attempt"), 1, "{conclusion}");
+    }
+    Ok(())
+}
+
+#[test]
+fn handoff_seal_uses_a_current_attempt_entry_beside_a_carried_over_one() -> TestResult {
+    let f = fixture("handoff-seal-carried-mixed")?;
+    let server = &f.world.server;
+    server.rerun(&[], &minutes_ago(5));
+    f.world.keygen(&f.a)?;
+    let key = encode_public(&f.public);
+    server.set_job(
+        "test-b",
+        "completed",
+        Some("cancelled"),
+        Some(&minutes_ago(10)),
+    );
+    server.add_job("test-b", "in_progress", None, Some(&minutes_ago(1)));
+    server.set_steps("test-b", &[&format!("velnor-key {key}")], 0);
+    let list = recipients(&[
+        ("test-a", "test-a", 30, &[0]),
+        ("test-b", "test-b", 30, &[]),
+    ]);
+    let output = f.world.seal(&f.sealer, &list, &["--asset", &f.asset])?;
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(server.has_artifact("velnor-sources-test-b-2"));
+    assert_eq!(server.count("attempt"), 1);
+    Ok(())
+}
+
+#[test]
+fn handoff_seal_reads_attempt_metadata_only_above_attempt_one() -> TestResult {
+    let f = fixture("handoff-seal-attempt-one")?;
+    let list = recipients(&[("test-a", "test-a", 30, &[0])]);
+    let sealed = f.world.seal(&f.sealer, &list, &["--asset", &f.asset])?;
+    assert!(sealed.status.success(), "{}", stderr(&sealed));
+    assert_eq!(f.world.server.count("attempt"), 0);
     Ok(())
 }

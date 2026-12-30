@@ -355,6 +355,7 @@ pub struct PrivateSources {
     pub owner: String,
     pub repositories: Vec<String>,
     pub runner: Option<RunnerLabel>,
+    pub hold: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -175,14 +175,18 @@ fn a_runner_without_time_for_a_hold_gets_none() -> TestResult {
     Ok(())
 }
 
-fn family(extra: &str) -> Result<RepoView, Box<dyn Error>> {
+fn family_with(extra: &str, section: &str) -> Result<RepoView, Box<dyn Error>> {
     let mut view = view_with(&[APP], &format!("{FAMILY}{extra}"))?;
     pin_helper(&mut view, HOLD);
     view.files.insert(
         CONFIG_PATH,
-        format!("full_run = \"off\"\n{HANDOFF_SECTION}").into_bytes(),
+        format!("full_run = \"off\"\n{section}").into_bytes(),
     );
     Ok(view)
+}
+
+fn family(extra: &str) -> Result<RepoView, Box<dyn Error>> {
+    family_with(extra, HANDOFF_SECTION)
 }
 
 #[test]
@@ -237,5 +241,92 @@ fn below_the_helper_that_has_hold_the_producer_is_unchanged() -> TestResult {
             "{name}"
         );
     }
+    Ok(())
+}
+
+fn with_line(line: &str) -> String {
+    HANDOFF_SECTION.replace("[private_sources]\n", &format!("[private_sources]\n{line}"))
+}
+
+fn guard_trees(section: &str, helper: &str) -> Result<Trees, Box<dyn Error>> {
+    let config = format!("{section}{ASSET}");
+    [
+        (
+            "ci",
+            ci_view(&["Cargo.toml", "tools/Cargo.toml"], &config)?,
+            WORKFLOW_PATH,
+        ),
+        ("release", release_repo(&config)?, RELEASE_WORKFLOW_PATH),
+    ]
+    .into_iter()
+    .map(|(name, view, path)| {
+        let mut files = expected_files(&pinned(view, helper)?)?;
+        Ok((name, document(&files.remove(&path).ok_or(name)?)?))
+    })
+    .collect()
+}
+
+fn has_hold(tree: &Value) -> bool {
+    running(&tree["jobs"][PRODUCER], "sources hold ").is_some()
+}
+
+#[test]
+fn a_self_hosted_producer_gets_a_hold_only_when_configured() -> TestResult {
+    let self_hosted = with_line("runner = 'ubuntu-26.04-scale-set'\n");
+    for (name, tree) in guard_trees(&self_hosted, HOLD)? {
+        assert!(!has_hold(&tree), "{name}: {}", tree["jobs"][PRODUCER]);
+    }
+    let enabled = with_line("runner = 'ubuntu-26.04-scale-set'\nhold = true\n");
+    for (name, tree) in guard_trees(&enabled, HOLD)? {
+        assert!(has_hold(&tree), "{name}: {}", tree["jobs"][PRODUCER]);
+    }
+    let disabled = with_line("hold = false\n");
+    for (name, tree) in guard_trees(&disabled, HOLD)? {
+        assert!(!has_hold(&tree), "{name}: {}", tree["jobs"][PRODUCER]);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_hold_key_written_below_the_helper_that_reads_it_is_refused() -> TestResult {
+    for hold in ["hold = true\n", "hold = false\n"] {
+        let config = with_line(hold);
+        let view = pinned(ci_view(&["Cargo.toml"], &config)?, BEFORE_HOLD)?;
+        let error = expected_files(&view)
+            .err()
+            .ok_or_else(|| format!("accepted {hold} at {BEFORE_HOLD}"))?;
+        assert!(
+            matches!(
+                error,
+                velnor_gen::GenerateError::ConfigKeyHelperTooOld {
+                    key: "private_sources.hold",
+                    first: (0, 1, 144),
+                    ..
+                }
+            ),
+            "{hold}: {error}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_hold_key_does_not_add_a_hold_on_ubuntu_slim_or_in_preview() -> TestResult {
+    let slim = with_line("runner = 'ubuntu-slim'\nhold = true\n");
+    let mut files = expected_files(&pinned(ci_view(&["Cargo.toml"], &slim)?, HOLD)?)?;
+    let tree = document(&files.remove(&WORKFLOW_PATH).ok_or("no ci.yml")?)?;
+    let producer = &tree["jobs"][PRODUCER];
+    assert_eq!(producer["runs-on"], "ubuntu-slim");
+    assert!(running(producer, "sources seal ").is_some());
+    assert!(running(producer, "sources hold ").is_none(), "{producer}");
+    let mut files = expected_files(&family_with("[preview]\n", &with_line("hold = true\n"))?)?;
+    let tree = document(
+        &files
+            .remove(&PREVIEW_WORKFLOW_PATH)
+            .ok_or("no preview.yml")?,
+    )?;
+    let producer = &tree["jobs"][PRODUCER];
+    assert!(running(producer, "sources seal ").is_some(), "{tree}");
+    assert!(running(producer, "sources hold ").is_none(), "{producer}");
     Ok(())
 }

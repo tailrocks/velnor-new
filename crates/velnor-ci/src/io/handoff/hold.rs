@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
-use super::api::{JobEntry, NO_CONCLUSION, RunApi};
+use super::api::{JobEntry, NO_CONCLUSION, RunApi, started_before_attempt};
 use crate::cli::SourcesHoldArgs;
 use crate::error::CiError;
 use crate::escape::{command_line, stderr_line};
@@ -15,10 +15,21 @@ use crate::io::artifact_api::harness_divisor;
 
 const NO_RECIPIENTS: &str = "[]";
 
-fn settled(jobs: &[JobEntry], recipient: &Recipient) -> Settled {
-    let states: Vec<&JobState> = jobs
+fn settled(jobs: &[JobEntry], recipient: &Recipient, attempt_started: Option<i64>) -> Settled {
+    let named: Vec<&JobEntry> = jobs
         .iter()
         .filter(|job| job.name == recipient.job_name)
+        .collect();
+    if !named.is_empty()
+        && named
+            .iter()
+            .all(|job| started_before_attempt(job.started_at, attempt_started))
+    {
+        return Settled::Done;
+    }
+    let states: Vec<&JobState> = named
+        .iter()
+        .filter(|job| !started_before_attempt(job.started_at, attempt_started))
         .map(|job| &job.state)
         .collect();
     judge_recipient(&states)
@@ -28,21 +39,24 @@ fn drop_settled(
     pending: &mut Vec<Recipient>,
     unclear: &mut BTreeSet<String>,
     jobs: &[JobEntry],
+    attempt_started: Option<i64>,
 ) -> Result<(), CiError> {
     let mut failed = Vec::new();
-    pending.retain(|recipient| match settled(jobs, recipient) {
-        Settled::NotYet => true,
-        Settled::Done => false,
-        Settled::Failed(conclusion)
-            if conclusion == NO_CONCLUSION && unclear.insert(recipient.job_name.clone()) =>
-        {
-            true
-        }
-        Settled::Failed(conclusion) => {
-            failed.push(format!("{} ended with {conclusion}", recipient.job_name));
-            false
-        }
-    });
+    pending.retain(
+        |recipient| match settled(jobs, recipient, attempt_started) {
+            Settled::NotYet => true,
+            Settled::Done => false,
+            Settled::Failed(conclusion)
+                if conclusion == NO_CONCLUSION && unclear.insert(recipient.job_name.clone()) =>
+            {
+                true
+            }
+            Settled::Failed(conclusion) => {
+                failed.push(format!("{} ended with {conclusion}", recipient.job_name));
+                false
+            }
+        },
+    );
     if failed.is_empty() {
         Ok(())
     } else {
@@ -86,6 +100,11 @@ pub(super) fn run(args: &SourcesHoldArgs) -> Result<String, CiError> {
         .collect();
     let reserve = hold_reserve(&timeouts);
     let api = RunApi::single_try_from_env()?;
+    let attempt_started = if api.ctx.attempt > 1 {
+        api.attempt_started_at().ok().flatten()
+    } else {
+        None
+    };
     let started = Instant::now();
     let mut unclear = BTreeSet::new();
     let mut job_seen: Option<(Duration, Instant)> = None;
@@ -93,7 +112,7 @@ pub(super) fn run(args: &SourcesHoldArgs) -> Result<String, CiError> {
         match api.jobs() {
             Ok(jobs) => {
                 job_seen = job_seen.or_else(|| Some((job_age(&jobs)?, Instant::now())));
-                drop_settled(&mut pending, &mut unclear, &jobs)?;
+                drop_settled(&mut pending, &mut unclear, &jobs, attempt_started)?;
             }
             Err(why) => eprintln!(
                 "{}",

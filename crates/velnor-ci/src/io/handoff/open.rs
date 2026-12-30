@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use x25519_dalek::StaticSecret;
 
 use super::MAX_ARCHIVE_ENTRIES;
-use super::api::{COPY_LIMIT, RunApi};
+use super::api::{COPY_LIMIT, RunApi, started_before_attempt};
 use super::bundle::{extract, sha256_file, sha256_reader, staged_path};
 use super::install::replace_tree;
 use super::zip_index::{IndexBudget, MAX_INDEX_BYTES, check_archive_directory};
@@ -101,9 +101,9 @@ fn download_copy(api: &RunApi, job: &JobKey, from: &Path, temp: &Path) -> Result
 
 fn carried_over(api: &RunApi, producer_started_at: Option<i64>) -> bool {
     api.ctx.attempt > 1
-        && producer_started_at.is_some_and(
-            |producer| matches!(api.attempt_started_at(), Ok(Some(attempt)) if producer < attempt),
-        )
+        && producer_started_at.is_some_and(|producer| {
+            started_before_attempt(Some(producer), api.attempt_started_at().ok().flatten())
+        })
 }
 
 fn find(api: &RunApi, name: &str) -> Result<Option<u64>, CiError> {

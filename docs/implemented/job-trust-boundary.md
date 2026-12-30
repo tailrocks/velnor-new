@@ -718,21 +718,26 @@ minute costs few of them. The first step of `private-sources` reads `GET
 requests that remain do not cover the worst case of the seal and of the
 compiling jobs: 2 requests (the jobs API, a second page for a run of more than
 100 jobs) for each poll of the longest deadline, counted for at most 60 minutes,
-and 32 per selected job. So the generator sets no cap on jobs, but the budget
+and 33 per selected job (one run attempt request for `sources open`, one
+artifact listing per poll, a jobs listing on every 4th poll and the
+download), plus two run attempt requests for the seal and the hold of
+`private-sources`. So the generator sets no cap on jobs, but the budget
 does. With all of the 1000 requests per hour and repository of the run token, a
-run with a deadline of an hour or more can select 26 jobs, and fewer when other
+run with a deadline of an hour or more can select 25 jobs, and fewer when other
 runs have used requests. The later hold is not part of that limit: when only its
 polls do not fit, the step warns and the run goes on.
 
 Cost of a long-lived producer. Because the deadline follows each job's queue
-time, `private-sources` can stay alive for up to the longest
+time, `private-sources` waits for keys for up to the longest
 `timeout-minutes` of a selected job plus 15 minutes, for example on a
-serialized pool. From helper 0.1.144 it then also stays until the jobs that got
+serialized pool (its own timeout is described under "Re-runs"). From helper 0.1.144 it then also stays until the jobs that got
 a copy have ended (see "Re-runs"). It holds one runner for that time (a hosted one by default,
 which counts against the account's hosted concurrency and bills its minutes). At the backoff ceiling
 it polls about once a minute, at most two requests per poll. In the hold it reads
 `GET /rate_limit`, which costs no request, and keeps a reserve: what the budget
-step asks for the same jobs plus 100, at least 400 and at most 600. Below the reserve it polls
+step asks for the required recipient jobs (those without `continue-on-error`)
+plus 100, at least 400 and at most 600, while the budget step itself prices
+every selected job, including optional ones. Below the reserve it polls
 every 5 minutes, with 300 requests more than the reserve every 15 to 20 seconds,
 and every minute between. Holds slow down but do not stop, so many of them at
 once, or a much larger run beside them, can still find too few requests; the
@@ -746,12 +751,20 @@ sealed in the earlier attempt is not sealed to it. The re-run therefore needs
 `private-sources` to run again, and GitHub's "Re-run failed jobs" runs it again
 only when it failed. From helper 0.1.144 the step after the seal, `velnor-ci
 sources hold --recipients-env <name> --minutes <n> --until-job-minute <m>`, makes it fail when a job
-that got a copy failed:
+that got a copy failed (it is absent on a self-hosted producer unless
+`private_sources.hold = true`, on `ubuntu-slim` and in `preview.yml`):
 
 - It lists the jobs of the attempt again and again. `success`, `skipped`
   and `neutral` count as done. Any other conclusion fails the step at once; a
   completed job without a conclusion counts only when the next listing still has none. A
-  job that is not listed yet and an API error are waited for.
+  job that is not listed yet and an API error are waited for. `hold` and `seal`
+  read `GET /repos/{owner}/{repo}/actions/runs/{run_id}/attempts/{attempt}`
+  once at startup when the attempt is above 1 and ignore job entries whose
+  `started_at` is before its `run_started_at`, so a carried-over entry neither
+  fails the hold nor gets a copy in the seal; with no metadata, or a failed
+  request, no entry is treated as carried over. `sources open` keeps its
+  existing check, made only after `private-sources` ended without a copy, not an
+  unconditional startup fetch.
 - The step holds no signing key, and its `ACTIONS_RUNTIME_TOKEN` is empty. The
   job still holds more than the step: the runner keeps the App key and the
   signing key in memory until the job ends, and the staged sources stay on its
@@ -760,9 +773,16 @@ that got a copy failed:
   a self-hosted one see "A self-hosted producer".
 - A job with `continue-on-error` gets a copy but is not in the list of the hold,
   because its failure must not fail the run.
-- The timeout of `private-sources` is the longest recipient timeout (with its
-  wait for earlier jobs) twice, plus 15 minutes for the key, 10 for the fetch
-  and the uploads and 5 to spare, and at most 360 minutes. `--minutes` is what is left after the longest possible seal, so the
+- The timeout of `private-sources` is `seal_minutes` (the longest recipient
+  timeout, with its wait for earlier jobs, among all selected recipients, plus
+  15 minutes for the key) without a hold. With a hold it is
+  `max(seal_minutes, hold timeout)`, where `reserved = seal_minutes + 10` for
+  the fetch and the uploads `+ 5` to spare, `--minutes` is the longest required
+  recipient timeout limited to `360 - reserved` (0 when `reserved` reaches or
+  exceeds 360), and the hold timeout is `min(reserved + --minutes, 360)`. So with a
+  360-minute recipient the producer timeout is 375, the hold timeout is 360 and
+  `--minutes` is 0; `--until-job-minute` is the hold timeout minus 5, at most
+  355. `--minutes` is what is left after the longest possible seal, so the
   hold ends before the job timeout. A seal is usually short, so the hold goes on
   to `--until-job-minute`, 5 minutes before that timeout and counted from the
   start of the job. At that limit it passes with a warning that
@@ -775,8 +795,11 @@ that got a copy failed:
   a partial re-run.
 
 In the new attempt the jobs API also lists the jobs that did not run again, with
-their old steps and conclusions. `sources seal` makes no copy for a job that
-already succeeded with a key.
+their old steps and conclusions. `sources seal` and `sources hold` ignore those
+entries, whose `started_at` is before the attempt's `run_started_at`; `sources
+seal` makes no copy for a recipient with only carried-over entries in any
+conclusion, and none for a job of this attempt that already ended with success
+and a key.
 
 "Re-run all jobs" is still needed in these cases: a recipient fails after the
 limit of the hold, there is no hold, one job is re-run alone, a job with
@@ -973,9 +996,11 @@ isolation than a fresh GitHub-hosted virtual machine:
   signing key of a producer on the same node. Without a hold the producer ends
   soon after its last copy, and a compiling job opens its copy before it runs
   repository code, so the two hardly overlap in a run with one compiling job.
-  With a hold (helper 0.1.144) the producer is alive for as long as the compiling
-  jobs run, so assume that such a job can always meet a producer's keys on its
-  node. A node pool that runs nothing but producers removes this; without
+  With a hold (helper 0.1.144; off by default on a self-hosted producer unless
+  `private_sources.hold = true`), the producer is alive for as long as the
+  compiling jobs run, so enabling it means assuming that such a job can always
+  meet a producer's keys on its node. A node pool that runs nothing but
+  producers removes this; without
   one, the isolation between pods of one node is all that protects the keys.
 - GitHub sends the job, with its secrets, to any runner that holds the label.
   Whoever can register such a runner for the repository receives the App key.

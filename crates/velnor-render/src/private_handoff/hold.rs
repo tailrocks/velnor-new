@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::HelperRelease;
 use velnor_model::helper_gates::SOURCES_HOLD_HELPER;
+use velnor_model::{HelperRelease, names_known_github_runner};
 
 use super::producer::Candidate;
 use super::recipients::{self, KEY_WAIT_MINUTES};
@@ -41,10 +41,12 @@ impl Hold {
         runner: &str,
         helper: Option<&HelperRelease>,
         reruns: Reruns,
+        configured: Option<bool>,
     ) -> Option<Self> {
         let supported = helper.is_some_and(|helper| helper.version().at_least(SOURCES_HOLD_HELPER));
         let slim = runner.eq_ignore_ascii_case(SLIM_LABEL);
-        if !supported || slim || reruns == Reruns::AllJobsOnly {
+        let enabled = configured.unwrap_or_else(|| names_known_github_runner(runner));
+        if !supported || slim || reruns == Reruns::AllJobsOnly || !enabled {
             return None;
         }
         let longest = longest(candidates.iter().filter(|candidate| !candidate.optional))?;

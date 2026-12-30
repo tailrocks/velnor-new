@@ -216,6 +216,7 @@ fn workflow_with_producer(mut jobs: Vec<Job>) -> WorkflowPlan {
             owner: "acme".to_owned(),
             repositories: vec!["private".to_owned()],
             runner: None,
+            hold: None,
         },
         recipients,
         assets: Vec::new(),

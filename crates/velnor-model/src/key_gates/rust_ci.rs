@@ -134,6 +134,7 @@ pub(super) const RUST_CI: &[KeyRow] = &[
     gate(RustCi, "private_sources", 88).via("eb3f4deda4"),
     gate(RustCi, "private_sources.app_id", 88).via("eb3f4deda4"),
     gate(RustCi, "private_sources.environment", 125).via("4d1c3aee51"),
+    gate(RustCi, "private_sources.hold", 144),
     gate(RustCi, "private_sources.private_key", 88).via("eb3f4deda4"),
     gate(RustCi, "private_sources.repositories", 88).via("eb3f4deda4"),
     gate(RustCi, "private_sources.runner", 129),

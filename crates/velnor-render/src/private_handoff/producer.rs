@@ -303,6 +303,7 @@ mod tests {
             owner: "acme".to_owned(),
             repositories: vec!["private".to_owned()],
             runner: None,
+            hold: None,
         };
         let assets = [ReleaseAsset {
             owner: "acme".to_owned(),
