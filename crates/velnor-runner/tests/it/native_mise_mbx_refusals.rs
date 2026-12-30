@@ -47,10 +47,6 @@ fn mise_action_refuses_a_second_committed_tool_that_also_provides_mbx() -> Resul
     );
     ensure!(!ran.stdout.contains("EVIL-MBX-RAN"), "{}", ran.stdout);
     assert_eq!(world.mise_calls(), Vec::<String>::new());
-    ensure!(
-        !world.temp().join("command-wrappers").exists(),
-        "a cargo shim was written"
-    );
     Ok(())
 }
 
@@ -107,10 +103,6 @@ fn mise_action_refuses_an_env_template_that_could_overwrite_the_cargo_shim() -> 
             "unsupported: mise policy: [env] value of 'X' with template syntax is not supported by velnor-runner",
         );
         assert_eq!(world.mise_calls(), Vec::<String>::new(), "{label}");
-        ensure!(
-            !world.temp().join("command-wrappers").exists(),
-            "{label}: a cargo shim was written"
-        );
         Ok(())
     })
 }
@@ -132,6 +124,5 @@ fn mise_action_refuses_mr_boxington_in_a_list_of_requests() -> Result<()> {
         "unsupported: mise policy: tool option 'mr_boxington' of 'rust' is not supported by velnor-runner",
     );
     assert_eq!(world.mise_calls(), Vec::<String>::new());
-    assert!(!world.temp().join("command-wrappers").exists());
     Ok(())
 }

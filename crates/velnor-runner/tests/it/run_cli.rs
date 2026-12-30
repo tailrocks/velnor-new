@@ -127,6 +127,13 @@ pub(crate) async fn signal_and_wait(started: Started, signal: Signal) -> Result<
         .context("wait for the runner")
 }
 
+fn control_entry(entry: &std::fs::DirEntry) -> bool {
+    entry
+        .file_name()
+        .to_string_lossy()
+        .starts_with(".velnor-command-")
+}
+
 pub(crate) fn temp_file(work_dir: &Path, name: &str) -> Result<Option<PathBuf>> {
     let root = work_dir.join("temp");
     let entries = match std::fs::read_dir(&root) {
@@ -135,7 +142,11 @@ pub(crate) fn temp_file(work_dir: &Path, name: &str) -> Result<Option<PathBuf>> 
         Err(error) => return Err(error).with_context(|| format!("read {}", root.display())),
     };
     for entry in entries {
-        let path = entry?.path().join(name);
+        let entry = entry?;
+        if control_entry(&entry) {
+            continue;
+        }
+        let path = entry.path().join(name);
         if path.exists() {
             return Ok(Some(path));
         }
@@ -151,7 +162,11 @@ pub(crate) fn temp_directory(work_dir: &Path) -> Result<Option<PathBuf>> {
         Err(error) => return Err(error).with_context(|| format!("read {}", root.display())),
     };
     for entry in entries {
-        let path = entry?.path();
+        let entry = entry?;
+        if control_entry(&entry) {
+            continue;
+        }
+        let path = entry.path();
         if path.is_dir() {
             return Ok(Some(path));
         }

@@ -208,10 +208,11 @@ impl TwirpResultsClient {
         .await
     }
 
-    pub(super) async fn upload_summary(&self, scope: &ScopeRequest<'_>, path: &Path) -> Result<()> {
-        let content = tokio::fs::read(path)
-            .await
-            .with_context(|| format!("read {}", path.display()))?;
+    pub(super) async fn upload_summary_content(
+        &self,
+        scope: &ScopeRequest<'_>,
+        content: Vec<u8>,
+    ) -> Result<()> {
         let size = i64::try_from(content.len()).context("step summary size")?;
         let kind = STEP_SUMMARY;
         retrying(kind.label, || async {

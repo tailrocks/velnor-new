@@ -88,6 +88,15 @@ impl World {
         Ok(())
     }
 
+    pub(crate) fn symlinked_temp_ancestor(&mut self) -> Result<()> {
+        let real = self.root.join("real-parent");
+        std::fs::create_dir_all(real.join("real-temp")).context("create the real temp ancestor")?;
+        std::os::unix::fs::symlink("real-parent", self.root.join("link-root"))
+            .context("link the temp ancestor")?;
+        self.temp = self.root.join("link-root/real-temp");
+        Ok(())
+    }
+
     pub(crate) fn mirror(&self) -> PathBuf {
         crate::native_checkout_layout::mirror_in(&self.store, &self.server_url(), 1)
     }
