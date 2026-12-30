@@ -9,7 +9,7 @@ pub(super) type TestResult = Result<(), Box<dyn Error>>;
 
 const SETUP_VELNOR: &str =
     "tailrocks/velnor-new/actions/setup-velnor@4652dfef59d5f2a3e2a8e963067e4df98aa0bafd";
-const MISE: &str = "jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd";
+const MISE: &str = "jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01";
 const CHECKOUT: &str = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1";
 const UPLOAD_ARTIFACT: &str =
     "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9";
