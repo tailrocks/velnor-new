@@ -14,6 +14,9 @@ pub const CARGO_TREES: [&str; 3] = ["git/db", "registry/index", "registry/cache"
 const BASE_DELAY_SECONDS: u64 = 5;
 const CEILING_SECONDS: u64 = 60;
 const MIN_JITTER: f64 = 0.75;
+const FIRST_QUEUED_POLL: Duration = Duration::from_secs(5);
+const MAX_QUEUED_POLL: Duration = Duration::from_mins(2);
+const QUEUED_JITTER: f64 = 0.2;
 pub(crate) const BUDGET_WINDOW_MINUTES: u64 = 60;
 pub(crate) const REQUESTS_PER_POLL: u64 = 2;
 pub const PRODUCER_CHECK_EVERY: u32 = 4;
@@ -117,10 +120,31 @@ pub fn poll_delay(round: u32, jitter: f64) -> Duration {
 }
 
 #[must_use]
-pub fn required_requests(timeouts: &[u32]) -> u64 {
+pub fn queued_poll_delay(look: u32, jitter: f64) -> Duration {
+    let delay = FIRST_QUEUED_POLL
+        .saturating_mul(2_u32.saturating_pow(look))
+        .min(MAX_QUEUED_POLL);
+    delay.mul_f64(1.0 + QUEUED_JITTER * jitter.clamp(0.0, 1.0))
+}
+
+#[must_use]
+pub fn copy_wait_left(producer_started_at: i64, now: i64) -> Duration {
+    let running = u64::try_from(now - producer_started_at).unwrap_or(0);
+    Duration::from_secs(u64::from(KEY_WAIT_MINUTES) * 60)
+        .saturating_sub(Duration::from_secs(running))
+}
+
+#[must_use]
+pub fn required_requests(timeouts: &[u32], queue_minimum: u32) -> u64 {
     let longest = timeouts
         .iter()
-        .map(|minutes| u64::from(minutes + KEY_WAIT_MINUTES))
+        .map(|minutes| {
+            u64::from(
+                (*minutes)
+                    .max(queue_minimum)
+                    .saturating_add(KEY_WAIT_MINUTES),
+            )
+        })
         .max()
         .unwrap_or(0)
         .min(BUDGET_WINDOW_MINUTES);
@@ -140,7 +164,27 @@ pub fn consumer_requests() -> u64 {
     let checks = (0..polls)
         .filter(|round| producer_due(u32::try_from(*round).unwrap_or(0)))
         .count() as u64;
-    polls + checks + DOWNLOAD_REQUESTS + OPEN_ATTEMPT_REQUESTS
+    polls
+        + checks
+        + DOWNLOAD_REQUESTS
+        + OPEN_ATTEMPT_REQUESTS
+        + REQUESTS_PER_POLL * queued_listings_within(BUDGET_WINDOW_MINUTES * 60)
+}
+
+fn queued_listings_within(seconds: u64) -> u64 {
+    let end = Duration::from_secs(seconds);
+    let mut waited = Duration::ZERO;
+    let mut listings = 1;
+    let mut look = 0_u32;
+    loop {
+        let delay = queued_poll_delay(look, 0.0);
+        if waited.saturating_add(delay) >= end {
+            return listings;
+        }
+        waited += delay;
+        listings += 1;
+        look = look.saturating_add(1);
+    }
 }
 
 fn polls_within(seconds: u64) -> u64 {
@@ -174,6 +218,7 @@ pub fn judge_consumer(
     timeout_minutes: u32,
     waited_seconds: i64,
     now: i64,
+    queue_minimum: u32,
 ) -> Wait {
     match state {
         JobState::Finished { conclusion } => Wait::Lost(format!(
@@ -186,9 +231,14 @@ pub fn judge_consumer(
                 "no public key {KEY_WAIT_MINUTES} minutes after the job started"
             ))
         }
-        JobState::Queued if waited_seconds >= i64::from(timeout_minutes) * 60 => Wait::Lost(
-            format!("the job was still queued at its timeout-minutes of {timeout_minutes}"),
-        ),
+        JobState::Queued
+            if waited_seconds >= i64::from(timeout_minutes.max(queue_minimum)) * 60 =>
+        {
+            Wait::Lost(format!(
+                "the job had no runner after {} minutes",
+                timeout_minutes.max(queue_minimum)
+            ))
+        }
         _ => Wait::Keep,
     }
 }

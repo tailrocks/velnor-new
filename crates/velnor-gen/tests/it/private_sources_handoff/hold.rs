@@ -17,6 +17,7 @@ use crate::yaml_tree::document;
 
 pub(super) const BEFORE_HOLD: &str = "0.1.143";
 pub(crate) const HOLD: &str = "0.1.144";
+pub(super) const QUEUE: &str = "0.1.144";
 const RECIPIENTS: &str = "VELNOR_SOURCES_RECIPIENTS";
 const KEY_WAIT: u64 = 15;
 const FETCH_AND_UPLOAD: u64 = 10;
@@ -55,13 +56,13 @@ pub(super) fn producer_trees(helper: &str, ci_head: &str) -> Result<Trees, Box<d
     .collect()
 }
 
-fn running<'a>(producer: &'a Value, needle: &str) -> Option<&'a Value> {
+pub(super) fn running<'a>(producer: &'a Value, needle: &str) -> Option<&'a Value> {
     steps(producer)
         .iter()
         .find(|step| step["run"].as_str().is_some_and(|run| run.contains(needle)))
 }
 
-fn argument(step: &Value, name: &str) -> Result<u64, Box<dyn Error>> {
+pub(super) fn argument(step: &Value, name: &str) -> Result<u64, Box<dyn Error>> {
     let mut words = step["run"].as_str().unwrap_or_default().split_whitespace();
     words
         .find(|word| *word == name)
@@ -69,6 +70,19 @@ fn argument(step: &Value, name: &str) -> Result<u64, Box<dyn Error>> {
         .ok_or_else(|| format!("no {name} in {step}"))?
         .parse()
         .map_err(Into::into)
+}
+
+pub(super) fn queue_wait(step: &Value) -> Result<Option<u64>, Box<dyn Error>> {
+    let mut words = step["run"].as_str().unwrap_or_default().split_whitespace();
+    while let Some(word) = words.next() {
+        if word == "--queue-wait-minutes" {
+            let value = words
+                .next()
+                .ok_or_else(|| format!("no value for --queue-wait-minutes in {step}"))?;
+            return value.parse().map(Some).map_err(Into::into);
+        }
+    }
+    Ok(None)
 }
 
 fn longest_recipient(step: &Value) -> Result<u64, Box<dyn Error>> {
@@ -110,12 +124,14 @@ fn the_hold_step_sees_neither_the_signing_key_nor_the_artifact_token() -> TestRe
 
 #[test]
 fn the_hold_ends_before_the_job_timeout_even_after_the_longest_seal() -> TestResult {
-    for ci_head in [
-        "timeout_minutes = 5\n",
-        "timeout_minutes = 90\n",
-        "timeout_minutes = 160\n",
+    for (helper, ci_head) in [
+        (HOLD, "timeout_minutes = 5\n"),
+        (HOLD, "timeout_minutes = 90\n"),
+        (HOLD, "timeout_minutes = 160\n"),
+        (QUEUE, "timeout_minutes = 5\n"),
+        (QUEUE, "timeout_minutes = 90\n"),
     ] {
-        for (name, tree) in producer_trees(HOLD, ci_head)? {
+        for (name, tree) in producer_trees(helper, ci_head)? {
             let producer = &tree["jobs"][PRODUCER];
             let hold = running(producer, "sources hold ")
                 .ok_or_else(|| format!("{name} {ci_head}: no hold in {producer}"))?;
@@ -123,7 +139,7 @@ fn the_hold_ends_before_the_job_timeout_even_after_the_longest_seal() -> TestRes
             let minutes = argument(hold, "--minutes")?;
             let timeout = producer["timeout-minutes"].as_u64().ok_or("no timeout")?;
             let longest = longest_recipient(running(producer, "sources seal ").ok_or("no seal")?)?;
-            let case = format!("{name} {ci_head}: {minutes} of {timeout}, longest {longest}");
+            let case = format!("{helper} {name} {ci_head}: {minutes} of {timeout}, longest {longest}");
             assert_eq!(argument(budget, "--hold-minutes")?, longest, "{case}");
             assert!(
                 minutes > 0 && longest + KEY_WAIT + FETCH_AND_UPLOAD + minutes < timeout,
@@ -233,7 +249,10 @@ fn a_preview_release_has_no_hold_because_its_attempts_cannot_be_partial() -> Tes
 fn below_the_helper_that_has_hold_the_producer_is_unchanged() -> TestResult {
     for (name, tree) in producer_trees(BEFORE_HOLD, "")? {
         let producer = &tree["jobs"][PRODUCER];
+        let budget = running(producer, "sources budget ").ok_or("no budget")?;
         let seal = running(producer, "sources seal ").ok_or("no seal")?;
+        assert_eq!(queue_wait(budget)?, None, "{name}");
+        assert_eq!(queue_wait(seal)?, None, "{name}");
         assert!(!producer.to_string().contains("hold"), "{name}: {producer}");
         assert_eq!(
             producer["timeout-minutes"].as_u64(),
@@ -244,11 +263,11 @@ fn below_the_helper_that_has_hold_the_producer_is_unchanged() -> TestResult {
     Ok(())
 }
 
-fn with_line(line: &str) -> String {
+pub(super) fn with_line(line: &str) -> String {
     HANDOFF_SECTION.replace("[private_sources]\n", &format!("[private_sources]\n{line}"))
 }
 
-fn guard_trees(section: &str, helper: &str) -> Result<Trees, Box<dyn Error>> {
+pub(super) fn guard_trees(section: &str, helper: &str) -> Result<Trees, Box<dyn Error>> {
     let config = format!("{section}{ASSET}");
     [
         (

@@ -10,7 +10,7 @@ use serde::Deserialize;
 use crate::handoff::JobKey;
 
 pub const KEY_STEP: &str = "velnor-key";
-const MAX_TIMEOUT_MINUTES: u32 = 10_080;
+pub(crate) const MAX_TIMEOUT_MINUTES: u32 = 10_080;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Recipient {

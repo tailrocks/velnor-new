@@ -33,6 +33,7 @@ struct Sealer {
     into: PathBuf,
     temp: PathBuf,
     assets: Vec<(String, PathBuf)>,
+    queue_wait_minutes: u32,
 }
 
 #[derive(Default)]
@@ -84,6 +85,7 @@ pub(super) fn run(args: &SourcesSealArgs) -> Result<String, CiError> {
         into: args.into.clone(),
         temp,
         assets,
+        queue_wait_minutes: args.queue_wait_minutes,
     };
     sealer.wait_and_seal(recipients)
 }
@@ -229,9 +231,13 @@ impl Sealer {
         for recipient in waiting {
             let done = match locate(jobs, &recipient, attempt_started) {
                 Outcome::Waiting(state) => {
-                    if let Wait::Lost(reason) =
-                        judge_consumer(&state, recipient.timeout_minutes, waited, now)
-                    {
+                    if let Wait::Lost(reason) = judge_consumer(
+                        &state,
+                        recipient.timeout_minutes,
+                        waited,
+                        now,
+                        self.queue_wait_minutes,
+                    ) {
                         lost.push((recipient.job.clone(), reason));
                     }
                     continue;

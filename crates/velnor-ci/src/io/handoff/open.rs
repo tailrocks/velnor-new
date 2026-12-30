@@ -10,17 +10,20 @@ use std::time::{Duration, Instant};
 use x25519_dalek::StaticSecret;
 
 use super::MAX_ARCHIVE_ENTRIES;
-use super::api::{COPY_LIMIT, RunApi, started_before_attempt};
+use super::api::{COPY_LIMIT, JobEntry, RunApi, started_before_attempt};
 use super::bundle::{extract, sha256_file, sha256_reader, staged_path};
 use super::install::replace_tree;
 use super::zip_index::{IndexBudget, MAX_INDEX_BYTES, check_archive_directory};
 use crate::cli::SourcesOpenArgs;
 use crate::error::CiError;
+use crate::escape::stderr_line;
 use crate::handoff::{
-    CARGO_TREES, JobKey, KEY_WAIT_MINUTES, PRIVATE_SOURCES_JOB, SEALED_FILE, SIGNATURE_FILE,
-    Target, poll_delay, producer_due, producer_ended, signing_message,
+    CARGO_TREES, JobKey, JobState, KEY_WAIT_MINUTES, PRIVATE_SOURCES_JOB, SEALED_FILE,
+    SIGNATURE_FILE, Target, copy_wait_left, poll_delay, producer_due, producer_ended,
+    queued_poll_delay, signing_message,
 };
 use crate::handoff_crypto::{OpenReader, verify};
+use crate::io::artifact_api::harness_scaled;
 use crate::io::release_assets_files::Entry;
 
 const RERUN_MESSAGE: &str =
@@ -67,36 +70,81 @@ fn create_staging(temp: &Path) -> Result<PathBuf, CiError> {
 
 fn download_copy(api: &RunApi, job: &JobKey, from: &Path, temp: &Path) -> Result<(), CiError> {
     let name = job.sources_artifact(api.ctx.attempt);
-    let deadline = Instant::now() + Duration::from_secs(u64::from(KEY_WAIT_MINUTES) * 60);
+    let wait = harness_scaled(Duration::from_secs(u64::from(KEY_WAIT_MINUTES) * 60));
+    let mut deadline = Instant::now() + wait;
+    let mut start_seen = None;
+    let mut unlisted = None;
     for round in 0_u32.. {
         if let Some(found) = find(api, &name)? {
             return fetch_into(api, found, from, temp);
         }
-        let ended = if producer_due(round) {
-            api.jobs()?
-                .iter()
-                .find(|job| job.name == PRIVATE_SOURCES_JOB)
-                .and_then(|job| {
-                    producer_ended(&job.state, api.ctx.attempt)
-                        .map(|reason| (reason, job.started_at))
-                })
-        } else {
-            None
-        };
-        if let Some((reason, started_at)) = ended {
-            return match find(api, &name)? {
-                Some(found) => fetch_into(api, found, from, temp),
-                None if carried_over(api, started_at) => Err(CiError::new(CARRIED_OVER)),
-                None => Err(CiError::new(reason)),
-            };
+        let producer = producer_due(round)
+            .then(|| started_producer(api))
+            .transpose()
+            .unwrap_or_else(|why| {
+                report_unlisted(&why);
+                unlisted = Some(why);
+                None
+            });
+        if let Some(producer) = producer {
+            if let Some(reason) = producer_ended(&producer.state, api.ctx.attempt) {
+                return match find(api, &name)? {
+                    Some(found) => fetch_into(api, found, from, temp),
+                    None if carried_over(api, producer.started_at) => {
+                        Err(CiError::new(CARRIED_OVER))
+                    }
+                    None => Err(CiError::new(reason)),
+                };
+            }
+            if let JobState::Running { started_at } = producer.state
+                && start_seen.replace(started_at) != Some(started_at)
+            {
+                let left = harness_scaled(copy_wait_left(started_at, super::now_epoch()));
+                deadline = deadline.max(Instant::now() + left);
+            }
         }
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
             break;
         }
-        std::thread::sleep(poll_delay(round, super::jitter()).min(remaining));
+        std::thread::sleep(harness_scaled(poll_delay(round, super::jitter())).min(remaining));
     }
-    Err(CiError::new(RERUN_MESSAGE))
+    match find(api, &name)? {
+        Some(found) => fetch_into(api, found, from, temp),
+        None => Err(unlisted.filter(|_| start_seen.is_none()).map_or_else(
+            || CiError::new(RERUN_MESSAGE),
+            |why| why.context("cannot list the jobs"),
+        )),
+    }
+}
+
+fn report_unlisted(why: &CiError) {
+    eprintln!(
+        "{}",
+        stderr_line(&format!("cannot list the jobs, trying again: {why}"))
+    );
+}
+
+fn started_producer(api: &RunApi) -> Result<JobEntry, CiError> {
+    let mut waits = false;
+    let mut look = 0_u32;
+    loop {
+        match api.jobs() {
+            Ok(jobs) => {
+                let started = jobs
+                    .into_iter()
+                    .find(|job| job.name == PRIVATE_SOURCES_JOB && job.state != JobState::Queued);
+                if let Some(producer) = started {
+                    return Ok(producer);
+                }
+                waits = true;
+            }
+            Err(why) if waits => report_unlisted(&why),
+            Err(why) => return Err(why),
+        }
+        std::thread::sleep(harness_scaled(queued_poll_delay(look, super::jitter())));
+        look = look.saturating_add(1);
+    }
 }
 
 fn carried_over(api: &RunApi, producer_started_at: Option<i64>) -> bool {

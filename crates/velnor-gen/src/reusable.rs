@@ -13,6 +13,38 @@ use velnor_workflows::{WorkflowsError, WorkflowsPlan};
 use crate::job_authority;
 use crate::{GenerateError, PrivateSourcesRefusal};
 
+fn read_plan(
+    view: &RepoView,
+    helper: &HelperRelease,
+    config: &RustCiConfig,
+) -> Result<Option<WorkflowsPlan>, GenerateError> {
+    let Some(bytes) = view.files.get(&WORKFLOWS_CONFIG_PATH) else {
+        return Ok(None);
+    };
+    let text = std::str::from_utf8(bytes)
+        .map_err(|_| GenerateError::ReleaseFileNotUtf8(WORKFLOWS_CONFIG_PATH))?;
+    WorkflowsPlan::read_for(
+        text,
+        crate::release::release_runners(helper),
+        config.fork_fallback(),
+        helper.version(),
+    )
+    .map(Some)
+    .map_err(GenerateError::Workflows)
+}
+
+pub(crate) fn self_hosted_labels(
+    view: &RepoView,
+    helper: &HelperRelease,
+    config: &RustCiConfig,
+) -> Result<Vec<String>, GenerateError> {
+    Ok(read_plan(view, helper, config)?
+        .iter()
+        .flat_map(WorkflowsPlan::self_hosted_labels)
+        .map(str::to_owned)
+        .collect())
+}
+
 pub(crate) fn reusable_workflows(
     view: &RepoView,
     helper: &HelperRelease,
@@ -21,18 +53,9 @@ pub(crate) fn reusable_workflows(
     cleanup_runner: Option<&RunnerLabel>,
     listed: &[RepoPath],
 ) -> Result<BTreeMap<RepoPath, String>, GenerateError> {
-    let Some(bytes) = view.files.get(&WORKFLOWS_CONFIG_PATH) else {
+    let Some(mut plan) = read_plan(view, helper, config)? else {
         return Ok(BTreeMap::new());
     };
-    let text = std::str::from_utf8(bytes)
-        .map_err(|_| GenerateError::ReleaseFileNotUtf8(WORKFLOWS_CONFIG_PATH))?;
-    let mut plan = WorkflowsPlan::read_for(
-        text,
-        crate::release::release_runners(helper),
-        config.fork_fallback(),
-        helper.version(),
-    )
-    .map_err(GenerateError::Workflows)?;
     if config
         .private_sources
         .as_ref()

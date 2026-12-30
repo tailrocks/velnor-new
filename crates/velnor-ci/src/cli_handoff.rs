@@ -42,6 +42,14 @@ pub struct SourcesSealArgs {
     pub recipients_env: String,
     #[arg(
         long,
+        value_name = "MINUTES",
+        default_value_t = 0,
+        value_parser = clap::value_parser!(u32).range(0..=i64::from(crate::handoff_recipients::MAX_TIMEOUT_MINUTES)),
+        help = "The minimum minutes a queued recipient is waited for before it is treated as lost; 0 keeps each recipient's timeout-minutes"
+    )]
+    pub queue_wait_minutes: u32,
+    #[arg(
+        long,
         help = "owner/name,tag,asset,sha256,dest of one fetched release asset, as velnor-ci fetch-assets takes it; repeat for each asset; a recipient lists the indices of the ones it declares"
     )]
     pub asset: Vec<String>,
@@ -91,6 +99,14 @@ pub struct SourcesBudgetArgs {
         help = "The --minutes that a later sources hold gets; when the remaining requests do not cover its polls too, this warns and never fails"
     )]
     pub hold_minutes: u32,
+    #[arg(
+        long,
+        value_name = "MINUTES",
+        default_value_t = 0,
+        value_parser = clap::value_parser!(u32).range(0..=i64::from(crate::handoff_recipients::MAX_TIMEOUT_MINUTES)),
+        help = "The minimum minutes a queued recipient is waited for before it is treated as lost; 0 keeps each recipient's timeout-minutes"
+    )]
+    pub queue_wait_minutes: u32,
 }
 
 #[derive(Debug, Args)]
@@ -114,4 +130,12 @@ pub struct SourcesHoldArgs {
         help = "Go on waiting until this minute of the private-sources job, counted from its started_at, when that is later than --minutes"
     )]
     pub until_job_minute: u32,
+    #[arg(
+        long,
+        value_name = "MINUTES",
+        default_value_t = 0,
+        value_parser = clap::value_parser!(u32).range(0..=i64::from(crate::handoff_recipients::MAX_TIMEOUT_MINUTES)),
+        help = "The minimum minutes a queued recipient was waited for when the hand-off was priced; 0 keeps each recipient's timeout-minutes"
+    )]
+    pub queue_wait_minutes: u32,
 }

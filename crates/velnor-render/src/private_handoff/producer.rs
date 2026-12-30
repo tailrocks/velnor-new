@@ -3,7 +3,7 @@
 
 use velnor_model::{PrivateSources, ReleaseAsset, ReleaseAssetPart};
 
-use super::hold::Hold;
+use super::hold::{Hold, queue_argument};
 use super::{RECIPIENTS, SIGNING_SECRET, api_env, recipients};
 use crate::gate::{ON_DEFAULT_BRANCH, SAVING_EVENTS};
 use crate::pinned_actions::GITHUB_SCRIPT;
@@ -48,6 +48,7 @@ pub(crate) struct Guards {
     pub(crate) checked: bool,
     pub(crate) saves: bool,
     pub(crate) hold: Option<Hold>,
+    pub(crate) queue_wait_minutes: u16,
 }
 
 pub(crate) fn steps(
@@ -58,14 +59,19 @@ pub(crate) fn steps(
     guards: Guards,
 ) -> Vec<RenderedStep> {
     let recipients = recipients::value(candidates, assets.len());
-    let mut steps = vec![budget(&recipients, guards.hold)];
+    let queue = guards.queue_wait_minutes;
+    let mut steps = vec![budget(&recipients, guards.hold, queue)];
     steps.extend(asset_phase(sources, assets, guards.saves));
     for candidate in candidates {
         steps.extend(candidate_steps(sources, candidate, restore, guards.checked));
     }
     steps.push(runtime_env());
-    steps.push(seal(&recipients, assets));
-    steps.extend(guards.hold.map(|hold| hold.step(candidates, assets.len())));
+    steps.push(seal(&recipients, assets, queue));
+    steps.extend(
+        guards
+            .hold
+            .map(|hold| hold.step(candidates, assets.len(), queue)),
+    );
     steps
 }
 
@@ -236,15 +242,16 @@ fn redirected(
     }
 }
 
-fn budget(recipients: &Value, hold: Option<Hold>) -> RenderedStep {
+fn budget(recipients: &Value, hold: Option<Hold>, queue: u16) -> RenderedStep {
     let mut env = api_env();
     env.push((RECIPIENTS.to_owned(), recipients.clone()));
     RenderedStep {
         name: "Check the request budget of the hand-off".to_owned(),
         env,
         run: Some(format!(
-            "velnor-ci sources budget --recipients-env {RECIPIENTS}{}",
-            hold.map_or_else(String::new, Hold::budget_argument)
+            "velnor-ci sources budget --recipients-env {RECIPIENTS}{}{}",
+            hold.map_or_else(String::new, Hold::budget_argument),
+            queue_argument(queue)
         )),
         ..RenderedStep::generated()
     }
@@ -266,7 +273,7 @@ fn runtime_env() -> RenderedStep {
     }
 }
 
-fn seal(recipients: &Value, assets: &[ReleaseAsset]) -> RenderedStep {
+fn seal(recipients: &Value, assets: &[ReleaseAsset], queue: u16) -> RenderedStep {
     let assets = super::asset_arguments(assets);
     let mut env = api_env();
     env.extend([
@@ -281,7 +288,8 @@ fn seal(recipients: &Value, assets: &[ReleaseAsset]) -> RenderedStep {
         condition: Some("${{ !cancelled() }}".to_owned()),
         env,
         run: Some(format!(
-            "velnor-ci sources seal --into \"$RUNNER_TEMP/velnor-handoff\" --recipients-env {RECIPIENTS}{assets}"
+            "velnor-ci sources seal --into \"$RUNNER_TEMP/velnor-handoff\" --recipients-env {RECIPIENTS}{assets}{}",
+            queue_argument(queue)
         )),
         ..RenderedStep::generated()
     }
@@ -333,6 +341,7 @@ mod tests {
                 checked: false,
                 saves: true,
                 hold: None,
+                ..Guards::default()
             },
         );
 

@@ -7,7 +7,7 @@ use velnor_model::{
     CacheKey, HandoffStep, Job, PlanFrom, PrivateProducer, Step, StepKind, When, WorkflowPlan,
 };
 
-use super::hold::{Hold, Reruns, timeout_minutes};
+use super::hold::{Hold, Reruns, queue_wait_minutes, timeout_minutes};
 use super::producer::{Candidate, Guards, Name, any_selected, steps as producer_steps};
 use super::recipients::escape;
 use crate::event_gate::event_gate;
@@ -112,6 +112,20 @@ fn hold(
     )
 }
 
+fn queue_wait(
+    job: &Job,
+    plan: &WorkflowPlan,
+    configured: Option<bool>,
+    explicit_runner: bool,
+) -> u16 {
+    queue_wait_minutes(
+        job.runs_on.as_str(),
+        crate::job_helper::release_of(job, plan),
+        configured,
+        explicit_runner,
+    )
+}
+
 pub(crate) fn with_producer(
     job: &Job,
     plan: &WorkflowPlan,
@@ -147,6 +161,12 @@ pub(crate) fn with_producer(
                 producer.sources.hold,
                 producer.sources.runner.is_some(),
             ),
+            queue_wait_minutes: queue_wait(
+                job,
+                plan,
+                producer.sources.hold,
+                producer.sources.runner.is_some(),
+            ),
         },
     ));
     steps
@@ -176,7 +196,16 @@ pub(crate) fn shaped(
         producer.sources.hold,
         producer.sources.runner.is_some(),
     );
-    rendered.timeout_minutes = timeout_minutes(&candidates, hold);
+    rendered.timeout_minutes = timeout_minutes(
+        &candidates,
+        queue_wait(
+            job,
+            plan,
+            producer.sources.hold,
+            producer.sources.runner.is_some(),
+        ),
+        hold,
+    );
     if !producer.assets.is_empty() {
         rendered.cache_mode = Some("write".to_owned());
     }
