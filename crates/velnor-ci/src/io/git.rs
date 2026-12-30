@@ -157,11 +157,7 @@ pub(super) fn base_files(
 ) -> BTreeMap<RepoPath, String> {
     let mut kept = BTreeMap::new();
     let mut bytes = 0;
-    let mut capped = false;
     let parsed = batch_blobs(root, base, wanted, |path, kind, content| {
-        if capped {
-            return false;
-        }
         if kind != "blob" {
             return true;
         }
@@ -170,7 +166,6 @@ pub(super) fn base_files(
         };
         bytes += text.len();
         if bytes > BASE_BYTES_CAP {
-            capped = true;
             return false;
         }
         kept.insert(path.clone(), text.to_owned());
