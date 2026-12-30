@@ -140,6 +140,7 @@ struct Level {
     fd: OwnedFd,
     name: OsString,
     children: Vec<OsString>,
+    retries: usize,
 }
 
 enum Step {
@@ -148,7 +149,9 @@ enum Step {
     Hoisted(OsString),
 }
 
-pub(crate) fn names(fd: &OwnedFd) -> Result<Vec<OsString>> {
+const PURGE_RETRY_LIMIT: usize = 1024;
+
+pub(crate) fn names(fd: &OwnedFd) -> Result<Vec<OsString>, Errno> {
     let mut out = Vec::new();
     for item in Dir::read_from(fd)? {
         let name = OsStr::from_bytes(item?.file_name().to_bytes()).to_owned();
@@ -221,6 +224,7 @@ fn descend(parent: BorrowedFd<'_>, name: &OsStr, root: BorrowedFd<'_>, deep: boo
                 fd,
                 name: name.to_owned(),
                 children,
+                retries: 0,
             }))
         }
         Err(Errno::NOENT) => Ok(Step::Gone),
@@ -248,8 +252,18 @@ fn purge_one(root: BorrowedFd<'_>, name: &OsStr, pending: &mut Vec<OsString>) ->
                 match unlinkat(parent, &done.name, AtFlags::REMOVEDIR) {
                     Ok(()) | Err(Errno::NOENT) => {}
                     Err(Errno::NOTEMPTY) => {
-                        done.children = names(&done.fd)?;
-                        stack.push(done);
+                        if done.retries >= PURGE_RETRY_LIMIT {
+                            return Err(Errno::NOTEMPTY.into());
+                        }
+                        done.retries += 1;
+                        match names(&done.fd) {
+                            Ok(children) => {
+                                done.children = children;
+                                stack.push(done);
+                            }
+                            Err(Errno::NOENT) => {}
+                            Err(error) => return Err(error.into()),
+                        }
                     }
                     Err(error) => return Err(error.into()),
                 }
@@ -271,13 +285,24 @@ pub(crate) fn purge(parent: BorrowedFd<'_>, name: &OsStr) -> Result<()> {
         return Ok(());
     };
     let mut pending = children;
+    let mut retries = 0;
     loop {
         while let Some(next) = pending.pop() {
             purge_one(fd.as_fd(), &next, &mut pending)?;
         }
         match unlinkat(parent, name, AtFlags::REMOVEDIR) {
             Ok(()) | Err(Errno::NOENT) => return Ok(()),
-            Err(Errno::NOTEMPTY) => pending.extend(names(&fd)?),
+            Err(Errno::NOTEMPTY) => {
+                if retries >= PURGE_RETRY_LIMIT {
+                    return Err(Errno::NOTEMPTY.into());
+                }
+                retries += 1;
+                match names(&fd) {
+                    Ok(names) => pending.extend(names),
+                    Err(Errno::NOENT) => {}
+                    Err(error) => return Err(error.into()),
+                }
+            }
             Err(error) => return Err(error.into()),
         }
     }
