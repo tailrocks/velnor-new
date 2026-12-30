@@ -18,7 +18,7 @@ fn the_generated_remote_cache_disables_generated_file_restoration_at_helper_0_1_
         ),
         (
             "0.1.132",
-            "3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6",
+            "b150db08a5c8bee93ac1dd6a04088a542b425718",
             true,
         ),
     ] {

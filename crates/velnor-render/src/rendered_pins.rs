@@ -4,7 +4,7 @@
 use velnor_model::helper_gates::MBX_REMOTE_ACTION_HELPER;
 
 use crate::helper_steps::MBX_ACTION_SHA;
-use crate::pinned_actions::{MR_BOXINGTON, MR_BOXINGTON_V110, PINNED_ACTIONS};
+use crate::pinned_actions::{MR_BOXINGTON, MR_BOXINGTON_V1101, PINNED_ACTIONS};
 use crate::release_steps::{APP_TOKEN_COMMIT, APP_TOKEN_VERSION, TOOLCHAIN};
 use crate::rules::APP_TOKEN_ACTION;
 use crate::steps::{CACHE_RESTORE, CACHE_SAVE, CHECKOUT, DOWNLOAD_ARTIFACT, MISE, UPLOAD_ARTIFACT};
@@ -57,9 +57,9 @@ pub fn rendered_pins() -> Vec<RenderedPin> {
             helper_floor: Some(MBX_REMOTE_ACTION_HELPER.first()),
         },
         RenderedPin {
-            action: MR_BOXINGTON_V110.action,
-            commit: MR_BOXINGTON_V110.commit,
-            tag: Some(MR_BOXINGTON_V110.tag),
+            action: MR_BOXINGTON_V1101.action,
+            commit: MR_BOXINGTON_V1101.commit,
+            tag: Some(MR_BOXINGTON_V1101.tag),
             helper_floor: None,
         },
     ];
