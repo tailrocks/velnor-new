@@ -115,7 +115,7 @@ eligible_on = "2026-12-30"
 name = "aws-actions/configure-aws-credentials"
 version = "v6.3.3"
 sha = "789683517d297d8e6dae7a179e3ab5483a61a739"
-reviewed = "2026-10-06"
+reviewed = "2026-12-30"
 
 [validation-tools]
 cargo-mutants = "27.1.0"

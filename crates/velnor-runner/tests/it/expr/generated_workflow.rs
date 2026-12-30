@@ -11,7 +11,7 @@ use velnor_runner::expr::{ExprEnv, ExprError, evaluate_condition, evaluate_templ
 const MATRIX: &str = "unsupported expression context matrix";
 const JOB: &str = "unsupported expression context job";
 
-const OUT_OF_SCOPE: [(&str, &str); 10] = [
+const OUT_OF_SCOPE: [(&str, &str); 31] = [
     (
         "generator/samples/mbx-cluster/expected/.github/workflows/ci.yml",
         JOB,
@@ -50,6 +50,90 @@ const OUT_OF_SCOPE: [(&str, &str); 10] = [
     ),
     (
         "generator/samples/release-bin-tap-cask/expected/.github/workflows/ci.yml",
+        JOB,
+    ),
+    (
+        "generator/samples/release-app-helper-mint/expected/.github/workflows/ci.yml",
+        JOB,
+    ),
+    (
+        "generator/samples/release-asset-name/expected/.github/workflows/ci.yml",
+        JOB,
+    ),
+    (
+        "generator/samples/release-bin-app-slug/expected/.github/workflows/ci.yml",
+        JOB,
+    ),
+    (
+        "generator/samples/release-bin-attest/expected/.github/workflows/ci.yml",
+        JOB,
+    ),
+    (
+        "generator/samples/release-bin-build-setup/expected/.github/workflows/ci.yml",
+        JOB,
+    ),
+    (
+        "generator/samples/release-bin-family-tools/expected/.github/workflows/ci.yml",
+        JOB,
+    ),
+    (
+        "generator/samples/release-bin-family/expected/.github/workflows/ci.yml",
+        JOB,
+    ),
+    (
+        "generator/samples/release-bin-macos-runner/expected/.github/workflows/ci.yml",
+        JOB,
+    ),
+    (
+        "generator/samples/release-bin-macos-targets/expected/.github/workflows/ci.yml",
+        JOB,
+    ),
+    (
+        "generator/samples/release-bin-merge-commit/expected/.github/workflows/ci.yml",
+        JOB,
+    ),
+    (
+        "generator/samples/release-bin-profile/expected/.github/workflows/ci.yml",
+        JOB,
+    ),
+    (
+        "generator/samples/release-bin-raw-smoke/expected/.github/workflows/ci.yml",
+        JOB,
+    ),
+    (
+        "generator/samples/release-bin-raw/expected/.github/workflows/ci.yml",
+        JOB,
+    ),
+    (
+        "generator/samples/release-bin-smoke-macos/expected/.github/workflows/ci.yml",
+        JOB,
+    ),
+    (
+        "generator/samples/release-bin-tag-push-cargo-config/expected/.github/workflows/ci.yml",
+        JOB,
+    ),
+    (
+        "generator/samples/release-bin/expected/.github/workflows/ci.yml",
+        JOB,
+    ),
+    (
+        "generator/samples/release-checks/expected/.github/workflows/ci.yml",
+        JOB,
+    ),
+    (
+        "generator/samples/release-host-archive/expected/.github/workflows/ci.yml",
+        JOB,
+    ),
+    (
+        "generator/samples/release-multi-bin-raw/expected/.github/workflows/ci.yml",
+        JOB,
+    ),
+    (
+        "generator/samples/release-multi-bin/expected/.github/workflows/ci.yml",
+        JOB,
+    ),
+    (
+        "generator/samples/release-two-roots/expected/.github/workflows/ci.yml",
         JOB,
     ),
 ];
