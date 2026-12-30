@@ -141,9 +141,8 @@ input/output metadata. Generation emits the exact SHA and a matching version
 comment; it never queries a floating `latest` ref. Alint is not an
 action reference: it is installed through Mise.
 
-The examples below show reviewed action defaults. The MBX and Mr. Boxington
-action updates were checked on 2026-12-30. Their qualification records reflect
-completed local update-set checks. Required pull-request and protected-main
+The examples below show reviewed action defaults. Their qualification records
+reflect completed local update-set checks. Required pull-request and protected-main
 hosted checks remain separate publication gates:
 
 ```yaml
