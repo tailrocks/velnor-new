@@ -9,7 +9,9 @@ use super::world::{Job, TestResult, World, recipients, stderr, write};
 
 const SPARSE: &str = "index.crates.io-1949cf8c6b5b557f";
 const GIT_INDEX: &str = "github.com-1ecc6299db9ec823";
+const GIT_INDEX_NEW: &str = "github.com-25cdd57fae9f0462";
 const PRIVATE: &str = "crates.acme.example-0123456789abcdef";
+const PRIVATE_ON_GITHUB: &str = "github.com-0123456789abcdef";
 const LARGE: usize = 1 << 20;
 
 fn registry_file(cargo: &Path, tree: &str, registry: &str) -> std::path::PathBuf {
@@ -23,10 +25,13 @@ fn handoff_carries_only_private_sources_compressed_and_keeps_the_restored_crates
     let sealer = world.job("sealer")?;
     let a = world.job("test-a")?;
     for tree in ["index", "cache"] {
-        for registry in [SPARSE, GIT_INDEX, PRIVATE] {
+        for registry in [SPARSE, GIT_INDEX, GIT_INDEX_NEW, PRIVATE, PRIVATE_ON_GITHUB] {
             write(&registry_file(&sealer.cargo(), tree, registry), b"producer")?;
         }
         write(&registry_file(&a.cargo(), tree, SPARSE), b"restored")?;
+        if tree == "index" {
+            write(&registry_file(&a.cargo(), tree, GIT_INDEX_NEW), b"restored")?;
+        }
         write(
             &registry_file(&a.cargo(), tree, "stale.example-1111111111111111"),
             b"restored",
@@ -59,7 +64,15 @@ fn handoff_carries_only_private_sources_compressed_and_keeps_the_restored_crates
         let kept = registry_file(&cargo, tree, SPARSE);
         assert_eq!(kept.exists(), tree == "index", "{tree}");
         assert!(!registry_file(&cargo, tree, GIT_INDEX).exists(), "{tree}");
-        assert_eq!(fs::read(registry_file(&cargo, tree, PRIVATE))?, b"producer");
+        let new = registry_file(&cargo, tree, GIT_INDEX_NEW);
+        assert_eq!(
+            fs::read(new).ok(),
+            (tree == "index").then(|| b"restored".to_vec()),
+            "{tree}"
+        );
+        for private in [PRIVATE, PRIVATE_ON_GITHUB] {
+            assert_eq!(fs::read(registry_file(&cargo, tree, private))?, b"producer");
+        }
         assert!(
             !registry_file(&cargo, tree, "stale.example-1111111111111111").exists(),
             "{tree}"
@@ -131,6 +144,7 @@ fn handoff_keeps_only_the_crates_io_archives_the_producer_had() -> TestResult {
         (SPARSE, "b", "B"),
         (SPARSE, "e", "E"),
         (GIT_INDEX, "g", "G"),
+        (GIT_INDEX_NEW, "n", "N"),
     ] {
         write(&archive(&sealer.cargo(), registry, name), text.as_bytes())?;
     }
@@ -140,6 +154,7 @@ fn handoff_keeps_only_the_crates_io_archives_the_producer_had() -> TestResult {
         (SPARSE, "c", "A"),
         (GIT_INDEX, "a", "A"),
         (GIT_INDEX, "g", "G"),
+        (GIT_INDEX_NEW, "n", "N"),
     ] {
         write(&archive(&a.cargo(), registry, name), text.as_bytes())?;
     }
@@ -151,6 +166,7 @@ fn handoff_keeps_only_the_crates_io_archives_the_producer_had() -> TestResult {
     let cargo = a.cargo();
     assert_eq!(fs::read(archive(&cargo, SPARSE, "a"))?, b"A");
     assert_eq!(fs::read(archive(&cargo, GIT_INDEX, "g"))?, b"G");
+    assert_eq!(fs::read(archive(&cargo, GIT_INDEX_NEW, "n"))?, b"N");
     for (registry, name) in [(SPARSE, "b"), (SPARSE, "c"), (GIT_INDEX, "a")] {
         assert!(
             !archive(&cargo, registry, name).exists(),

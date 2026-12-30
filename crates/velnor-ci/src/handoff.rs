@@ -13,11 +13,11 @@ pub const CARGO_TREES: [&str; 3] = ["git/db", "registry/index", "registry/cache"
 pub const REGISTRY_TREES: [&str; 2] = ["registry/index", "registry/cache"];
 pub const PUBLIC_ARCHIVES: &str = "public-archives";
 const CRATES_IO_SPARSE_PREFIX: &str = "index.crates.io-";
-const CRATES_IO_GIT: &str = "github.com-1ecc6299db9ec823";
+const CRATES_IO_GIT: [&str; 2] = ["github.com-1ecc6299db9ec823", "github.com-25cdd57fae9f0462"];
 
 #[must_use]
 pub fn public_registry(name: &str) -> bool {
-    name.starts_with(CRATES_IO_SPARSE_PREFIX) || name == CRATES_IO_GIT
+    name.starts_with(CRATES_IO_SPARSE_PREFIX) || CRATES_IO_GIT.contains(&name)
 }
 
 const BASE_DELAY_SECONDS: u64 = 5;

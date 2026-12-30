@@ -598,7 +598,8 @@ job.
 
 The bundle leaves out the crates.io registry, which is public: the
 `registry/index` and `registry/cache` directories named
-`index.crates.io-<hash>` or `github.com-1ecc6299db9ec823`. The job keeps the
+`index.crates.io-<hash>`, `github.com-1ecc6299db9ec823` or
+`github.com-25cdd57fae9f0462`. The job keeps the
 crates.io directories already in its Cargo home and downloads what is missing
 without a token. Cargo does not hash an archive it already has, so the producer
 puts the SHA-256 of each crates.io archive it left out into the signed bundle,
