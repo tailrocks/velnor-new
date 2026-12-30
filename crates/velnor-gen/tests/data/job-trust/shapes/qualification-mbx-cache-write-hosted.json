@@ -69,7 +69,6 @@
           "cache-generation": "velnor-mbx-2.1.0-share-out-dir-disabled-v1",
           "github-cache-mode": "objects",
           "isolate-objects-cache": "true",
-          "restore-generated-files": false,
           "save-on-workflow-dispatch": "true",
           "toolchain": "1.100.1",
           "version": "2.1.0"

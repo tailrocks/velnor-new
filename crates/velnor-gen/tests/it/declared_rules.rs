@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::declared_fixture::{TestResult, job, refusal, rendered, workflow};
+use crate::declared_fixture::{
+    DECLARED_FILE, TestResult, job, refusal, refusal_at, rendered, rendered_text_at, workflow,
+};
 use crate::release_fixture::steps;
-use crate::yaml_tree::Node;
+use crate::yaml_tree::{Node, parse};
 
 const STEPS: &str = r#"
 [[workflow.job]]
@@ -165,35 +167,52 @@ with = {{ {with} }}
             ),
         )
     };
-    let tree = rendered(&config("backend = \"github\""))?;
-    let mbx = steps(job(&tree, "check")?)
-        .into_iter()
-        .find(|step| step.get("name").and_then(Node::text) == Some("MBX"))
-        .ok_or("no mbx step")?;
-    assert_eq!(
-        mbx.at(&["with", "restore-generated-files"])
-            .and_then(Node::text),
-        Some("false")
-    );
-    let message = refusal(&config(
-        "backend = \"github\", restore-generated-files = \"true\"",
-    ))?;
-    assert!(
-        message.contains("restore-generated-files") && message.contains("always false"),
-        "{message}"
-    );
-    let tree = rendered(&config(
-        "backend = \"github\", restore-generated-files = \"false\"",
-    ))?;
-    let mbx = steps(job(&tree, "check")?)
-        .into_iter()
-        .find(|step| step.get("name").and_then(Node::text) == Some("MBX"))
-        .ok_or("no mbx step")?;
-    assert_eq!(
-        mbx.at(&["with", "restore-generated-files"])
-            .and_then(Node::text),
-        Some("false")
-    );
+    let restore = |tree: &Node| -> Result<Option<String>, Box<dyn std::error::Error>> {
+        let mbx = steps(job(tree, "check")?)
+            .into_iter()
+            .find(|step| step.get("name").and_then(Node::text) == Some("MBX"))
+            .ok_or("no mbx step")?;
+        Ok(mbx
+            .at(&["with", "restore-generated-files"])
+            .and_then(Node::text)
+            .map(str::to_owned))
+    };
+    for helper in ["0.1.132", "0.1.136"] {
+        let tree = parse(&rendered_text_at(
+            &config("backend = \"github\""),
+            DECLARED_FILE,
+            helper,
+        )?)?;
+        assert_eq!(restore(&tree)?, Some("false".to_owned()), "helper {helper}");
+        let message = refusal_at(
+            &config("backend = \"github\", restore-generated-files = \"true\""),
+            helper,
+        )?;
+        assert!(
+            message.contains("restore-generated-files") && message.contains("always false"),
+            "helper {helper}: {message}"
+        );
+        let tree = parse(&rendered_text_at(
+            &config("backend = \"github\", restore-generated-files = \"false\""),
+            DECLARED_FILE,
+            helper,
+        )?)?;
+        assert_eq!(restore(&tree)?, Some("false".to_owned()), "helper {helper}");
+    }
+    for helper in ["0.1.81", "0.1.131"] {
+        for with in ["backend = \"github\"", "backend = \"github\", restore-generated-files = \"false\""] {
+            let tree = parse(&rendered_text_at(&config(with), DECLARED_FILE, helper)?)?;
+            assert_eq!(restore(&tree)?, None, "helper {helper}: {with}");
+        }
+        let message = refusal_at(
+            &config("backend = \"github\", restore-generated-files = \"true\""),
+            helper,
+        )?;
+        assert!(
+            message.contains("restore-generated-files") && message.contains("always false"),
+            "helper {helper}: {message}"
+        );
+    }
     Ok(())
 }
 
