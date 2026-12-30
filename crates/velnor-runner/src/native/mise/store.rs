@@ -13,9 +13,12 @@ use rustix::io::Errno;
 
 #[cfg(not(target_os = "linux"))]
 use super::binary::nofollow::open_file;
-use super::binary::nofollow::{create_below, create_below_unlinked, linked, open_below_unlinked};
+use super::binary::nofollow::{
+    create_below_at, create_below_unlinked, linked, open_below_unlinked,
+};
 use super::binary::sha256_hex;
 use crate::exec::{ExecError, JobCancel};
+use crate::job_path::PinnedTemp;
 
 mod escape;
 
@@ -118,7 +121,7 @@ impl JobStore {
     pub(super) async fn create(
         home: &Path,
         roots: [&Path; 3],
-        shims: &Path,
+        temp: &PinnedTemp,
         binary: &Path,
         digest: String,
     ) -> Result<Self, ExecError> {
@@ -142,13 +145,13 @@ impl JobStore {
             held.push((root.to_path_buf(), fd));
         }
         let canonical_binary = canonical_home.join(strip_home(home, binary)?);
-        let temp = shims.parent().unwrap_or(shims);
-        let shims_fd = create_below(temp, shims, mode).await?;
+        let shims = shims_dir(temp);
+        let shims_fd = create_shims_fd(temp)?;
         let store = Self {
             home: home.to_path_buf(),
             home_fd,
             roots: held,
-            shims: (shims.to_path_buf(), shims_fd),
+            shims: (shims, shims_fd),
             canonical,
             binary: binary.to_path_buf(),
             canonical_binary,
@@ -318,11 +321,21 @@ impl VerifiedBinary {
     }
 }
 
-pub(super) async fn create_shims(shims: &Path) -> Result<(), ExecError> {
-    let base = shims.parent().unwrap_or(shims);
-    create_below(base, shims, Mode::from_raw_mode(0o755))
-        .await
-        .map(drop)
+pub(super) fn shims_dir(temp: &PinnedTemp) -> PathBuf {
+    temp.control_shown().join("mise-shims")
+}
+
+fn create_shims_fd(temp: &PinnedTemp) -> Result<OwnedFd, ExecError> {
+    create_below_at(
+        temp.control_dir(),
+        temp.control_shown(),
+        Path::new("mise-shims"),
+        Mode::from_raw_mode(0o755),
+    )
+}
+
+pub(super) fn create_shims(temp: &PinnedTemp) -> Result<(), ExecError> {
+    create_shims_fd(temp).map(drop)
 }
 
 pub(super) async fn validate_shims(

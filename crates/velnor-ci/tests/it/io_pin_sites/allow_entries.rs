@@ -320,7 +320,7 @@ pub(super) const ENTRIES: &[Entry] = &[
             "stable",
             "x",
         ],
-        105,
+        73,
         SOURCE,
     ),
     exact(

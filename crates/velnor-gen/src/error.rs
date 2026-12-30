@@ -96,6 +96,7 @@ pub enum GenerateError {
         runner: String,
     },
     VersionGroupsHelperTooOld(HelperVersion),
+    PreflightAppHelperTooOld(HelperVersion),
     MachoHelperTooOld(HelperVersion),
     PrivateSourcesHelperTooOld(HelperVersion),
     PrivateHandoffHelperTooOld(HelperVersion),
@@ -210,6 +211,7 @@ impl fmt::Display for GenerateError {
                 f,
                 "velnor-ci {version} cannot record the members of a release-plz version_group as one release; pin velnor-ci 0.1.97 or later with `velnor-gen pin-helper 0.1.97`"
             ),
+            Self::PreflightAppHelperTooOld(version) => display::fmt_preflight_app_floor(f, version),
             Self::MachoHelperTooOld(version) => write!(
                 f,
                 "a macOS release build runs velnor-ci release check-macho, which velnor-ci {version} lacks; pin a newer release with velnor-gen pin-helper"

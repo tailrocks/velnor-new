@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::fs::File;
 use std::future::Future;
 use std::os::unix::process::ExitStatusExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::ExitStatus;
 use std::time::Duration;
 
@@ -12,17 +13,17 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, BufReader};
 use tokio::process::Child;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
-use uuid::Uuid;
 
 use super::adapter::ProcessOutcome;
 use super::cancel::{GroupGuard, Groups, group_of, terminate};
 use super::lines::split_lines;
 use super::output::{LINE_LIMIT, Output};
-use super::private;
-use super::shell;
 use super::spawn::{ExecSpec, spawn};
 use super::timeout::{Timeout, interrupted, stop_result};
 use super::{AnnotationLevel, ExecError, JobCancel, StepResult};
+
+mod script;
+pub(super) use script::{ScriptStep, run_script};
 
 const DRAIN_GRACE: Duration = Duration::from_secs(2);
 const LINE_BUFFER: usize = 64;
@@ -38,19 +39,13 @@ pub(super) struct ProcessSpec<'a> {
     pub(super) env: &'a [(String, String)],
     pub(super) isolated: bool,
     pub(super) exec: ExecSpec<'a>,
+    pub(super) inherit: &'a [&'a File],
 }
 
 pub(super) struct Limits<'a> {
     pub(super) timeout: Option<Timeout>,
     pub(super) cancel: Option<&'a JobCancel>,
     pub(super) groups: &'a Groups,
-}
-
-pub(super) struct ScriptStep {
-    pub(super) script: String,
-    pub(super) shell: String,
-    pub(super) dir: PathBuf,
-    pub(super) env: Vec<(String, String)>,
 }
 
 enum Ending {
@@ -350,31 +345,4 @@ pub(super) async fn capture(
             String::from_utf8_lossy(&stderr.bytes).trim()
         ))),
     }
-}
-
-pub(super) async fn run_script(
-    step: &ScriptStep,
-    temp: &Path,
-    limits: &Limits<'_>,
-    out: &mut Output<'_>,
-) -> Result<StepResult, ExecError> {
-    if !shell::is_supported(&step.shell) {
-        return Err(ExecError::Unsupported(format!("shell {}", step.shell)));
-    }
-    let path = temp.join(format!("{}.sh", Uuid::new_v4()));
-    private::write_new(&path, step.script.as_bytes()).await?;
-    let Some((program, args)) = shell::command(&step.shell, &path) else {
-        return Err(ExecError::Unsupported(format!("shell {}", step.shell)));
-    };
-    let spec = ProcessSpec {
-        program: &program,
-        args: &args,
-        dir: &step.dir,
-        env: &step.env,
-        isolated: false,
-        exec: ExecSpec::direct(),
-    };
-    let result = run(&spec, limits, out).await;
-    let _ = tokio::fs::remove_file(&path).await;
-    result
 }

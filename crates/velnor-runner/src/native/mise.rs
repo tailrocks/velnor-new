@@ -116,14 +116,15 @@ async fn mise_action(
         files.rust_toolchain.as_deref().map(str::as_bytes),
     );
     let tools = resolve(&store_root().join("tools"));
-    let source = select(ctx, &tools, &key, inputs).await?;
+    let temp = ctx.roots.temp_dir()?;
+    let source = select(&temp, &tools, &key, inputs).await?;
     if let Some(directory) = &inputs.binary_only {
         require_runner_temp(directory, ctx)?;
     }
     let store = match &source {
         ToolsSource::Job(install) => {
             let verified = verify_inputs(inputs)?;
-            let store = install.create_homes(verified.digest()).await?;
+            let store = install.create_homes(&temp, verified.digest()).await?;
             let fetched = provision(ctx, inputs, &verified, &install.binary).await?;
             if fetched == Fetched::Cancelled {
                 return Ok(StepResult::Cancelled);
@@ -138,9 +139,9 @@ async fn mise_action(
         }
         return binary_only(ctx, source.install()).await;
     };
-    let isolation = Isolation::create(ctx.temp, accepted).await?;
+    let isolation = Isolation::create(&temp, accepted)?;
     if matches!(source, ToolsSource::Host(_)) {
-        create_shims(&source.install().store.shims).await?;
+        create_shims(&temp)?;
     }
     let mise = Mise::new(source.install(), &isolation, store);
     mise.guard(ctx.cancel.as_ref()).await?;
@@ -162,7 +163,7 @@ async fn mise_action(
         }
     }
     source.require_read_only(false).await?;
-    export(ctx, &mise, &source, accepted.route).await?;
+    export(ctx, &mise, &source, accepted.route, &temp).await?;
     isolation.remove().await?;
     Ok(StepResult::Succeeded)
 }

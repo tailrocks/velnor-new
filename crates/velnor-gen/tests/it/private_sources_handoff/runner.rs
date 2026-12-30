@@ -33,6 +33,7 @@ fn pinned(mut view: RepoView, version: &str) -> Result<RepoView, Box<dyn Error>>
         LOCK_PATH,
         lock.replace("0.1.126", version)
             .replace("0.1.132", version)
+            .replace("0.1.143", version)
             .into_bytes(),
     );
     Ok(view)
@@ -43,7 +44,7 @@ fn a_configured_runner_changes_only_where_each_private_sources_job_runs() -> Tes
     let scale_set = format!("runner = '{LABEL}'\nhosted = false\n{HANDOFF_SECTION}");
     let mut moved = BTreeSet::new();
     for view in [release_repo(&scale_set)?, sample("image-private-handoff")?] {
-        let view = pinned(view, "0.1.129")?;
+        let view = pinned(view, "0.1.143")?;
         let default = expected_files(&view)?;
         let configured = expected_files(&with_runner(view, LABEL)?)?;
         assert!(default.keys().eq(configured.keys()));

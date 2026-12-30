@@ -40,6 +40,7 @@ mod release_plz_keys;
 mod release_versions;
 mod shipped_crates;
 mod sources;
+mod sources_cargo;
 mod symlinks;
 mod tag_push_cargo_config;
 mod tags;

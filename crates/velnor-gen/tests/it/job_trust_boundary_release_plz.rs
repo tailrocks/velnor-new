@@ -9,7 +9,7 @@ use crate::facts::TestResult;
 use crate::golden::samples;
 use crate::job_trust_boundary::{secret_job_violations, violations};
 
-const REFUSAL: &str = "velnor-ci release check-config release-plz.toml --tag-pattern release-plz.toml 'app-v{{ version }}' --tag-pattern release-plz.toml '{{ package }}-v{{ version }}' --repo=\"$REPOSITORY\" --manifests";
+const REFUSAL: &str = "velnor-ci release check-config release-plz.toml --tag-pattern release-plz.toml 'app-v{{ version }}' --tag-pattern release-plz.toml '{{ package }}-v{{ version }}' --branch-prefix release-plz.toml release-plz- --repo=\"$REPOSITORY\" --manifests";
 const TOKEN: &str = "${{ steps.app.outputs.token }}";
 const TAG_SPELLINGS: [&str; 6] = [
     "\"$RUNNER_TEMP/release-plz\" release-pr --forge github --manifest-path Cargo.toml --config release-plz.toml",

@@ -4,7 +4,7 @@
 
 use std::collections::VecDeque;
 use std::ffi::{OsStr, OsString};
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::Read;
 use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStrExt;
@@ -21,24 +21,14 @@ use zip::read::Config;
 use zip::unstable::read::ZipIterable;
 
 use super::{MAX_EXTRACTED_BYTES, MAX_MEMBERS, copy};
+use crate::broker::safe_fs::SEARCH_DIRECTORY;
+use crate::job_path::JobRoots;
 
 #[cfg(test)]
 mod tests;
 
 const MAX_LINK_HOPS: usize = 40;
 const MAX_COMPONENTS: usize = 128;
-
-#[cfg(target_os = "linux")]
-const HANDLE: OFlags = OFlags::PATH;
-#[cfg(target_os = "macos")]
-const HANDLE: OFlags = OFlags::from_bits_retain(libc::O_SEARCH as u32);
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-const HANDLE: OFlags = OFlags::RDONLY;
-
-const DIRECTORY: OFlags = HANDLE
-    .union(OFlags::DIRECTORY)
-    .union(OFlags::NOFOLLOW)
-    .union(OFlags::CLOEXEC);
 
 #[cfg(test)]
 type EnterHook = Box<dyn FnMut(&Path)>;
@@ -81,12 +71,10 @@ fn check_depth(relative: &Path) -> Result<()> {
     Ok(())
 }
 
-fn open_root(destination: &Path) -> Result<Root> {
-    fs::create_dir_all(destination).with_context(|| format!("create {}", destination.display()))?;
-    let path = fs::canonicalize(destination)
-        .with_context(|| format!("resolve {}", destination.display()))?;
-    let handle = rustix::fs::open(&path, DIRECTORY, Mode::empty())
-        .with_context(|| format!("open {}", path.display()))?;
+fn open_root(roots: &JobRoots, destination: &Path) -> Result<Root> {
+    let (handle, path) = roots
+        .directory(destination, true)?
+        .with_context(|| format!("create {}", destination.display()))?;
     Ok(Root { handle, path })
 }
 
@@ -149,7 +137,7 @@ fn ensure_dir(root: &Root, relative: &Path) -> Result<OwnedFd> {
             Ok(()) | Err(Errno::EXIST) => {}
             Err(error) => return Err(error).with_context(|| format!("create {}", here.display())),
         }
-        match openat(&current, name.as_os_str(), DIRECTORY, Mode::empty()) {
+        match openat(&current, name.as_os_str(), SEARCH_DIRECTORY, Mode::empty()) {
             Ok(next) => {
                 ancestors.push(std::mem::replace(&mut current, next));
                 walked = here;
@@ -234,30 +222,46 @@ fn check_member_count(file: &File) -> Result<()> {
 }
 
 pub(in super::super) fn install(
-    archive: &Path,
+    archive: File,
+    shown: &Path,
+    roots: &JobRoots,
     destination: &Path,
     raw_name: Option<&str>,
     stop: &AtomicBool,
 ) -> Result<()> {
     match raw_name {
-        Some(name) => store(archive, destination, name, stop),
-        None => extract(archive, destination, stop),
+        Some(name) => store(archive, roots, destination, name, stop),
+        None => extract(archive, shown, roots, destination, stop),
     }
 }
 
-fn store(archive: &Path, destination: &Path, name: &str, stop: &AtomicBool) -> Result<()> {
+fn store(
+    archive: File,
+    roots: &JobRoots,
+    destination: &Path,
+    name: &str,
+    stop: &AtomicBool,
+) -> Result<()> {
     check_depth(Path::new(name))?;
-    let root = open_root(destination)?;
-    let mut input = File::open(archive).context("open the downloaded file")?;
+    let root = open_root(roots, destination)?;
+    let mut input = archive;
     let mut output = create_member(&root, Path::new(name))?;
     copy(&mut input, &mut output, stop).with_context(|| format!("write {name}"))?;
     Ok(())
 }
 
-fn extract(archive: &Path, destination: &Path, stop: &AtomicBool) -> Result<()> {
+fn extract(
+    archive: File,
+    shown: &Path,
+    roots: &JobRoots,
+    destination: &Path,
+    stop: &AtomicBool,
+) -> Result<()> {
     #[cfg(feature = "test-support")]
-    crate::expr::Seam::hold_before_open(archive);
-    let file = File::open(archive).context("open the downloaded zip")?;
+    crate::expr::Seam::hold_before_open(shown);
+    #[cfg(not(feature = "test-support"))]
+    let _ = shown;
+    let file = archive;
     check_member_count(&file)?;
     let mut zip = ZipArchive::new(file).context("read the downloaded zip")?;
     let mut total = 0_u64;
@@ -280,7 +284,7 @@ fn extract(archive: &Path, destination: &Path, stop: &AtomicBool) -> Result<()> 
             bail!("artifact is larger than the {MAX_EXTRACTED_BYTES}-byte extraction limit");
         }
     }
-    let root = open_root(destination)?;
+    let root = open_root(roots, destination)?;
     let mut remaining = MAX_EXTRACTED_BYTES;
     for index in 0..zip.len() {
         let mut member = zip.by_index(index).context("read a zip entry")?;

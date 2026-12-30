@@ -61,7 +61,7 @@ fn helper_allowlist_accepts_only_enumerated_single_helper_invocations() -> TestR
         for run in [
             ". \"$VELNOR_EXEC\" plan --full",
             ". \"$VELNOR_EXEC\" inputs save --target-dir target",
-            "velnor-ci release check-config release-plz.toml --tag-pattern release-plz.toml '{{ package }}-v{{ version }}' --repo=\"$REPOSITORY\" --manifests",
+            "velnor-ci release check-config release-plz.toml --tag-pattern release-plz.toml '{{ package }}-v{{ version }}' --branch-prefix release-plz.toml release-plz- --repo=\"$REPOSITORY\" --manifests",
         ] {
             let guarded = workflow_with_steps(vec![
                 json!({"name": "helper", "run": run}),

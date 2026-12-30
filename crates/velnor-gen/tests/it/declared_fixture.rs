@@ -69,6 +69,13 @@ pub(crate) fn refusal(config: &str) -> Result<String, Box<dyn Error>> {
     }
 }
 
+pub(crate) fn refusal_at(config: &str, helper_version: &str) -> Result<String, Box<dyn Error>> {
+    match rendered_text_at(config, DECLARED_FILE, helper_version) {
+        Err(error) => Ok(error.to_string()),
+        Ok(_) => Err("expected a refusal".into()),
+    }
+}
+
 pub(crate) fn job<'a>(tree: &'a Node, id: &str) -> Result<&'a Node, Box<dyn Error>> {
     Ok(jobs(tree)?
         .into_iter()

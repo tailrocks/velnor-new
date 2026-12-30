@@ -7,13 +7,13 @@ use std::fs;
 use std::path::Path;
 
 use serde_json::Value;
-use velnor_model::helper_gates::PRIVATE_HANDOFF_HELPER;
+use velnor_model::helper_gates::{VERDICT_RECORD_HELPER, PRIVATE_HANDOFF_HELPER};
 use velnor_model::{RELEASE_WORKFLOW_PATH, RepoPath};
 
 use crate::golden::{sample_dirs, samples};
 use crate::pinned_generator_guard::{committed, pinned_snapshot};
 use crate::private_sources_handoff::{ASSET, HANDOFF_SECTION, ci, image_with_assets, release};
-use crate::release_fixture::APP_MINT_FLOOR;
+use crate::release_fixture::RELEASE_HELPER_FLOOR;
 use crate::release_yml_family_tag_push::tag_push_with_private_sources;
 use crate::release_yml_private::release_at;
 use crate::step_refs_sweep::gate_patch;
@@ -24,11 +24,11 @@ use crate::yaml_tree::document;
 type Tree = (String, Value);
 
 pub(crate) fn pin() -> Result<String, Box<dyn Error>> {
-    Ok(format!("0.1.{}", gate_patch("release_app_slug")?))
+    Ok(format!("0.1.{}", gate_patch("release_app_slug")?.max(VERDICT_RECORD_HELPER.patch())))
 }
 
 pub(crate) fn handoff_pin() -> String {
-    format!("0.1.{}", PRIVATE_HANDOFF_HELPER.patch())
+    format!("0.1.{}", PRIVATE_HANDOFF_HELPER.patch().max(VERDICT_RECORD_HELPER.patch()))
 }
 
 fn tag_push(helper: &str) -> Result<Value, Box<dyn Error>> {
@@ -49,10 +49,10 @@ pub(crate) fn built() -> Result<Vec<Tree>, Box<dyn Error>> {
         ("release-assets".into(), ci(&four[..1], &assets)?),
         ("image-assets".into(), image_with_assets()?),
         ("release-handoff".into(), release(HANDOFF_SECTION)?),
-        ("release-plz-floor".into(), release_at(APP_MINT_FLOOR, true)?),
+        ("release-plz-floor".into(), release_at(RELEASE_HELPER_FLOOR, true)?),
         ("release-plz-handoff".into(), release_at(&handoff_pin(), true)?),
         ("release-plz-pin".into(), release_at(&pin, true)?),
-        ("tag-push-floor".into(), tag_push(APP_MINT_FLOOR)?),
+        ("tag-push-floor".into(), tag_push(RELEASE_HELPER_FLOOR)?),
         ("tag-push-handoff".into(), tag_push(&handoff_pin())?),
         ("tag-push-pin".into(), tag_push(&pin)?),
     ])

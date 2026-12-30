@@ -70,8 +70,25 @@ pub(crate) fn builds_take_the_token_before_untrusted_steps(
     rendered: &Rendered,
 ) -> Result<(), Box<dyn Error>> {
     token_jobs_are_pinned(rendered)?;
-    if !secret_job_ids(&rendered.workflow).iter().any(|id| id == BUILD) {
-        return Err(format!("{BUILD} does not take a token").into());
+    let jobs = jobs(&rendered.workflow)?;
+    if secret_job_ids(&rendered.workflow).iter().any(|id| id == BUILD) {
+        return Ok(());
+    }
+    let producer = jobs.get(PRODUCER).ok_or("no private-sources job")?;
+    if !is_secret_job(&rendered.workflow, producer) {
+        return Err(format!("neither {BUILD} nor {PRODUCER} takes a token").into());
+    }
+    let producer_steps = steps(producer);
+    let token = producer_steps
+        .iter()
+        .position(|step| step["id"].as_str().is_some_and(|id| id.starts_with("private-token-")))
+        .ok_or("the private-sources job has no token step")?;
+    let stage = producer_steps
+        .iter()
+        .position(|step| step["run"].as_str().is_some_and(|run| run.starts_with("velnor-ci sources stage --job-key ")))
+        .ok_or("the private-sources job has no stage step")?;
+    if token >= stage {
+        return Err(format!("the private-sources token at {token} follows its stage at {stage}").into());
     }
     Ok(())
 }

@@ -2,7 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeMap;
-use std::path::{Component, Path, PathBuf};
+#[cfg(target_os = "linux")]
+use std::os::fd::AsRawFd;
+use std::os::fd::{AsFd, BorrowedFd};
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use futures_util::future::try_join_all;
 
@@ -13,6 +18,7 @@ use super::twirp::{Client, Listed};
 use super::zip::{MAX_DOWNLOAD_BYTES, TempZip, install};
 use super::{Blocking, client, failed, search, validate_download_name, validate_name};
 use crate::exec::{ExecError, StepContext, StepResult};
+use crate::job_path::{JobRoots, clean_cur, lexical};
 
 const PARALLEL_DOWNLOADS: usize = 5;
 
@@ -31,25 +37,12 @@ fn newest_per_name(listed: Vec<Listed>) -> Vec<Listed> {
     artifacts
 }
 
-async fn fetch(client: &Client, artifact: &Listed, temp: &Path) -> Result<Fetched, ExecError> {
+async fn fetch(client: &Client, artifact: &Listed, temp: &TempZip) -> Result<Fetched, ExecError> {
     let url = client.signed_url(artifact).await.map_err(|e| failed(&e))?;
-    fetch_blob(&url, temp, MAX_DOWNLOAD_BYTES)
+    let file = temp.file().map_err(|error| failed(&error))?;
+    fetch_blob(&url, &file, MAX_DOWNLOAD_BYTES)
         .await
         .map_err(|error| failed(&error))
-}
-
-fn lexical(path: &Path) -> PathBuf {
-    let mut resolved = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::ParentDir => {
-                resolved.pop();
-            }
-            Component::CurDir => {}
-            other => resolved.push(other),
-        }
-    }
-    resolved
 }
 
 fn digest_matches(expected: Option<&str>, actual: &str) -> bool {
@@ -60,17 +53,124 @@ fn digest_matches(expected: Option<&str>, actual: &str) -> bool {
     })
 }
 
+async fn place(
+    blocking: &Blocking,
+    roots: &Arc<JobRoots>,
+    temp: &TempZip,
+    target: PathBuf,
+    raw_name: Option<String>,
+) -> Result<(), ExecError> {
+    let archive = temp.file().map_err(|error| failed(&error))?;
+    let shown = temp.path().to_path_buf();
+    let roots = Arc::clone(roots);
+    blocking
+        .run(move |stop| install(archive, &shown, &roots, &target, raw_name.as_deref(), stop))
+        .await?
+        .map_err(|error| failed(&error))
+}
+
+fn same_directory(handle: BorrowedFd<'_>, path: &Path) -> bool {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return false;
+    };
+    let Ok(stat) = rustix::fs::fstat(handle) else {
+        return false;
+    };
+    meta.is_dir()
+        && i128::from(meta.dev()) == i128::from(stat.st_dev)
+        && i128::from(meta.ino()) == i128::from(stat.st_ino)
+}
+
+#[cfg(target_os = "linux")]
+fn fd_path(handle: BorrowedFd<'_>) -> Option<PathBuf> {
+    std::fs::read_link(format!("/proc/self/fd/{}", handle.as_raw_fd())).ok()
+}
+
+#[cfg(target_vendor = "apple")]
+fn fd_path(handle: BorrowedFd<'_>) -> Option<PathBuf> {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    rustix::fs::getpath(handle)
+        .ok()
+        .map(|path| PathBuf::from(OsStr::from_bytes(path.as_bytes())))
+}
+
+#[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
+fn fd_path(_handle: BorrowedFd<'_>) -> Option<PathBuf> {
+    None
+}
+
+fn reported_path(roots: &JobRoots, destination: &Path) -> Result<PathBuf, ExecError> {
+    let lexical_path = lexical(destination);
+    let Some((handle, resolved)) = roots
+        .directory(destination, false)
+        .map_err(|error| failed(&error))?
+    else {
+        return Ok(lexical_path);
+    };
+    let handle = handle.as_fd();
+    if same_directory(handle, &lexical_path) {
+        return Ok(lexical_path);
+    }
+    if same_directory(handle, &resolved) {
+        return Ok(resolved);
+    }
+    if let Some(actual) = fd_path(handle)
+        && same_directory(handle, &actual)
+    {
+        return Ok(actual);
+    }
+    Err(ExecError::Invalid(format!(
+        "the downloaded directory {} has no usable path",
+        destination.display()
+    )))
+}
+
+async fn check_destination(
+    blocking: &Blocking,
+    roots: &Arc<JobRoots>,
+    destination: &Path,
+    declared: &str,
+) -> Result<(), ExecError> {
+    let roots = Arc::clone(roots);
+    let destination = destination.to_path_buf();
+    let checked = blocking
+        .run(move |_| roots.directory(&destination, false).map(|_| ()))
+        .await?;
+    if let Err(error) = checked {
+        return Err(ExecError::Invalid(format!(
+            "the path input '{declared}' reaches {error}"
+        )));
+    }
+    Ok(())
+}
+
+async fn reported_download_path(
+    blocking: &Blocking,
+    roots: &Arc<JobRoots>,
+    destination: &Path,
+) -> Result<PathBuf, ExecError> {
+    let roots = Arc::clone(roots);
+    let destination = destination.to_path_buf();
+    blocking
+        .run(move |_| reported_path(&roots, &destination))
+        .await?
+}
+
 async fn download(
     ctx: &mut StepContext<'_>,
     inputs: &DownloadInputs,
     blocking: &Blocking,
 ) -> Result<StepResult, ExecError> {
     let home = ctx.env.get("HOME").map(PathBuf::from);
-    let destination = lexical(&search::resolve(
+    let declared = inputs.path.as_deref().unwrap_or_default();
+    let destination = clean_cur(&search::resolve(
         ctx.workspace,
         home.as_deref(),
-        &search::with_home_prefix(home.as_deref(), inputs.path.as_deref().unwrap_or_default()),
+        &search::with_home_prefix(home.as_deref(), declared),
     ));
+    let roots = Arc::clone(&ctx.roots);
+    check_destination(blocking, &roots, &destination, declared).await?;
     let client = client(ctx)?;
     let listed = client.list(None).await;
     client.drain_notes(ctx);
@@ -89,12 +189,16 @@ async fn download(
     }
     let mut mismatched = Vec::new();
     for batch in artifacts.chunks(PARALLEL_DOWNLOADS) {
-        let temps: Vec<TempZip> = batch.iter().map(|_| TempZip::new(ctx.temp)).collect();
+        let temps: Vec<TempZip> = batch
+            .iter()
+            .map(|_| TempZip::new(&roots))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|error| failed(&error))?;
         let fetched = try_join_all(
             batch
                 .iter()
                 .zip(&temps)
-                .map(|(artifact, temp)| fetch(&client, artifact, temp.path())),
+                .map(|(artifact, temp)| fetch(&client, artifact, temp)),
         )
         .await;
         client.drain_notes(ctx);
@@ -110,11 +214,7 @@ async fn download(
             } else {
                 destination.join(&artifact.name)
             };
-            let archive = temp.path().to_path_buf();
-            blocking
-                .run(move |stop| install(&archive, &target, raw_name.as_deref(), stop))
-                .await?
-                .map_err(|error| failed(&error))?;
+            place(blocking, &roots, temp, target, raw_name).await?;
         }
     }
     if !mismatched.is_empty() {
@@ -127,7 +227,8 @@ async fn download(
         "Total of {} artifact(s) downloaded",
         artifacts.len()
     ));
-    ctx.set_output("download-path", destination.to_string_lossy());
+    let reported = reported_download_path(blocking, &roots, &destination).await?;
+    ctx.set_output("download-path", reported.to_string_lossy());
     Ok(StepResult::Succeeded)
 }
 
