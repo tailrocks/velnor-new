@@ -25,6 +25,7 @@ const TRUSTED_HELPER_SUBCOMMANDS: &[&str] = &[
     "sources stage",
     "image advance",
     "image authorize",
+    "image buildkit",
     "image changes",
     "image cpu-flags",
     "image gate",

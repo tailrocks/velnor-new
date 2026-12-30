@@ -13,7 +13,7 @@ const LOGIN: &str = "docker/login-action";
 pub(crate) const TABLE: &str = "\n[image.docker_hub_pull]\nusername = \"vars.PULL_USERNAME\"\ntoken = \"secrets.PULL_TOKEN\"\nrunner = { labels = [\"ubuntu-26.04-scale-set\"], ephemeral = true }\n";
 pub(crate) const BOTH_POOLS: &str = "\n[image.docker_hub_pull]\nusername = \"vars.PULL_USERNAME\"\ntoken = \"secrets.PULL_TOKEN\"\nrunner = { labels = [\"ubuntu-26.04-scale-set\", \"ubuntu-26.04-scale-set-publish\"], ephemeral = true }\n";
 const DIRECT_BUILDKIT: &str = "image=moby/buildkit@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c";
-const MIRRORED_BUILDKIT: &str = "image=mirror.gcr.io/moby/buildkit@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c";
+const CHOOSER_RUN: &str = ". \"$VELNOR_EXEC\" image buildkit --mirror mirror.gcr.io --image moby/buildkit@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c";
 const MIRROR_CONFIG: &str = "[registry.\"docker.io\"]\n  mirrors = [\"mirror.gcr.io\"]\n";
 const DEFAULT_BRANCH: &str = "github.ref == 'refs/heads/main'";
 const READS_THE_TABLE: &str = "0.1.144";
@@ -98,6 +98,14 @@ fn buildx_inputs(job: &Value) -> Option<&Value> {
     position(job, BUILDX).map(|at| &steps(job)[at]["with"])
 }
 
+fn chooser_position(job: &Value) -> Option<usize> {
+    steps(job).iter().position(|step| {
+        step["run"]
+            .as_str()
+            .is_some_and(|run| run.starts_with(". \"$VELNOR_EXEC\" image buildkit "))
+    })
+}
+
 fn variants() -> Result<Vec<(&'static str, Value)>, Box<dyn std::error::Error>> {
     let mut found = Vec::new();
     for name in SAMPLES {
@@ -152,17 +160,67 @@ fn no_job_that_a_pull_request_reaches_logs_in_to_a_registry() -> TestResult {
 }
 
 #[test]
-fn every_build_a_pull_request_reaches_pulls_through_the_mirror() -> TestResult {
+fn every_build_a_pull_request_reaches_always_gets_the_pinned_buildkit() -> TestResult {
+    let mut mirrored = 0;
+    let mut direct = 0;
     for (name, workflow) in variants()? {
         let mut building = 0;
         for (id, job) in reached_by_a_pull_request(&workflow)? {
             if let Some(inputs) = buildx_inputs(job) {
-                assert_eq!(inputs["driver-opts"], MIRRORED_BUILDKIT, "{name} {id}");
-                assert_eq!(inputs["buildkitd-config-inline"], MIRROR_CONFIG, "{name} {id}");
+                if let Some(at) = chooser_position(job) {
+                    let buildx = position(job, BUILDX).ok_or("no Buildx step")?;
+                    assert!(at < buildx, "{name} {id}: chooser {at}, Buildx {buildx}");
+                    let chooser = &steps(job)[at];
+                    assert_eq!(chooser["run"], CHOOSER_RUN, "{name} {id}");
+                    let step_id = chooser["id"].as_str().ok_or("chooser has no id")?;
+                    assert_eq!(
+                        inputs["driver-opts"],
+                        format!("image=${{{{ steps.{step_id}.outputs.image }}}}"),
+                        "{name} {id}"
+                    );
+                    assert_eq!(inputs["buildkitd-config-inline"], MIRROR_CONFIG, "{name} {id}");
+                    mirrored += 1;
+                } else {
+                    assert_eq!(inputs["driver-opts"], DIRECT_BUILDKIT, "{name} {id}");
+                    assert!(inputs.get("buildkitd-config-inline").is_none(), "{name} {id}");
+                    direct += 1;
+                }
                 building += 1;
             }
         }
         assert!(building > 0, "{name}");
+    }
+    assert!(mirrored > 0, "no mirrored Buildx step");
+    assert!(direct > 0, "no direct Buildx step");
+    Ok(())
+}
+
+#[test]
+fn the_buildkit_mirror_fallback_starts_at_helper_0_1_144() -> TestResult {
+    for (pin, mirrored) in [("0.1.143", false), ("0.1.144", true)] {
+        let mut view = edited("image-plain", |text| text)?;
+        repin(&mut view, pin)?;
+        let workflow = image(&view)?;
+        let job = &workflow["jobs"]["image-plain-svc-check"];
+        let inputs = buildx_inputs(job).ok_or("no Buildx step")?;
+        if mirrored {
+            let at = chooser_position(job).ok_or("no chooser at 0.1.144")?;
+            let buildx = position(job, BUILDX).ok_or("no Buildx step")?;
+            assert!(at < buildx, "{pin}: chooser {at}, Buildx {buildx}");
+            let chooser = &steps(job)[at];
+            assert_eq!(chooser["run"], CHOOSER_RUN, "{pin}");
+            let step_id = chooser["id"].as_str().ok_or("chooser has no id")?;
+            assert_eq!(
+                inputs["driver-opts"],
+                format!("image=${{{{ steps.{step_id}.outputs.image }}}}"),
+                "{pin}"
+            );
+            assert_eq!(inputs["buildkitd-config-inline"], MIRROR_CONFIG, "{pin}");
+        } else {
+            assert_eq!(inputs["driver-opts"], DIRECT_BUILDKIT, "{pin}");
+            assert!(inputs.get("buildkitd-config-inline").is_none(), "{pin}");
+            assert_eq!(chooser_position(job), None, "{pin}");
+        }
     }
     Ok(())
 }
