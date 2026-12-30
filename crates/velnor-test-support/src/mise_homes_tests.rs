@@ -1,0 +1,87 @@
+// SPDX-FileCopyrightText: 2026 Alexey Zhokhov
+// SPDX-License-Identifier: Apache-2.0
+
+use std::collections::BTreeSet;
+use std::error::Error;
+use std::fs;
+use std::os::unix::fs::symlink;
+
+use std::path::{Path, PathBuf};
+
+use super::{links_into_temporary, temporary_mise_links};
+use crate::ScratchDir;
+
+#[test]
+fn install_links_into_a_temporary_directory_are_listed() -> Result<(), Box<dyn Error>> {
+    let run = std::env::temp_dir();
+    let scratch = ScratchDir::new(run.join(format!("velnor-mise-links-{}", std::process::id())));
+    let data = scratch.path().canonicalize()?.join("data");
+    let tool = data.join("installs/rust");
+    fs::create_dir_all(tool.join("directory"))?;
+
+    let empty = scratch.path().join("no-installs");
+    assert_eq!(temporary_mise_links(&empty), Vec::new());
+
+    let inside = data.join("installs/rust/directory");
+    let other_spelling = inside.to_str().ok_or("path")?;
+    let other_spelling = match other_spelling.strip_prefix("/private") {
+        Some(rest) => rest.to_owned(),
+        None => format!("/private{other_spelling}"),
+    };
+    for (name, target) in [
+        ("relative", "./directory".into()),
+        ("elsewhere", "/opt/x".into()),
+        ("inside", inside),
+        ("inside-spelled", other_spelling.into()),
+    ] {
+        symlink::<PathBuf, _>(target, tool.join(name))?;
+    }
+    assert_eq!(temporary_mise_links(&data), Vec::new());
+
+    let gone = "velnor-no-such-target";
+    let mut temporary = BTreeSet::new();
+    for (name, target) in [
+        ("var", PathBuf::from("/var/folders")),
+        ("private-var", "/private/var/folders".into()),
+        ("tmp", "/tmp".into()),
+        ("private-tmp", "/private/tmp".into()),
+    ] {
+        let target = target.join(gone);
+        symlink(&target, tool.join(name))?;
+        temporary.insert((tool.join(name), target));
+    }
+    let tool_link = data.join("installs/whole-tool");
+    symlink(run.join(gone), &tool_link)?;
+    temporary.insert((tool_link, run.join(gone)));
+
+    let listed: BTreeSet<_> = temporary_mise_links(&data).into_iter().collect();
+    assert_eq!(listed, temporary);
+    Ok(())
+}
+
+#[test]
+fn the_temporary_directory_of_the_run_counts_in_both_of_its_forms() -> Result<(), Box<dyn Error>> {
+    let scratch = ScratchDir::new(
+        std::env::temp_dir().join(format!("velnor-mise-run-temp-{}", std::process::id())),
+    );
+    let data = scratch.path().join("data");
+    let tool = data.join("installs/rust");
+    fs::create_dir_all(&tool)?;
+    let plain = Path::new("/srv/velnor-scratch");
+    let through_link = scratch.path().join("temp");
+    symlink("/usr/local", &through_link)?;
+    for (name, run, target) in [
+        ("plain", plain, plain.join("gone")),
+        ("resolved", &through_link, "/usr/local/gone".into()),
+    ] {
+        let link = tool.join(name);
+        symlink(&target, &link)?;
+        assert_eq!(
+            links_into_temporary(&data, run),
+            vec![(link.clone(), target)],
+            "{name}"
+        );
+        fs::remove_file(link)?;
+    }
+    Ok(())
+}
