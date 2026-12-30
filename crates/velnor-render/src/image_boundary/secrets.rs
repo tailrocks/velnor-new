@@ -1,6 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use velnor_model::ImageCredential;
+
+use crate::image_publish::{HUB_PULL_TOKEN_ENV, hub_pull_guard};
+use crate::pinned_actions::DOCKER_LOGIN;
 use crate::rules::{RenderedContainer, RenderedJob, RenderedStep, Value};
 
 use super::{action_name, is_action};
@@ -86,6 +90,32 @@ fn carries_named_pair(name: &str, raw: &str, allow_github_token: bool) -> bool {
 
 pub(super) fn is_login_action(step: &RenderedStep) -> bool {
     action_name(step).is_some_and(|name| name.to_ascii_lowercase().contains("login-action"))
+}
+
+fn login_value(value: &Value) -> Option<ImageCredential> {
+    match value {
+        Value::Expr(expression) => ImageCredential::from_expression(expression),
+        _ => None,
+    }
+}
+
+pub(crate) fn is_hub_pull_login(step: &RenderedStep) -> bool {
+    let pinned = format!("{}@{}", DOCKER_LOGIN.action, DOCKER_LOGIN.commit);
+    let [(env, Value::Expr(token))] = step.env.as_slice() else {
+        return false;
+    };
+    let [(username, user), (password, Value::Expr(secret))] = step.with.as_slice() else {
+        return false;
+    };
+    step.uses.as_deref() == Some(pinned.as_str())
+        && step.run.is_none()
+        && step.condition == Some(hub_pull_guard())
+        && env == HUB_PULL_TOKEN_ENV
+        && username == "username"
+        && password == "password"
+        && secret == token
+        && login_value(user).is_some_and(|user| user.may_be_pull_username())
+        && ImageCredential::from_expression(token).is_some_and(|token| token.may_be_pull_token())
 }
 
 fn carries_action_login(step: &RenderedStep) -> bool {

@@ -3,6 +3,7 @@
 
 pub mod advance;
 pub mod authority;
+pub mod buildkit;
 pub mod changes;
 pub mod cpu;
 pub mod elf;

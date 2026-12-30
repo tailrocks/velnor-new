@@ -4,9 +4,9 @@
 use std::path::PathBuf;
 
 use crate::cli_image::{
-    ImageAdvanceArgs, ImageAuthorizeArgs, ImageChangesArgs, ImageGateArgs, ImageGhcrArgs,
-    ImagePreflightArgs, ImagePromoteArgs, ImagePublishArgs, ImageStageArgs, ImageSysrootArgs,
-    ImageVerifyArgs, ImageVerifyPinnedArgs, ImageWakeArgs,
+    ImageAdvanceArgs, ImageAuthorizeArgs, ImageBuildkitArgs, ImageChangesArgs, ImageGateArgs,
+    ImageGhcrArgs, ImagePreflightArgs, ImagePromoteArgs, ImagePublishArgs, ImageStageArgs,
+    ImageSysrootArgs, ImageVerifyArgs, ImageVerifyPinnedArgs, ImageWakeArgs,
 };
 use crate::cli_image_oci::{ImagePushOciArgs, ImageSealArgs};
 use clap::{Args, Subcommand, ValueEnum};
@@ -256,6 +256,10 @@ pub enum ImageCommand {
         about = "Point the default-branch tag of every --image at the image of the tip of the default branch, under the lock that the workflow holds: the digest this run pushed when --commit is the tip, otherwise the digest of sha-<tip> read from each registry (nothing moves when the tip has no image there). Then read the tag back in every registry and exit 1, saying that a re-run repairs it, when any registry names another digest. Reads GITHUB_TOKEN, which needs contents: read, and the docker login of the job"
     )]
     Advance(ImageAdvanceArgs),
+    #[command(
+        about = "Choose the digest-pinned BuildKit image: ask the --mirror registry for the manifest of --image and write image=<mirror>/<image> to $GITHUB_OUTPUT when it serves it by the same digest, or image=<image> otherwise. A failed or slow mirror never fails the step"
+    )]
+    Buildkit(ImageBuildkitArgs),
     #[command(
         about = "Refuse to push to a Docker Hub repository that is missing or public: log in with VELNOR_HUB_USERNAME and VELNOR_HUB_TOKEN, exit 1 unless the repository exists and is private. Never prints a credential"
     )]

@@ -104,10 +104,14 @@ fn pull_request_writers(text: &str) -> Vec<String> {
             };
             let guarded = block.lines().any(|line| {
                 line.starts_with("    if: ")
-                    && line.contains(GUARD)
-                    && line.contains(EVENTS)
-                    && !line.contains("== ''pull_request''")
-                    && !line.contains("== ''pull_request_target''")
+                    && ((line.contains(GUARD)
+                        && line.contains(EVENTS)
+                        && !line.contains("== ''pull_request''")
+                        && !line.contains("== ''pull_request_target''"))
+                        || (line.contains("&& (!cancelled() && (github.event_name == ''push''")
+                            && line.contains("needs.required.result == ''success''")
+                            && !line.contains("== ''pull_request''")
+                            && !line.contains("== ''pull_request_target''")))
             });
             let closed_in_this_repository = lines.contains(
                 &format!("    if: '${{{{ {CLOSED_ONLY} && {SAME_REPOSITORY} }}}}'").as_str(),
