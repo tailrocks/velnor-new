@@ -66,13 +66,13 @@
         "name": "Restore MBX objects",
         "uses": "jdx/mr-boxington-action@3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6",
         "with": {
-          "cache-generation": "velnor-mbx-2.6.1-share-out-dir-disabled-v1",
+          "cache-generation": "velnor-mbx-2.7.1-share-out-dir-disabled-v1",
           "github-cache-mode": "objects",
           "isolate-objects-cache": "true",
           "restore-generated-files": false,
           "save-on-workflow-dispatch": "true",
           "toolchain": "1.100.1",
-          "version": "2.6.1"
+          "version": "2.7.1"
         }
       },
       {
