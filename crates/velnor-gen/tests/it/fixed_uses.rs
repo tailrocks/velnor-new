@@ -192,25 +192,31 @@ fn docker_login_refuses_a_literal_password() {
 
 #[test]
 fn the_other_credential_inputs_refuse_a_literal_too() {
-    for pin in [DOCKER_BUILD_PUSH, ATTEST_BUILD_PROVENANCE] {
+    for (pin, input, accepted) in [
+        (DOCKER_BUILD_PUSH, "github-token", "${{ secrets.TOKEN }}"),
+        (
+            ATTEST_BUILD_PROVENANCE,
+            "github-token",
+            "${{ secrets.TOKEN }}",
+        ),
+        (MR_BOXINGTON, "github-token", "${{ github.token }}"),
+        (MR_BOXINGTON, "token", "${{ github.token }}"),
+    ] {
         let uses = at(&pin, pin.commit);
         assert_eq!(
             rules_of(step(
                 &uses,
-                vec![("github-token", Value::Text("ghp_literal".to_owned()))]
+                vec![(input, Value::Text("ghp_literal".to_owned()))]
             )),
             [Rule::LiteralCredential {
                 action: pin.action.to_owned(),
-                input: "github-token".to_owned(),
+                input: input.to_owned(),
             }]
         );
         assert_eq!(
             rules_of(step(
                 &uses,
-                vec![(
-                    "github-token",
-                    Value::Expr("${{ secrets.TOKEN }}".to_owned())
-                )]
+                vec![(input, Value::Expr(accepted.to_owned()))]
             )),
             Vec::<Rule>::new()
         );
