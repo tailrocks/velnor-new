@@ -168,7 +168,7 @@
         },
         {
           "name": "Install tools",
-          "uses": "jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd",
+          "uses": "jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01",
           "with": {
             "cache": false,
             "sha256": "b603a4f48563fc379a794d9ea2cf9f709ed276c9141068604cb0c59fa3e674a9",
@@ -519,7 +519,7 @@
         },
         {
           "name": "Install tools",
-          "uses": "jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd",
+          "uses": "jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01",
           "with": {
             "cache": false,
             "sha256": "b603a4f48563fc379a794d9ea2cf9f709ed276c9141068604cb0c59fa3e674a9",
@@ -986,7 +986,7 @@
         },
         {
           "name": "Install tools",
-          "uses": "jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd",
+          "uses": "jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01",
           "with": {
             "cache": false,
             "sha256": "b603a4f48563fc379a794d9ea2cf9f709ed276c9141068604cb0c59fa3e674a9",
@@ -1360,7 +1360,7 @@
         },
         {
           "name": "Install tools",
-          "uses": "jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd",
+          "uses": "jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01",
           "with": {
             "cache": false,
             "sha256": "b603a4f48563fc379a794d9ea2cf9f709ed276c9141068604cb0c59fa3e674a9",
