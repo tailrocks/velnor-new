@@ -802,9 +802,10 @@ label spelling—unless `private_sources.hold = true`, on `ubuntu-slim` and in `
   start of the job. At that limit it passes with a warning that
   names the unfinished jobs.
 - There is no hold when no time is left for one, as on `ubuntu-slim`, whose jobs
-  end after 15 minutes. When the timeouts are so long that the longest seal would
-  leave at most 15 of the 360 minutes, `--minutes` is 0 and only `--until-job-minute`, 355,
-  counts. Until a listing shows when the job started, the hold then goes on for 4
+  end after 15 minutes. When the timeouts are so long that `reserved` reaches 345
+  of the 360 minutes, `--minutes` is at most 15, the timeout is 360, and from
+  `reserved` 360 on `--minutes` is 0 and only `--until-job-minute`, 355, counts.
+  Until a listing shows when the job started, the hold then goes on for 4
   minutes. There is none in `preview.yml` either, because its attempt guard refuses
   a partial re-run.
 
