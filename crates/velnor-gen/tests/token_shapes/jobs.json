@@ -576,7 +576,7 @@
     "shape": {
       "cache-mode": "read",
       "environment": "release",
-      "if": "${{ github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.head_branch == github.event.repository.default_branch }}",
+      "if": "${{ github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.head_branch == github.event.repository.default_branch && github.event.workflow_run.head_sha == github.sha }}",
       "outputs": {
         "ready": "${{ steps.gate.outputs.ready }}"
       },
@@ -621,7 +621,7 @@
         "group": "release-tag"
       },
       "environment": "release",
-      "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.head_branch == github.event.repository.default_branch }}",
+      "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.head_branch == github.event.repository.default_branch && github.event.workflow_run.head_sha == github.sha }}",
       "needs": [
         "gate"
       ],
@@ -666,7 +666,7 @@
     "shape": {
       "cache-mode": "read",
       "environment": "release",
-      "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.head_branch == github.event.repository.default_branch }}",
+      "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.head_branch == github.event.repository.default_branch && github.event.workflow_run.head_sha == github.sha }}",
       "needs": [
         "gate",
         "family-versions"
@@ -693,7 +693,7 @@
         "group": "release-tag"
       },
       "environment": "release",
-      "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.head_branch == github.event.repository.default_branch }}",
+      "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.head_branch == github.event.repository.default_branch && github.event.workflow_run.head_sha == github.sha }}",
       "needs": [
         "gate"
       ],
@@ -749,29 +749,6 @@
   },
   {
     "mints": true,
-    "name": "family-3",
-    "shape": {
-      "cache-mode": "read",
-      "environment": "release",
-      "if": "${{ needs.gate.outputs.ready == 'true' && github.ref_type == 'tag' }}",
-      "needs": [
-        "gate",
-        "family-versions"
-      ],
-      "outputs": {
-        "build": "${{ steps.family.outputs.build }}",
-        "commit": "${{ steps.family.outputs.commit }}",
-        "tag": "${{ steps.family.outputs.tag }}"
-      },
-      "permissions": {
-        "contents": "read"
-      },
-      "runs-on": "ubuntu-latest",
-      "timeout-minutes": 30
-    }
-  },
-  {
-    "mints": true,
     "name": "tag-3",
     "shape": {
       "cache-mode": "read",
@@ -780,7 +757,7 @@
         "group": "release-tag"
       },
       "environment": "release",
-      "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.head_branch == github.event.repository.default_branch }}",
+      "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.head_branch == github.event.repository.default_branch && github.event.workflow_run.head_sha == github.sha }}",
       "needs": [
         "gate",
         "check-verify-release-inputs"
@@ -803,7 +780,7 @@
     "shape": {
       "cache-mode": "read",
       "environment": "release",
-      "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.head_branch == github.event.repository.default_branch && (needs.tag.outputs.helper != '') }}",
+      "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.head_branch == github.event.repository.default_branch && github.event.workflow_run.head_sha == github.sha && (needs.tag.outputs.helper != '') }}",
       "needs": [
         "gate",
         "tag"
@@ -825,7 +802,7 @@
         "group": "release-tag"
       },
       "environment": "release",
-      "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.head_branch == github.event.repository.default_branch }}",
+      "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.head_branch == github.event.repository.default_branch && github.event.workflow_run.head_sha == github.sha }}",
       "needs": [
         "gate"
       ],
@@ -852,7 +829,7 @@
         "group": "release-tag"
       },
       "environment": "release",
-      "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.head_branch == github.event.repository.default_branch }}",
+      "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.head_branch == github.event.repository.default_branch && github.event.workflow_run.head_sha == github.sha }}",
       "needs": [
         "gate"
       ],
@@ -894,16 +871,17 @@
   },
   {
     "mints": true,
-    "name": "private-sources-10",
+    "name": "private-sources-4",
     "shape": {
-      "cache-mode": "write",
+      "cache-mode": "read",
       "environment": {
         "deployment": false,
         "name": "private-sources"
       },
-      "if": "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed')) && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]'))) && (((github.event.action != 'edited' || github.event.changes.base != null || github.event.pull_request.head.repo.full_name != github.repository) && needs.rust-plan.outputs.rust_root_mode != 'none') || ((github.event.action != 'edited' || github.event.changes.base != null || github.event.pull_request.head.repo.full_name != github.repository) && needs.rust-plan.outputs.rust_tools_mode != 'none')) }}",
+      "if": "${{ ((needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.head_branch == github.event.repository.default_branch && github.event.workflow_run.head_sha == github.sha && needs.tag.outputs.app != '')) }}",
       "needs": [
-        "rust-plan"
+        "gate",
+        "tag"
       ],
       "permissions": {
         "actions": "read",
@@ -911,77 +889,7 @@
         "pull-requests": "read"
       },
       "runs-on": "ubuntu-26.04",
-      "timeout-minutes": 150
-    }
-  },
-  {
-    "mints": false,
-    "name": "image-cluster-svc-advance-2",
-    "shape": {
-      "cache-mode": "read",
-      "concurrency": {
-        "cancel-in-progress": false,
-        "group": "image-cluster-svc-advance-${{ github.ref }}"
-      },
-      "environment": "images",
-      "if": "${{ !cancelled() && needs.image-cluster-svc-publish.result == 'success' }}",
-      "needs": [
-        "image-cluster-svc-publish"
-      ],
-      "permissions": {
-        "contents": "read",
-        "packages": "write"
-      },
-      "runs-on": "ubuntu-26.04-scale-set-publish",
-      "timeout-minutes": 10
-    }
-  },
-  {
-    "mints": false,
-    "name": "image-cluster-svc-publish-2",
-    "shape": {
-      "cache-mode": "read",
-      "concurrency": {
-        "cancel-in-progress": false,
-        "group": "image-cluster-svc-publish-${{ github.sha }}"
-      },
-      "environment": "images",
-      "if": "${{ !cancelled() && needs.image-cluster-svc-oci.result == 'success' && needs.image-gate.outputs.ready == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'image-private-handoff' }}",
-      "needs": [
-        "image-cluster-svc-oci",
-        "image-gate"
-      ],
-      "outputs": {
-        "digest": "${{ steps.push.outputs.digest }}"
-      },
-      "permissions": {
-        "contents": "read",
-        "packages": "write"
-      },
-      "runs-on": "ubuntu-26.04-scale-set-publish",
-      "timeout-minutes": 30
-    }
-  },
-  {
-    "mints": true,
-    "name": "private-sources-11",
-    "shape": {
-      "cache-mode": "read",
-      "environment": {
-        "deployment": false,
-        "name": "private-sources"
-      },
-      "if": "${{ ((!cancelled() && ((github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'image-private-handoff') || (((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]') && contains(github.event.pull_request.labels.*.name, 'image-check') && !((github.event.action == 'edited' && github.event.changes.base == null) || (github.event.action == 'labeled' && github.event.label.name != 'image-check'))) || (github.event_name == 'merge_group' && github.repository == 'image-private-handoff')) && (needs.image-changes.outputs.cluster-svc == 'true' || needs.image-changes.result == 'failure'))))) }}",
-      "needs": [
-        "image-changes"
-      ],
-      "permissions": {
-        "actions": "read",
-        "contents": "read",
-        "pull-requests": "read"
-      },
-      "runs-on": "ubuntu-26.04",
-      "timeout-minutes": 150
+      "timeout-minutes": 75
     }
   },
   {
@@ -995,7 +903,7 @@
         "MISE_NO_ENV": "1",
         "MISE_NO_HOOKS": "1"
       },
-      "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.head_branch == github.event.repository.default_branch && needs.tag.outputs.app != '' }}",
+      "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.head_branch == github.event.repository.default_branch && github.event.workflow_run.head_sha == github.sha && needs.tag.outputs.app != '' }}",
       "needs": [
         "gate",
         "tag"
@@ -1038,7 +946,7 @@
         "group": "release-tag"
       },
       "environment": "release",
-      "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.head_branch == github.event.repository.default_branch }}",
+      "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.head_branch == github.event.repository.default_branch && github.event.workflow_run.head_sha == github.sha }}",
       "needs": [
         "gate"
       ],
@@ -1079,6 +987,52 @@
   },
   {
     "mints": true,
+    "name": "family-3",
+    "shape": {
+      "cache-mode": "read",
+      "environment": "release",
+      "if": "${{ needs.gate.outputs.ready == 'true' && github.ref_type == 'tag' }}",
+      "needs": [
+        "gate",
+        "family-versions"
+      ],
+      "outputs": {
+        "build": "${{ steps.family.outputs.build }}",
+        "commit": "${{ steps.family.outputs.commit }}",
+        "tag": "${{ steps.family.outputs.tag }}"
+      },
+      "permissions": {
+        "contents": "read"
+      },
+      "runs-on": "ubuntu-latest",
+      "timeout-minutes": 30
+    }
+  },
+  {
+    "mints": true,
+    "name": "private-sources-5",
+    "shape": {
+      "cache-mode": "read",
+      "environment": {
+        "deployment": false,
+        "name": "private-sources"
+      },
+      "if": "${{ ((needs.gate.outputs.ready == 'true' && github.ref_type == 'tag' && needs.family.outputs.build == 'true')) }}",
+      "needs": [
+        "gate",
+        "family"
+      ],
+      "permissions": {
+        "actions": "read",
+        "contents": "read",
+        "pull-requests": "read"
+      },
+      "runs-on": "ubuntu-26.04",
+      "timeout-minutes": 75
+    }
+  },
+  {
+    "mints": true,
     "name": "build-app-linux-x64-3",
     "shape": {
       "cache-mode": "read",
@@ -1088,7 +1042,7 @@
         "MISE_NO_ENV": "1",
         "MISE_NO_HOOKS": "1"
       },
-      "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.head_branch == github.event.repository.default_branch && needs.tag.outputs.app != '' }}",
+      "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.head_branch == github.event.repository.default_branch && github.event.workflow_run.head_sha == github.sha && needs.tag.outputs.app != '' }}",
       "needs": [
         "gate",
         "tag"
@@ -1121,75 +1075,6 @@
       },
       "runs-on": "ubuntu-26.04",
       "timeout-minutes": 60
-    }
-  },
-  {
-    "mints": true,
-    "name": "private-sources-4",
-    "shape": {
-      "cache-mode": "read",
-      "environment": {
-        "deployment": false,
-        "name": "private-sources"
-      },
-      "if": "${{ ((needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.head_branch == github.event.repository.default_branch && needs.tag.outputs.app != '')) }}",
-      "needs": [
-        "gate",
-        "tag"
-      ],
-      "permissions": {
-        "actions": "read",
-        "contents": "read",
-        "pull-requests": "read"
-      },
-      "runs-on": "ubuntu-26.04",
-      "timeout-minutes": 75
-    }
-  },
-  {
-    "mints": true,
-    "name": "private-sources-5",
-    "shape": {
-      "cache-mode": "read",
-      "environment": {
-        "deployment": false,
-        "name": "private-sources"
-      },
-      "if": "${{ ((needs.gate.outputs.ready == 'true' && github.ref_type == 'tag' && needs.family.outputs.build == 'true')) }}",
-      "needs": [
-        "gate",
-        "family"
-      ],
-      "permissions": {
-        "actions": "read",
-        "contents": "read",
-        "pull-requests": "read"
-      },
-      "runs-on": "ubuntu-26.04",
-      "timeout-minutes": 75
-    }
-  },
-  {
-    "mints": true,
-    "name": "private-sources-12",
-    "shape": {
-      "cache-mode": "read",
-      "environment": {
-        "deployment": false,
-        "name": "private-sources"
-      },
-      "if": "${{ ((needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.head_branch == github.event.repository.default_branch && needs.tag.outputs.app != '')) }}",
-      "needs": [
-        "gate",
-        "tag"
-      ],
-      "permissions": {
-        "actions": "read",
-        "contents": "read",
-        "pull-requests": "read"
-      },
-      "runs-on": "ubuntu-26.04",
-      "timeout-minutes": 150
     }
   }
 ]

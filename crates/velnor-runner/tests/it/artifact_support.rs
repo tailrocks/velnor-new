@@ -15,8 +15,8 @@ use time::{Date, Duration, Month, OffsetDateTime, PrimitiveDateTime, Time};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
-use super::exec_builder::{bounded, finished_within};
-use super::exec_support::{Ran, Scratch, run_path_env};
+use super::exec_builder::{bounded, finished, finished_within};
+use super::exec_support::{Ran, Scratch, limited, run_path_env};
 
 const HANG_GUARD: StdDuration = StdDuration::from_secs(300);
 
@@ -137,6 +137,18 @@ pub(crate) fn run_job_env(
     run_path_env(&path, scratch, env.process, env.tz)
 }
 
+pub(crate) fn run_job_with_open_files(
+    scratch: &Scratch,
+    name: &str,
+    results_url: &str,
+    inputs: &[(&str, &str)],
+    limit: u32,
+) -> Result<Ran> {
+    let path = write_job(scratch, name, results_url, inputs, Env::default())?;
+    let prelude = format!("ulimit -n {limit} &&");
+    finished(limited(&bounded(scratch, &path), &prelude))
+}
+
 pub(crate) fn run_job_env_within(
     scratch: &Scratch,
     name: &str,
@@ -212,6 +224,18 @@ impl Running {
                 Err(error)
             }
         }
+    }
+
+    pub(crate) fn finish_within(mut self, limit: StdDuration, what: &str) -> Result<Finished> {
+        let started = Instant::now();
+        while self.child.try_wait()?.is_none() {
+            if started.elapsed() > limit {
+                self.stop()?;
+                bail!("timed out waiting for {what}");
+            }
+            std::thread::sleep(StdDuration::from_millis(2));
+        }
+        self.reap()
     }
 }
 

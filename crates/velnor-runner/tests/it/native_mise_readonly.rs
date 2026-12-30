@@ -187,8 +187,20 @@ fn mise_action_runs_the_repository_config_against_a_read_only_store() -> Result<
         "cargo did not run the pinned mbx:\n{}",
         ran.stdout
     );
-    let shim = world.temp().join("command-wrappers/bin/cargo");
-    ensure!(shim.is_file(), "no cargo shim at {}", shim.display());
+    ensure!(
+        ran.lines().into_iter().any(|line| {
+            line.strip_prefix("pathentry=").is_some_and(|entry| {
+                entry.ends_with("/command-wrappers/bin")
+                    && Path::new(entry)
+                        .parent()
+                        .and_then(Path::parent)
+                        .and_then(Path::file_name)
+                        .is_some_and(|name| name.to_string_lossy().starts_with(".velnor-command-"))
+            })
+        }),
+        "no cargo shim on the later PATH:\n{}",
+        ran.stdout
+    );
     let mode = std::fs::metadata(&data)?.permissions().mode();
     ensure!(
         mode & 0o222 == 0,

@@ -15,7 +15,7 @@ use velnor_render::MAX_RUN_CHARACTERS;
 use velnor_rust::LOCK_PATH;
 use velnor_test_support::gh_expr::{Value as ExprValue, evaluate};
 
-use crate::release_fixture::{APP, LOCK, Root, release_view};
+use crate::release_fixture::{APP, LOCK, RELEASE_HELPER_FLOOR, Root, release_view};
 use crate::yaml_tree::{Node, document, parse};
 
 mod macos_and_gates;
@@ -311,10 +311,7 @@ fn family_28_view(with_preview: bool) -> Result<(RepoView, Vec<String>), Box<dyn
     view.files
         .insert(RELEASE_CONFIG_PATH, release.into_bytes());
     crate::pipeline::pin_for_keys(&mut view)?;
-    crate::release_fixture::pin_at_least(
-        &mut view,
-        &format!("0.1.{}", velnor_model::helper_gates::PREVIEW_HELPER.patch()),
-    )?;
+    crate::release_fixture::pin_at_least(&mut view, RELEASE_HELPER_FLOOR)?;
     Ok((view, expected_archives))
 }
 

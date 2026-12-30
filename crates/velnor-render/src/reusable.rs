@@ -3,7 +3,7 @@
 
 use velnor_model::helper_gates::MBX_REMOTE_ACTION_HELPER;
 
-use velnor_model::HelperRelease;
+use velnor_model::{HelperRelease, LintSyntax};
 use velnor_workflows::{
     Action, Body, CallTarget, CallValue, Concurrency, Env, Job, Matrix, MatrixSource, Step,
     Workflow, WorkflowsPlan,
@@ -38,16 +38,18 @@ pub const REUSABLE_HEADER: &str =
 pub fn render_reusable(
     plan: &WorkflowsPlan,
     helper: &HelperRelease,
+    syntax: LintSyntax,
 ) -> Result<Vec<(String, String)>, Vec<RuleViolation>> {
     plan.workflows
         .iter()
-        .map(|workflow| render_one(workflow, helper))
+        .map(|workflow| render_one(workflow, helper, syntax))
         .collect()
 }
 
 fn render_one(
     workflow: &Workflow,
     helper: &HelperRelease,
+    syntax: LintSyntax,
 ) -> Result<(String, String), Vec<RuleViolation>> {
     let rendered = RenderedWorkflow {
         jobs: workflow
@@ -83,11 +85,11 @@ fn render_one(
             rendered
                 .jobs
                 .iter()
-                .map(|job| (job.id.clone(), yaml_job(job, ShellcheckMarks::Jobs)))
+                .map(|job| (job.id.clone(), yaml_job(job, ShellcheckMarks::Jobs, syntax)))
                 .collect(),
         ),
     ));
-    let file = crate::seal(REUSABLE_HEADER, &emit(&document));
+    let file = crate::seal(REUSABLE_HEADER, &emit(&document, syntax));
     if file.len() > MAX_WORKFLOW_BYTES {
         return Err(vec![crate::rule_messages::size_report::too_large(
             &format!(".github/workflows/{}.yml", workflow.file),
@@ -297,7 +299,7 @@ fn pin(action: Action, helper: &HelperRelease) -> String {
         Action::GithubScript => return pinned(GITHUB_SCRIPT),
         Action::MrBoxington => {
             let pin = if helper.version().at_least(MBX_REMOTE_ACTION_HELPER) {
-                crate::pinned_actions::MR_BOXINGTON_V174
+                crate::pinned_actions::MR_BOXINGTON_V110
             } else {
                 MR_BOXINGTON
             };
@@ -326,8 +328,11 @@ fn values(items: &[(String, Env)]) -> Vec<(String, Value)> {
         .collect()
 }
 
-fn locked_off(body: &Body) -> impl Iterator<Item = (String, Value)> {
+fn locked_off(body: &Body, helper: &HelperRelease) -> impl Iterator<Item = (String, Value)> {
     let keys = match body {
+        Body::Uses(Action::MrBoxington) => crate::pinned_actions::mr_boxington_locked_off(
+            helper.version().at_least(MBX_REMOTE_ACTION_HELPER),
+        ),
         Body::Uses(action) => action.locked_off(),
         Body::Run(_) | Body::Local(_) | Body::Helper(_) => &[],
     };
@@ -357,7 +362,7 @@ fn rendered_step(step: &Step, helper: &HelperRelease) -> RenderedStep {
         uses_comment,
         with: values(&step.with)
             .into_iter()
-            .chain(locked_off(&step.body))
+            .chain(locked_off(&step.body, helper))
             .collect(),
         env: values(&step.env),
         run,

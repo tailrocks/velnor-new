@@ -3,69 +3,30 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::ffi::{OsStr, OsString};
-use std::fs;
-use std::io::ErrorKind;
-use std::os::fd::{AsFd, OwnedFd};
-use std::os::unix::fs::MetadataExt;
+use std::os::fd::OwnedFd;
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
-use rustix::fs::{CWD, Mode, OFlags, openat};
 
-use super::descent::enter;
+use crate::job_path::{JobRoots, PathError, lexical};
 
 pub(super) enum Parent {
     Unresolved,
     Resolving,
-    Ready(OwnedFd),
+    Ready(OwnedFd, OsString),
 }
 
 pub(super) enum Link {
-    Free(OwnedFd),
+    Free(OwnedFd, OsString),
     Below { outer: usize, below: Vec<OsString> },
 }
 
-fn open_parent(path: &Path) -> Result<OwnedFd> {
-    let parent = path
-        .parent()
-        .context("find the parent of a declared path")?;
-    let mut existing = parent;
-    let mut missing = Vec::new();
-    let base = loop {
-        match fs::canonicalize(existing) {
-            Ok(base) => break base,
-            Err(error) if error.kind() == ErrorKind::NotFound => {
-                let (Some(above), Some(part)) = (existing.parent(), existing.file_name()) else {
-                    return Err(error).with_context(|| format!("resolve {}", path.display()));
-                };
-                missing.push(part);
-                existing = above;
-            }
-            Err(error) => {
-                return Err(error).with_context(|| format!("resolve {}", path.display()));
-            }
-        }
-    };
-    let mut directory = openat(
-        CWD,
-        &base,
-        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
-        Mode::empty(),
-    )
-    .with_context(|| format!("open {}", base.display()))?;
-    for part in missing.into_iter().rev() {
-        directory = enter(directory.as_fd(), part)?;
-    }
-    Ok(directory)
-}
-
-type Identity = (u64, u64);
+type Identity = (i128, i128);
 
 const LINK_LIMIT: usize = 40;
 
-fn identity(path: &Path) -> Option<Identity> {
-    let meta = fs::symlink_metadata(path).ok()?;
-    Some((meta.dev(), meta.ino()))
+fn identity(job: &JobRoots, path: &Path) -> Result<Option<Identity>, PathError> {
+    Ok(job.inspect(path)?.map(|entry| entry.dev_ino))
 }
 
 fn names(path: &Path) -> impl DoubleEndedIterator<Item = OsString> + '_ {
@@ -76,34 +37,97 @@ fn names(path: &Path) -> impl DoubleEndedIterator<Item = OsString> + '_ {
     })
 }
 
+fn nested_outer(path: &Path, declared: &[PathBuf]) -> Option<usize> {
+    let path = lexical(path);
+    declared
+        .iter()
+        .enumerate()
+        .filter_map(|(index, outer)| {
+            let outer = lexical(outer);
+            (outer != path
+                && path.strip_prefix(&outer).is_ok_and(|rest| {
+                    !rest.as_os_str().is_empty()
+                        && rest
+                            .components()
+                            .all(|part| matches!(part, Component::Normal(_)))
+                }))
+            .then_some((index, outer.components().count()))
+        })
+        .max_by_key(|(_, depth)| *depth)
+        .map(|(index, _)| index)
+}
+
+pub(super) fn nested_replaceable(
+    declared: &[PathBuf],
+    index: usize,
+    job: &JobRoots,
+) -> Result<bool, PathError> {
+    let mut inner = &declared[index];
+    while let Some(outer) = nested_outer(inner, declared) {
+        match job.inspect(&declared[outer]) {
+            Ok(None) => return Ok(true),
+            Ok(Some(entry)) => return Ok(!entry.directory),
+            Err(PathError::NotDirectory { .. }) => inner = &declared[outer],
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(false)
+}
+
 pub(super) struct Nesting {
     texts: HashMap<PathBuf, usize>,
     identities: HashMap<Identity, usize>,
 }
 
 impl Nesting {
-    pub(super) fn new(declared: &[PathBuf]) -> Self {
+    pub(super) fn new(declared: &[PathBuf], job: &JobRoots) -> Result<Self> {
         let mut nesting = Self {
             texts: declared.iter().cloned().zip(0..).collect(),
             identities: HashMap::new(),
         };
         for index in 0..declared.len() {
-            nesting.note(declared, index);
+            nesting.note(declared, index, job)?;
         }
-        nesting
+        Ok(nesting)
     }
 
-    pub(super) fn note(&mut self, declared: &[PathBuf], index: usize) {
-        if let Some(here) = identity(&declared[index]) {
+    pub(super) fn note(
+        &mut self,
+        declared: &[PathBuf],
+        index: usize,
+        job: &JobRoots,
+    ) -> Result<()> {
+        let here = match identity(job, &declared[index]) {
+            Ok(here) => here,
+            Err(error) => {
+                if nested_replaceable(declared, index, job)? {
+                    None
+                } else {
+                    return Err(error.into());
+                }
+            }
+        };
+        if let Some(here) = here {
             self.identities.insert(here, index);
         }
+        Ok(())
     }
 
-    fn root_at(&self, declared: &[PathBuf], here: Identity, index: usize) -> Option<usize> {
-        self.identities
-            .get(&here)
-            .copied()
-            .filter(|&outer| outer != index && identity(&declared[outer]) == Some(here))
+    fn root_at(
+        &self,
+        declared: &[PathBuf],
+        here: Identity,
+        index: usize,
+        job: &JobRoots,
+    ) -> Result<Option<usize>> {
+        let Some(&outer) = self.identities.get(&here) else {
+            return Ok(None);
+        };
+        if outer != index && identity(job, &declared[outer])? == Some(here) {
+            Ok(Some(outer))
+        } else {
+            Ok(None)
+        }
     }
 
     fn outer_of(&self, path: &Path) -> Option<usize> {
@@ -112,65 +136,149 @@ impl Nesting {
             .find_map(|ancestor| self.texts.get(ancestor).copied())
     }
 
-    fn walk(&self, declared: &[PathBuf], index: usize) -> Result<Option<(usize, Vec<OsString>)>> {
+    fn leave_outer(
+        outer: &mut Option<usize>,
+        outer_path: &mut PathBuf,
+        anchor: &PathBuf,
+        at: &Path,
+    ) {
+        if outer.is_some() && outer_path != anchor && !at.starts_with(&*outer_path) {
+            *outer = None;
+            outer_path.clone_from(anchor);
+        }
+    }
+
+    fn absent(
+        outer: Option<usize>,
+        links: usize,
+        queue: &mut VecDeque<OsString>,
+        at: PathBuf,
+        next: PathBuf,
+    ) -> Option<PathBuf> {
+        if outer.is_some() && links == 0 {
+            if queue.front().is_some_and(|step| step == "..") {
+                queue.pop_front();
+                return Some(at);
+            }
+            return Some(next);
+        }
+        None
+    }
+
+    fn walk(
+        &self,
+        declared: &[PathBuf],
+        index: usize,
+        job: &JobRoots,
+        prefix: &Path,
+    ) -> Result<Option<(usize, Vec<OsString>)>> {
         let path = &declared[index];
-        let Some(parent) = path.parent() else {
+        if let Ok((_, rest)) = job.anchor_names(path, path)
+            && rest.is_empty()
+        {
             return Ok(None);
+        }
+        let (mut at, mut queue) = job.anchor_names(path, prefix)?;
+        let anchor = at.clone();
+        let mut outer_path = anchor.clone();
+        let mut outer = match job.inspect(&anchor)?.map(|entry| entry.dev_ino) {
+            Some(here) => self.root_at(declared, here, index, job)?,
+            None => None,
         };
-        let mut at = PathBuf::from("/");
-        let mut queue: VecDeque<OsString> = names(parent).collect();
         let mut links = 0;
         while let Some(part) = queue.pop_front() {
             if part == ".." {
                 at.pop();
+                at = job.step_above(path, at, &mut queue)?;
+                Self::leave_outer(&mut outer, &mut outer_path, &anchor, &at);
                 continue;
             }
             let next = at.join(&part);
-            let Some(here) = identity(&next) else {
-                return Ok(None);
+            let Some(entry) = job.inspect(&next)? else {
+                let Some(next_at) = Self::absent(outer, links, &mut queue, at, next) else {
+                    return Ok(None);
+                };
+                at = next_at;
+                continue;
             };
-            if let Some(outer) = self.root_at(declared, here, index) {
-                let below: Vec<OsString> = queue.into_iter().collect();
+            if links == 0 && entry.link.is_none() && queue.front().is_some_and(|step| step == "..")
+            {
+                queue.pop_front();
+                continue;
+            }
+            if let Some(found) = self.root_at(declared, entry.dev_ino, index, job)? {
+                if !queue.iter().any(|step| step == "..") {
+                    return Ok(Some((found, queue.into_iter().collect())));
+                }
                 ensure!(
-                    below.iter().all(|name| name != ".."),
+                    links == 0 && entry.link.is_none(),
                     "the declared path {} leaves another declared path through a link",
                     path.display()
                 );
-                return Ok(Some((outer, below)));
+                outer = Some(found);
+                outer_path.clone_from(&next);
             }
-            match fs::read_link(&next) {
-                Ok(target) => {
-                    links += 1;
-                    ensure!(
-                        links <= LINK_LIMIT,
-                        "resolve {}: too many links",
-                        path.display()
-                    );
-                    if target.is_absolute() {
-                        at = PathBuf::from("/");
-                    }
+            if let Some(target) = entry.link {
+                links += 1;
+                ensure!(
+                    links <= LINK_LIMIT,
+                    "resolve {}: too many links",
+                    path.display()
+                );
+                if target.is_absolute() {
+                    let (root, mut target_queue) = job.anchor_names(path, &target)?;
+                    target_queue.extend(queue);
+                    at = root;
+                    queue = target_queue;
+                    Self::leave_outer(&mut outer, &mut outer_path, &anchor, &at);
+                } else {
                     for name in names(&target).rev() {
                         queue.push_front(name);
                     }
                 }
-                Err(_) => at = next,
+            } else {
+                at = next;
             }
         }
-        Ok(None)
+        let Some(outer) = outer else {
+            return Ok(None);
+        };
+        let below = at.strip_prefix(&outer_path).map_err(|_| {
+            anyhow::anyhow!(
+                "the declared path {} leaves another declared path through a link",
+                path.display()
+            )
+        })?;
+        Ok(Some((outer, below.iter().map(OsStr::to_owned).collect())))
     }
 
     pub(super) fn below(
         &self,
         declared: &[PathBuf],
         index: usize,
+        job: &JobRoots,
     ) -> Result<Option<(usize, Vec<OsString>)>> {
         let path = &declared[index];
-        let Some(outer) = self.outer_of(path) else {
-            return self.walk(declared, index);
+        let has_parent = path
+            .components()
+            .any(|component| component == Component::ParentDir);
+        if path.file_name().is_none() {
+            if has_parent {
+                return self.walk(declared, index, job, path);
+            }
+            return Ok(None);
+        }
+        let Some(parent) = path.parent() else {
+            return Ok(None);
         };
-        let below = path
-            .parent()
-            .and_then(|parent| parent.strip_prefix(&declared[outer]).ok())
+        if has_parent {
+            return self.walk(declared, index, job, parent);
+        }
+        let Some(outer) = self.outer_of(path) else {
+            return self.walk(declared, index, job, parent);
+        };
+        let below = parent
+            .strip_prefix(&declared[outer])
             .context("place a declared path under another declared path")?
             .iter()
             .map(OsStr::to_owned)
@@ -178,10 +286,21 @@ impl Nesting {
         Ok(Some((outer, below)))
     }
 
-    pub(super) fn resolve(&self, declared: &[PathBuf], index: usize) -> Result<Link> {
-        Ok(match self.below(declared, index)? {
-            Some((outer, below)) => Link::Below { outer, below },
-            None => Link::Free(open_parent(&declared[index])?),
-        })
+    pub(super) fn resolve(
+        &self,
+        declared: &[PathBuf],
+        index: usize,
+        job: &JobRoots,
+    ) -> Result<Link> {
+        Ok(
+            if let Some((outer, below)) = self.below(declared, index, job)? {
+                Link::Below { outer, below }
+            } else {
+                let slot = job
+                    .slot(&declared[index], true)?
+                    .context("open the parent of a declared path")?;
+                Link::Free(slot.parent, slot.name)
+            },
+        )
     }
 }

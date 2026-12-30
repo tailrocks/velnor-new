@@ -25,7 +25,7 @@ impl ReleaseError {
             ),
             Self::CargoRedirectsCratesIo { file } => write!(
                 f,
-                "{file}: a cargo proxy, CA override or non-crates.io default registry would redirect the crates.io publish token"
+                "{file}: a cargo proxy, CA override, crates.io source replacement or non-crates.io default registry would redirect the crates.io publish token or source"
             ),
             Self::PublishNamesOtherRegistry {
                 root,

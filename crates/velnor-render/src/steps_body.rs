@@ -156,6 +156,7 @@ fn dispatch_body(
         | StepKind::ClearRunLabel
         | StepKind::WakeImage
         | StepKind::CarryRequiredVerdict(_)
+        | StepKind::RecordPullRequest { .. }
         | StepKind::UploadCargoLog
         | StepKind::Verdict { .. }
         | StepKind::FailWhenANeedFailed
@@ -245,6 +246,7 @@ fn step_body_rest(
         | StepKind::ClearRunLabel
         | StepKind::WakeImage
         | StepKind::CarryRequiredVerdict(_)
+        | StepKind::RecordPullRequest { .. }
         | StepKind::UploadCargoLog
         | StepKind::Verdict { .. }
         | StepKind::FailWhenANeedFailed
@@ -277,9 +279,9 @@ fn step_body_helper_steps(step: &Step, target_dir_hoisted: bool) -> RenderedStep
         StepKind::Prepare(locks) => crate::helper_steps::prepare_step(locks),
         StepKind::ToolsComponents => crate::helper_steps::components_step(),
         StepKind::InputsAuditRoot(directory) => audit_root_step(directory.as_ref()),
-        StepKind::InputsAuditRootWithLintReads { directory, file } => {
-            crate::inputs_reads_steps::audit(directory.as_ref(), file)
-        }
+        StepKind::InputsAuditRootWithLintReads {
+            directory, file, ..
+        } => crate::inputs_reads_steps::audit(directory.as_ref(), file),
         StepKind::MergeGroupPassed { required } => crate::helper_steps::merge_group_step(required),
         StepKind::MergeQueueCheck => crate::helper_steps::merge_queue_step(),
         StepKind::Reuse(step) => crate::verdict_steps::reuse_step(step),

@@ -128,10 +128,12 @@ pub(crate) fn prepared() -> Result<World> {
 }
 
 pub(crate) fn private_dirs(world: &World) -> Result<Vec<String>> {
-    let mut names: Vec<String> = std::fs::read_dir(world.canonical_temp()?)
-        .context("read the temp directory")?
+    let temp = world.canonical_temp()?;
+    let parent = temp.parent().context("the temp directory parent")?;
+    let mut names: Vec<String> = std::fs::read_dir(parent)
+        .context("read the temp parent")?
         .filter_map(|entry| Some(entry.ok()?.file_name().to_string_lossy().into_owned()))
-        .filter(|name| name.starts_with("velnor-mise-"))
+        .filter(|name| name.starts_with(".velnor-command-"))
         .collect();
     names.sort();
     Ok(names)
@@ -150,6 +152,7 @@ pub(crate) fn git_bytes(workspace: &Path, name: &str) -> Result<Vec<u8>> {
 
 pub(crate) fn cancel_during_paths(world: &World) -> Result<String> {
     let hung = world.temp().join("paths-hung");
+    world.allow_mise_writes(world.temp());
     world.configure_double(&[("HANG_PATHS", &hung.to_string_lossy())])?;
     let job = world.only_first_step(&job_fixture("mise_action_ok"))?;
     let runner = world.start(&job, &[])?;

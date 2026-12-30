@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use serde_json::{Map, Value};
-use velnor_model::{PushAfterMergeGroup, StepKind, WorkflowPlan};
+use velnor_model::{LintSyntax, PushAfterMergeGroup, StepKind, WorkflowPlan};
 use velnor_render::{MAX_ENV_CHARACTERS, Rule, rendered_workflow};
 
 use crate::facts::TestResult;
@@ -175,7 +175,8 @@ fn production_job_lowering_preserves_planned_jobs_and_matches_yaml_dependencies_
             assert!(plan_ids.insert(job.id.as_str()), "{}", job.id);
         }
         assert_eq!(plan_ids, jobs.keys().copied().collect());
-        let rendered = velnor_render::render(&plan).map_err(|errors| format!("{errors:?}"))?;
+        let rendered =
+            velnor_render::render(&plan, LintSyntax::Jactionlint).map_err(|errors| format!("{errors:?}"))?;
         let yaml: Value = serde_saphyr::from_str(rendered.values().next().ok_or("workflow")?)?;
         let wire_jobs = yaml["jobs"].as_object().ok_or("jobs")?;
         assert_eq!(

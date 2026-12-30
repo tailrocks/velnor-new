@@ -35,7 +35,7 @@
       },
       {
         "name": "Set up Mise",
-        "uses": "jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92",
+        "uses": "jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd",
         "with": {
           "cache": false,
           "cache_save": false,
@@ -64,14 +64,15 @@
       {
         "id": "mbx_cache",
         "name": "Restore MBX objects",
-        "uses": "jdx/mr-boxington-action@b3ef673bd77c5426927fe8836c6185cdae04c2dd",
+        "uses": "jdx/mr-boxington-action@3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6",
         "with": {
-          "cache-generation": "velnor-mbx-2.1.0-share-out-dir-disabled-v1",
+          "cache-generation": "velnor-mbx-2.7.1-share-out-dir-disabled-v1",
           "github-cache-mode": "objects",
           "isolate-objects-cache": "true",
+          "restore-generated-files": false,
           "save-on-workflow-dispatch": "true",
           "toolchain": "1.100.1",
-          "version": "2.1.0"
+          "version": "2.7.1"
         }
       },
       {

@@ -71,6 +71,7 @@ impl StepKind {
             | Self::ClearRunLabel { .. }
             | Self::WakeImage
             | Self::CarryRequiredVerdict(_)
+            | Self::RecordPullRequest { .. }
             | Self::Verdict { .. }
             | Self::UploadCargoLog { .. }
             | Self::ReportCaches { .. }

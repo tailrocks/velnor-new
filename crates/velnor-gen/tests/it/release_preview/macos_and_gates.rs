@@ -6,7 +6,7 @@ use velnor_gen::{
 };
 use velnor_model::helper_gates::PREVIEW_HELPER;
 use velnor_model::{
-    CommitSha, HelperRelease, HelperVersion, PREVIEW_WORKFLOW_PATH, Platform,
+    CommitSha, HelperRelease, HelperVersion, LintSyntax, PREVIEW_WORKFLOW_PATH, Platform,
     RELEASE_WORKFLOW_PATH, RepoPath, Sha256, Target, TargetKind, TargetName, WORKFLOWS_CONFIG_PATH,
 };
 use velnor_release::{ReleaseFiles, ReleasePlan};
@@ -15,6 +15,7 @@ use velnor_rust::LOCK_PATH;
 use velnor_test_support::gh_expr::{Value as ExprValue, evaluate};
 
 use super::{BASE_TOML, TestResult, pin_helper, preview_files, read_text, view_with};
+use crate::release_fixture::RELEASE_HELPER_FLOOR;
 use crate::job_trust_boundary::{secret_job_violations, violations};
 use crate::job_trust_boundary_helpers::command_layer_only;
 use crate::release_fixture::{APP, TOOLS};
@@ -136,8 +137,15 @@ fn multi_root_family_renders_multiple_metadata_steps() -> TestResult {
     };
     let plan = ReleasePlan::read(&files)?;
     let tools = plan.build_tools(&velnor_rust::tool_pins(&repo.files)?, &files.mise_lock)?;
-    let rendered = render_release(&plan, &helper, "main", None, tools.as_ref())
-        .map_err(GenerateError::Rules)?;
+    let rendered = render_release(
+        &plan,
+        &helper,
+        "main",
+        None,
+        tools.as_ref(),
+        LintSyntax::Jactionlint,
+    )
+    .map_err(GenerateError::Rules)?;
     let json = document(
         rendered
             .get(&PREVIEW_WORKFLOW_PATH)
@@ -185,7 +193,7 @@ fn preview_key_gates_occupied_path_and_absent_table() -> TestResult {
         );
     }
     let below = format!("0.1.{}", PREVIEW_HELPER.patch() - 1);
-    let at = format!("0.1.{}", PREVIEW_HELPER.patch());
+    let at = RELEASE_HELPER_FLOOR.to_owned();
     for body in [BASE_TOML.to_owned(), format!("{BASE_TOML}keep = 5\n")] {
         let mut repo = view_with(&[APP], &body)?;
         pin_helper(&mut repo, &below);

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::{BTreeMap, BTreeSet};
-use velnor_model::helper_gates::{MACHO_HELPER, VERSION_GROUPS_HELPER};
+use velnor_model::helper_gates::{MACHO_HELPER, VERDICT_RECORD_HELPER, VERSION_GROUPS_HELPER};
 
 use crate::workflow_triggers::{WorkflowFacts, workflow_facts};
 use velnor_model::{
@@ -89,6 +89,11 @@ pub(crate) fn release_workflow(
         ));
     }
     check_macho_helper(&plan, helper, facts.config.private_sources.is_some())?;
+    if plan.runs_release_plz() && !helper.version().at_least(VERDICT_RECORD_HELPER) {
+        return Err(GenerateError::PreflightAppHelperTooOld(
+            helper.version().clone(),
+        ));
+    }
     reject_release_mise_wrappers(view)?;
     for root in &plan.roots {
         let manifest = if root.root == "." {
@@ -117,6 +122,7 @@ pub(crate) fn release_workflow(
         )?;
     }
     require_gate_free(facts, &plan)?;
+    let syntax = facts.config.lint_syntax();
     let files = render_release_with_mise(
         &plan,
         helper,
@@ -124,6 +130,7 @@ pub(crate) fn release_workflow(
         facts.config.private_sources.as_ref(),
         (mise, facts.config.self_hosted_pools()),
         tools.as_ref(),
+        syntax,
     )
     .map_err(GenerateError::Rules)?;
     let trusted = trusted_release_steps(
@@ -132,6 +139,7 @@ pub(crate) fn release_workflow(
         facts.config.private_sources.as_ref(),
         mise,
         tools.as_ref(),
+        syntax,
     )
     .map_err(GenerateError::Rules)?;
     Ok(Generated {

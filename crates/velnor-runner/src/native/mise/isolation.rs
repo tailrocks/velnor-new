@@ -1,12 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::ffi::OsStr;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use uuid::Uuid;
 
-use super::binary::nofollow::make_private;
+use crate::broker::safe_fs;
 use crate::exec::ExecError;
+use crate::job_path::{PinnedDir, PinnedTemp};
 use crate::native::mise_committed::AcceptedConfig;
 
 const CONFIG: &str = "mise.toml";
@@ -33,7 +36,10 @@ impl StoreEnv {
 }
 
 pub(super) struct Isolation {
-    root: PathBuf,
+    parent: PinnedDir,
+    name: String,
+    shown: PathBuf,
+    removed: bool,
 }
 
 fn text(path: &Path) -> String {
@@ -45,11 +51,18 @@ fn io(action: &str, path: &Path) -> impl FnOnce(std::io::Error) -> ExecError {
     move |source| ExecError::io(context, source)
 }
 
+fn one_component(name: &str) -> bool {
+    if name.is_empty() || name.contains('/') || name.contains('\0') {
+        return false;
+    }
+    let mut parts = Path::new(name).components();
+    matches!(parts.next(), Some(std::path::Component::Normal(part)) if part == name)
+        && parts.next().is_none()
+}
+
 #[cfg(feature = "test-support")]
 fn declared_name() -> Option<String> {
-    std::env::var("VELNOR_TEST_ISOLATION_NAME")
-        .ok()
-        .filter(|name| !name.is_empty())
+    std::env::var("VELNOR_TEST_ISOLATION_NAME").ok()
 }
 
 #[cfg(not(feature = "test-support"))]
@@ -57,32 +70,107 @@ fn declared_name() -> Option<String> {
     None
 }
 
+#[cfg(feature = "test-support")]
+fn plant_declared(temp: &PinnedTemp, name: &str) -> Result<(), ExecError> {
+    let Some(value) = std::env::var("VELNOR_TEST_ISOLATION_PLANT").ok() else {
+        return Ok(());
+    };
+    let at = temp.control_shown().join(name);
+    if value == "dir" {
+        std::fs::create_dir(&at).map_err(io("plant", &at))?;
+    } else if let Some(target) = value.strip_prefix("link:") {
+        std::os::unix::fs::symlink(target, &at).map_err(io("plant", &at))?;
+    }
+    Ok(())
+}
+
+#[cfg(feature = "test-support")]
+fn stall_cleanup() -> Result<(), ExecError> {
+    let Some(marker) = std::env::var_os("VELNOR_TEST_MISE_PURGE_STALL") else {
+        return Ok(());
+    };
+    let marker = PathBuf::from(marker);
+    std::fs::write(&marker, b"").map_err(io("write", &marker))?;
+    while marker.exists() {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    Ok(())
+}
+
+#[cfg(feature = "test-support")]
+fn plant_deep(shown: &Path) -> Result<(), ExecError> {
+    let Some(depth) = std::env::var("VELNOR_TEST_ISOLATION_DEEP").ok() else {
+        return Ok(());
+    };
+    let depth: usize = depth.parse().map_err(|_| {
+        ExecError::Invalid(
+            "mise policy: the isolation deep fixture depth is not a number".to_owned(),
+        )
+    })?;
+    let mut leaf = shown.join("cache");
+    for index in 0..depth {
+        leaf.push(format!("d{index}"));
+    }
+    std::fs::create_dir_all(&leaf).map_err(io("plant", &leaf))?;
+    let file = leaf.join("leaf");
+    std::fs::write(&file, b"x").map_err(io("plant", &file))
+}
+
 impl Isolation {
-    pub(super) async fn create(temp: &Path, accepted: &AcceptedConfig) -> Result<Self, ExecError> {
-        let name = declared_name().unwrap_or_else(|| format!("velnor-mise-{}", Uuid::new_v4()));
-        let candidate = temp.join(name);
-        make_private(&candidate)?;
-        let mut isolation = Self { root: candidate };
-        isolation.root = tokio::fs::canonicalize(&isolation.root)
-            .await
-            .map_err(io("resolve", &isolation.root))?;
-        for name in ["config", "home", "system", "cache"] {
-            let directory = isolation.root.join(name);
-            tokio::fs::create_dir(&directory)
-                .await
+    pub(super) fn create(temp: &PinnedTemp, accepted: &AcceptedConfig) -> Result<Self, ExecError> {
+        let name = match declared_name() {
+            Some(name) if one_component(&name) => name,
+            Some(_) => {
+                return Err(ExecError::Invalid(
+                    "mise policy: isolation name must be one path component".to_owned(),
+                ));
+            }
+            None => format!("velnor-mise-{}", Uuid::new_v4()),
+        };
+        let shown = temp.control_shown().join(&name);
+        let parent = temp
+            .control_dir()
+            .try_clone()
+            .map_err(io("open", temp.control_shown()))?;
+        #[cfg(feature = "test-support")]
+        plant_declared(temp, &name)?;
+        let root = parent
+            .create_private_child(&name)
+            .map_err(io("create", &shown))?;
+        for name in ["config", "home", "system", "cache", "tmp"] {
+            let directory = shown.join(name);
+            root.create_private_child(name)
                 .map_err(io("create", &directory))?;
         }
+        #[cfg(feature = "test-support")]
+        plant_deep(&shown)?;
+        let config = root
+            .open_child("config", false)
+            .map_err(io("open", &shown.join("config")))?;
         for (name, bytes) in [(CONFIG, &accepted.config), (LOCK, &accepted.lock)] {
-            let file = isolation.config_dir().join(name);
-            tokio::fs::write(&file, bytes)
-                .await
+            let file = shown.join("config").join(name);
+            let mut handle = config
+                .create_replacing(OsStr::new(name))
+                .map_err(io("write", &file))?;
+            handle
+                .write_all(bytes.as_bytes())
                 .map_err(io("write", &file))?;
         }
-        Ok(isolation)
+        Ok(Self {
+            parent,
+            name,
+            shown,
+            removed: false,
+        })
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn write_dirs(&self) -> [PathBuf; 4] {
+        ["home", "system", "cache", "tmp"].map(|name| self.shown.join(name))
     }
 
     pub(super) fn config_dir(&self) -> PathBuf {
-        self.root.join("config")
+        self.shown.join("config")
     }
 
     pub(super) fn config_file(&self) -> PathBuf {
@@ -90,7 +178,7 @@ impl Isolation {
     }
 
     pub(super) fn env(&self, store: &StoreEnv) -> Vec<(String, String)> {
-        let root = text(&self.root);
+        let root = text(&self.shown);
         let system = format!("{root}/system");
         [
             ("PATH", format!("{}:{FIXED_PATH}", text(&store.bin))),
@@ -105,6 +193,7 @@ impl Isolation {
             ("MISE_CACHE_DIR", format!("{root}/cache")),
             ("MISE_AUTO_INSTALL", "false".to_owned()),
             ("MISE_YES", "1".to_owned()),
+            ("TMPDIR", format!("{root}/tmp")),
             ("MISE_CARGO_HOME", text(&store.cargo_home)),
             ("MISE_RUSTUP_HOME", text(&store.rustup_home)),
         ]
@@ -113,20 +202,39 @@ impl Isolation {
         .collect()
     }
 
-    pub(super) async fn remove(self) -> Result<(), ExecError> {
-        let removed = tokio::fs::remove_dir_all(&self.root).await;
-        match removed {
-            Err(source) if source.kind() != std::io::ErrorKind::NotFound => Err(ExecError::io(
-                format!("remove {}", self.root.display()),
-                source,
-            )),
-            _ => Ok(()),
+    fn purge(&mut self) -> Result<(), ExecError> {
+        if self.removed {
+            return Ok(());
         }
+        self.removed = true;
+        #[cfg(feature = "test-support")]
+        stall_cleanup()?;
+        safe_fs::purge(self.parent.as_fd(), OsStr::new(&self.name)).map_err(|error| {
+            ExecError::io(
+                format!("remove {}", self.shown.display()),
+                std::io::Error::other(error),
+            )
+        })
+    }
+
+    pub(super) async fn remove(self) -> Result<(), ExecError> {
+        let shown = self.shown.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut isolation = self;
+            isolation.purge()
+        })
+        .await
+        .map_err(|error| {
+            ExecError::Invalid(format!(
+                "the mise isolation removal task failed for {}: {error}",
+                shown.display()
+            ))
+        })?
     }
 }
 
 impl Drop for Isolation {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
+        let _ = self.purge();
     }
 }

@@ -6,8 +6,10 @@ use std::path::{Path, PathBuf};
 
 use velnor_model::{MBX_SHIM_MODE, MBX_TOOL};
 
-use super::{Install, Mise};
+use super::Install;
+use super::child::Mise;
 use crate::exec::{ExecError, StepContext};
+use crate::job_path::PinnedTemp;
 
 mod locate;
 mod publish;
@@ -33,11 +35,7 @@ async fn captured(
     mise: &Mise,
     args: &[&str],
 ) -> Result<String, ExecError> {
-    match mise.capture(ctx, args).await {
-        Err(ExecError::Cancelled) => Err(ExecError::Cancelled),
-        Err(_) => Ok(String::new()),
-        Ok(text) => Ok(text),
-    }
+    Ok(mise.attempt(ctx, args).await?.unwrap_or_default())
 }
 
 async fn pinned_mbx(
@@ -79,15 +77,16 @@ pub(super) async fn write(
     ctx: &mut StepContext<'_>,
     mise: &Mise,
     install: &Install,
+    temp: &PinnedTemp,
 ) -> Result<PathBuf, ExecError> {
     let mbx = pinned_mbx(ctx, mise, install).await?;
-    let directory = ctx.temp.join("command-wrappers/bin");
+    let directory = temp.control_shown().join("command-wrappers/bin");
     let shim = directory.join("cargo");
     let script = format!(
         "#!/bin/sh\n{MBX_SHIM_MODE}=1 {SHIM_PATH}={} {ACTIVE_WRAPPERS}='[\"cargo\"]' exec {} \"$@\"\n",
         shell_quoted(&shim.to_string_lossy()),
         shell_quoted(&mbx.to_string_lossy()),
     );
-    publish(ctx.temp, &directory, script).await?;
+    publish(temp, &directory, script).await?;
     Ok(directory)
 }

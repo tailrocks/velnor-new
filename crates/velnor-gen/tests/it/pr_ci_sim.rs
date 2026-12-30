@@ -8,6 +8,7 @@ use serde_json::Value as Json;
 use velnor_test_support::gh_expr::{Value, evaluate, has_status_function};
 
 mod edit_carry;
+mod verdict_record;
 
 #[derive(Clone)]
 pub(crate) struct Event {
@@ -32,6 +33,7 @@ pub(crate) struct Pull {
     pub(crate) action: &'static str,
     pub(crate) label: &'static str,
     pub(crate) base_changed: bool,
+    pub(crate) state: &'static str,
 }
 
 pub(crate) fn pull(draft: bool, labels: &[&'static str]) -> Event {
@@ -46,6 +48,7 @@ pub(crate) fn pull(draft: bool, labels: &[&'static str]) -> Event {
             action: "synchronize",
             label: "",
             base_changed: false,
+            state: "open",
         }),
     }
 }
@@ -143,7 +146,9 @@ pub(crate) fn context_in_mode(
                 .filter(|pull| pull.action == "labeled")
                 .map_or(Value::Null, |pull| text(pull.label)),
             "github.event.repository.default_branch" => text(event.default_branch),
-            "github.event.pull_request.state" => pull.map_or(Value::Null, |_| text("open")),
+            "github.event.pull_request.state" => {
+                pull.map_or(Value::Null, |pull| text(pull.state))
+            }
             "github.event.pull_request.draft" => {
                 pull.map_or(Value::Null, |pull| Value::Bool(pull.draft))
             }

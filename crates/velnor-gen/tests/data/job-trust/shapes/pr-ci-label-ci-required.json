@@ -2,7 +2,7 @@
   "job": {
     "cache-mode": "read",
     "if": "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed')) && (always() && (github.event.pull_request.head.repo.full_name != github.repository || ((github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null)))) }}",
-    "name": "${{ (github.event.pull_request.head.repo.full_name != github.repository || ((github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null))) && 'Required' || 'Required (ignored event)' }}",
+    "name": "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed')) && (github.event.pull_request.head.repo.full_name != github.repository || ((github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null))) && 'Required' || 'Required (ignored event)' }}",
     "needs": [
       "rust-plan",
       "rust-lint-root",
@@ -131,7 +131,7 @@
         },
         {
           "name": "Install tools",
-          "uses": "jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92",
+          "uses": "jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd",
           "with": {
             "cache": false,
             "sha256": "b603a4f48563fc379a794d9ea2cf9f709ed276c9141068604cb0c59fa3e674a9",
@@ -349,7 +349,7 @@
         },
         {
           "name": "Install tools",
-          "uses": "jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92",
+          "uses": "jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd",
           "with": {
             "cache": false,
             "sha256": "b603a4f48563fc379a794d9ea2cf9f709ed276c9141068604cb0c59fa3e674a9",
@@ -590,7 +590,7 @@
         },
         {
           "name": "Install tools",
-          "uses": "jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92",
+          "uses": "jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd",
           "with": {
             "cache": false,
             "sha256": "b603a4f48563fc379a794d9ea2cf9f709ed276c9141068604cb0c59fa3e674a9",
@@ -912,7 +912,7 @@
         },
         {
           "name": "Install tools",
-          "uses": "jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92",
+          "uses": "jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd",
           "with": {
             "cache": false,
             "sha256": "b603a4f48563fc379a794d9ea2cf9f709ed276c9141068604cb0c59fa3e674a9",
@@ -1186,7 +1186,7 @@
         },
         {
           "name": "Install tools",
-          "uses": "jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92",
+          "uses": "jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd",
           "with": {
             "cache": false,
             "sha256": "b603a4f48563fc379a794d9ea2cf9f709ed276c9141068604cb0c59fa3e674a9",

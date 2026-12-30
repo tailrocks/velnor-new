@@ -48,6 +48,7 @@ mod token_permission;
 mod tools_store;
 mod trusted;
 mod verdict;
+mod verdict_record;
 
 pub use artifact_paths::{
     Case, FILESYSTEM_CASE, aliased_secret, path_matches, secret_like, secret_path, segment_matches,
@@ -80,7 +81,7 @@ pub use image::{
     ImageVisibility, PinnedImage,
 };
 pub use job_authority_limit::JobAuthorityLimit;
-pub use lint::{LintCommand, LintJob, LintKind, LintPlacement};
+pub use lint::{LintCommand, LintJob, LintKind, LintPlacement, LintSyntax};
 pub use mbx::{MBX_GRANT_JOB, MBX_TICKET_OUTPUT, MbxMode, MbxStats};
 pub use mbx_config::{
     MBX_ACTION_RELEASE, MBX_BACKEND, MBX_SHIM_MODE, MBX_TOOL, MbxConflict, MbxDeclaration, MbxRule,
@@ -146,3 +147,4 @@ pub use token_permission::{
 pub use tools_store::TOOLS_KEY_LOCK_STALE_AFTER;
 pub use trusted::{TRUSTED_EVENT, TrustedRunners};
 pub use verdict::{DRAFT_GUARD_STEP, JobCondition, VerdictJob, VerdictSpec};
+pub use verdict_record::{NO_PULL_REQUEST_RECORD, RecordKind, VerdictRecord};

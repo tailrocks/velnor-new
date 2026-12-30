@@ -7,7 +7,7 @@ use velnor_gen::expected_files;
 use velnor_model::RELEASE_WORKFLOW_PATH;
 use velnor_rust::LOCK_PATH;
 
-use crate::release_fixture::{APP, APP_MINT_FLOOR, LOCK, Root, release_view, steps};
+use crate::release_fixture::{APP, LOCK, RELEASE_HELPER_FLOOR, Root, release_view, steps};
 use crate::release_yml_binaries::job;
 use crate::yaml_tree::{Node, parse};
 
@@ -43,7 +43,7 @@ fn names(tag: &Node) -> Vec<&str> {
 #[test]
 fn the_record_step_runs_after_the_tag_steps_and_names_the_config_so_a_rerun_recovers_the_drafts_release_plz_skipped()
 -> TestResult {
-    let tag = tag_job(APP_MINT_FLOOR, &[APP], ONE_ROOT)?;
+    let tag = tag_job(RELEASE_HELPER_FLOOR, &[APP], ONE_ROOT)?;
     let run = record(&tag)?
         .get("run")
         .and_then(Node::text)
@@ -68,7 +68,7 @@ fn the_record_step_runs_after_the_tag_steps_and_names_the_config_so_a_rerun_reco
 #[test]
 fn the_record_step_reads_with_the_job_token_and_the_pinned_toolchain_never_the_app_token()
 -> TestResult {
-    let tag = tag_job(APP_MINT_FLOOR, &[APP], ONE_ROOT)?;
+    let tag = tag_job(RELEASE_HELPER_FLOOR, &[APP], ONE_ROOT)?;
     let step = record(&tag)?;
     assert_eq!(
         step.at(&["env", "GITHUB_TOKEN"]).and_then(Node::text),

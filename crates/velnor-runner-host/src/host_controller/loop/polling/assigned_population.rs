@@ -40,6 +40,7 @@ pub(super) async fn reconcile(
     }
     let pass = prepared.next_recovery_pass();
     Box::pin(pre_jit::reconcile(&prepared.scope, pass, context)).await?;
+    super::requested_acquires::resume(prepared, context).await?;
     let Some(assigned_total) = prepared.assigned_total else {
         return Ok(());
     };

@@ -156,6 +156,7 @@ fn tag_push_cargo_config_accepts_what_only_a_release_plz_release_must_refuse() -
         ENV,
         PROTOCOL,
         "[registry]\ncredential-provider = [\"cargo:token\"]\n",
+        "[source.crates-io]\nreplace-with = \"mirror\"\n[source.mirror]\ndirectory = \"vendor\"\n",
     ] {
         assert_eq!(refusal(&release(TAG_PUSH, config)?), None, "{config}");
     }

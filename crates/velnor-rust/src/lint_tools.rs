@@ -11,6 +11,8 @@ use crate::error::{DetectError, Reason};
 use crate::lint_error::LintFault;
 use crate::lint_tasks::{self, Catalog};
 
+pub(crate) const ARBITRE_KIND: &str = "arbitre";
+pub(crate) const ARBITRE_KEY: &str = "github:jdx/arbitre";
 pub(crate) const JACTIONLINT: &str = "jactionlint";
 pub(crate) const SHELLCHECK: &str = "shellcheck";
 pub(crate) const ALINT: &str = "alint";
@@ -166,6 +168,25 @@ fn uses_github_script(view: &RepoView) -> bool {
         .any(|(_, bytes)| runs_github_script(&String::from_utf8_lossy(bytes)))
 }
 
+fn check_workflow_linter(
+    tools: &ToolPins,
+    platform: Option<MisePlatform<'_>>,
+    github_script: bool,
+    linter: &str,
+) -> Result<(), LintFault> {
+    let check = |name: &str, need| verify(tools, platform, name, need);
+    check(linter, Need::Required)?;
+    check(SHELLCHECK, Need::Optional)?;
+    if github_script {
+        check(NODE, Need::Required).map_err(|fault| match fault {
+            LintFault::ToolUnpinned(_) | LintFault::ToolFiltered { .. } => LintFault::NodeRequired,
+            other => other,
+        })
+    } else {
+        check(NODE, Need::Optional)
+    }
+}
+
 fn check_job(
     job: &LintJob,
     github_script: bool,
@@ -176,19 +197,11 @@ fn check_job(
     let platform = MisePlatform::runner(config.runner.as_str());
     let check = |name: &str, need| verify(tools, platform, name, need);
     match &job.kind {
+        LintKind::Arbitre { .. } => {
+            check_workflow_linter(tools, platform, github_script, ARBITRE_KEY)
+        }
         LintKind::Jactionlint { .. } => {
-            check(JACTIONLINT, Need::Required)?;
-            check(SHELLCHECK, Need::Optional)?;
-            if github_script {
-                check(NODE, Need::Required).map_err(|fault| match fault {
-                    LintFault::ToolUnpinned(_) | LintFault::ToolFiltered { .. } => {
-                        LintFault::NodeRequired
-                    }
-                    other => other,
-                })
-            } else {
-                check(NODE, Need::Optional)
-            }
+            check_workflow_linter(tools, platform, github_script, JACTIONLINT)
         }
         LintKind::Alint { tools: named, .. } => {
             check(ALINT, Need::Required)?;

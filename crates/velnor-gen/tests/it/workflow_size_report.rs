@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use velnor_model::LintSyntax;
+
 use crate::facts::TestResult;
 use velnor_render::{RenderedJob, RenderedStep, RenderedWorkflow, Rule, render_workflow};
 
@@ -29,7 +31,7 @@ fn the_largest_jobs_reported_for_an_oversized_workflow_add_up_to_its_bytes() -> 
     let rendered = RenderedWorkflow {
         jobs: vec![job("heavy", STEPS), job("light", 1)],
     };
-    let errors = render_workflow(&plan, &rendered)
+    let errors = render_workflow(&plan, &rendered, LintSyntax::Jactionlint)
         .err()
         .ok_or("the workflow should be over the size limit")?;
     let violation = errors
@@ -81,7 +83,7 @@ fn largest_jobs(job_text: &str) -> Result<Vec<(String, usize)>, String> {
 
 fn size_violation(jobs: Vec<RenderedJob>) -> Result<String, Box<dyn std::error::Error>> {
     let plan = crate::rules::plan(Vec::new())?;
-    let errors = render_workflow(&plan, &RenderedWorkflow { jobs })
+    let errors = render_workflow(&plan, &RenderedWorkflow { jobs }, LintSyntax::Jactionlint)
         .err()
         .ok_or("the workflow should be over the size limit")?;
     let violation = errors

@@ -4,9 +4,9 @@ use std::time::Duration;
 
 use velnor_model::{
     BuildRecord, CommitSha, Concurrency, HelperRelease, HelperVersion, HostedRunners, Job, JobId,
-    LaneFeatures, MbxStats, Permissions, Platform, PrRun, PrivateProducer, PrivateSources,
-    ReleaseAsset, Routing, RunnerLabel, Sha256, Step, StepKind, Triggers, TrustedRunners, When,
-    WorkflowPlan,
+    LaneFeatures, LintSyntax, MbxStats, Permissions, Platform, PrRun, PrivateProducer,
+    PrivateSources, ReleaseAsset, Routing, RunnerLabel, Sha256, Step, StepKind, Triggers,
+    TrustedRunners, When, WorkflowPlan,
 };
 
 use crate::{Rule, RuleViolation, render, rendered_workflow};
@@ -183,7 +183,7 @@ fn rendered_asset_producer(version: &str) -> String {
             dest: "target".to_owned(),
         });
 
-    render(&plan)
+    render(&plan, LintSyntax::Jactionlint)
         .expect("workflow renders")
         .into_values()
         .collect()
@@ -260,7 +260,7 @@ fn rendered_workflow_reports_needs_cycles_as_rule_violations() {
         job("second", &["first"], 5),
     ]);
 
-    let violations = render(&plan).expect_err("needs cycle is invalid");
+    let violations = render(&plan, LintSyntax::Jactionlint).expect_err("needs cycle is invalid");
 
     assert_eq!(
         violations,

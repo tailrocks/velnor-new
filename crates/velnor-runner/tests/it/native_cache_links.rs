@@ -181,6 +181,122 @@ fn a_file_at_a_cached_directory_root_is_replaced_by_the_directory() -> Result<()
 }
 
 #[test]
+fn a_file_at_an_outer_cached_root_is_replaced_before_a_nested_root_restores() -> Result<()> {
+    let store = Store::new()?;
+    let saving = run(
+        "cache-save",
+        &store,
+        &[
+            ("path", NESTED),
+            (
+                "script",
+                "mkdir -p data/sub && printf hello > data/a.txt && printf nested > data/sub/f",
+            ),
+        ],
+    )?;
+    assert!(saving.succeeded(), "{}", saving.ran.stdout);
+    let work = Scratch::new()?;
+    fs::create_dir_all(work.workspace())?;
+    fs::write(work.workspace().join("data"), "in the way")?;
+    let restored = run_in(work, "cache-restore-exact", &store, &[("path", NESTED)])?;
+    assert!(restored.succeeded(), "{}", restored.ran.stdout);
+    assert_eq!(
+        fs::read_to_string(restored.workspace_file("data/a.txt"))?,
+        "hello"
+    );
+    assert_eq!(
+        fs::read_to_string(restored.workspace_file("data/sub/f"))?,
+        "nested"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_file_at_the_outermost_cached_root_is_replaced_before_a_deep_nested_root_restores() -> Result<()>
+{
+    const PATHS: &str = "data\ndata/sub\ndata/sub/deep";
+    let store = Store::new()?;
+    let saving = run(
+        "cache-save",
+        &store,
+        &[
+            ("path", PATHS),
+            (
+                "script",
+                "mkdir -p data/sub/deep && printf outer > data/top && printf nested > data/sub/deep/f",
+            ),
+        ],
+    )?;
+    assert!(saving.succeeded(), "{}", saving.ran.stdout);
+    assert!(
+        saving.ran.has_line("Cache saved with key: k-1"),
+        "{}",
+        saving.ran.stdout
+    );
+    let work = Scratch::new()?;
+    fs::create_dir_all(work.workspace())?;
+    fs::write(work.workspace().join("data"), "in the way")?;
+    let restored = run_in(work, "cache-restore-exact", &store, &[("path", PATHS)])?;
+    assert!(restored.succeeded(), "{}", restored.ran.stdout);
+    let data = restored.workspace_file("data");
+    let metadata = fs::symlink_metadata(&data)?;
+    assert!(
+        metadata.is_dir() && !metadata.is_symlink(),
+        "{}: {}",
+        data.display(),
+        restored.ran.stdout
+    );
+    assert_eq!(
+        fs::read_to_string(data.join("top"))?,
+        "outer",
+        "{}",
+        restored.ran.stdout
+    );
+    assert_eq!(
+        fs::read_to_string(data.join("sub/deep/f"))?,
+        "nested",
+        "{}",
+        restored.ran.stdout
+    );
+    Ok(())
+}
+
+#[test]
+fn a_broader_outer_declared_first_does_not_change_nested_restore() -> Result<()> {
+    const PATHS: &str = ".\ndata\ndata/sub";
+    let store = Store::new()?;
+    let saving = run(
+        "cache-save",
+        &store,
+        &[
+            ("path", PATHS),
+            (
+                "script",
+                "mkdir -p data/sub && printf hello > data/a.txt && printf nested > data/sub/f",
+            ),
+        ],
+    )?;
+    assert!(saving.succeeded(), "{}", saving.ran.stdout);
+    let work = Scratch::new()?;
+    let victim = empty_victim(&work)?;
+    fs::create_dir_all(work.workspace())?;
+    fs::write(work.workspace().join("data"), "in the way")?;
+    let restored = run_in(work, "cache-restore-exact", &store, &[("path", PATHS)])?;
+    assert!(restored.succeeded(), "{}", restored.ran.stdout);
+    let data = restored.workspace_file("data");
+    let metadata = fs::symlink_metadata(&data)?;
+    assert!(
+        metadata.is_dir() && !metadata.is_symlink(),
+        "{}",
+        data.display()
+    );
+    assert_eq!(fs::read_to_string(data.join("a.txt"))?, "hello");
+    assert_eq!(fs::read_to_string(data.join("sub/f"))?, "nested");
+    assert_empty(&victim)?;
+    Ok(())
+}
+
+#[test]
 fn a_declared_path_that_is_a_symlink_is_replaced_by_a_directory() -> Result<()> {
     let store = Store::new()?;
     saved(&store, "k-1", "hello")?;
@@ -219,7 +335,36 @@ fn save_keeps_dangling_symlinks_and_restore_recreates_them() -> Result<()> {
 }
 
 #[test]
-fn save_refuses_a_declared_path_below_a_link_that_restore_would_refuse() -> Result<()> {
+fn a_nested_declared_path_that_leaves_through_its_parent_saves_and_restores() -> Result<()> {
+    const PATHS: &str = "data/sub\ndata/sub/../other";
+    const SCRIPT: &str =
+        "mkdir -p data/sub && printf nested > data/sub/a.txt && printf other > data/other";
+    let store = Store::new()?;
+    let saving = run("cache-save", &store, &[("path", PATHS), ("script", SCRIPT)])?;
+    assert!(saving.succeeded(), "{}", saving.ran.stdout);
+    assert!(
+        saving.ran.has_line("Cache saved with key: k-1"),
+        "{}",
+        saving.ran.stdout
+    );
+    let work = Scratch::new()?;
+    fs::create_dir_all(work.workspace().join("data/sub"))?;
+    let restored = run_in(work, "cache-restore-exact", &store, &[("path", PATHS)])?;
+    assert!(restored.succeeded(), "{}", restored.ran.stdout);
+    assert_eq!(
+        fs::read_to_string(restored.workspace_file("data/sub/a.txt"))?,
+        "nested"
+    );
+    assert_eq!(
+        fs::read_to_string(restored.workspace_file("data/other"))?,
+        "other"
+    );
+    assert!(!restored.workspace_file("data/sub/other").exists());
+    Ok(())
+}
+
+#[test]
+fn save_refuses_a_declared_path_below_a_link() -> Result<()> {
     const PATHS: &str = "link\nlink/subdir";
     let store = Store::new()?;
     let saving = run(
@@ -235,7 +380,15 @@ fn save_refuses_a_declared_path_below_a_link_that_restore_would_refuse() -> Resu
         saving
             .ran
             .stdout
-            .contains("Failed to save: cache restore never writes through a link"),
+            .contains("Failed to save: cache save cannot store")
+            && saving
+                .ran
+                .stdout
+                .contains("/link/subdir below the link or file")
+            && saving
+                .ran
+                .stdout
+                .contains("/link: restore never writes through a link"),
         "{}",
         saving.ran.stdout
     );

@@ -49,6 +49,9 @@ mod fetch_credentials;
 mod fetch_fixed;
 mod fetch_git;
 mod fetch_home;
+mod fetch_pin_exceptions;
+mod fetch_pin_files;
+mod fetch_pins;
 mod fetch_real_cargo;
 mod fetch_reports;
 mod fetch_run;
@@ -371,7 +374,7 @@ pub fn read_limited(reader: impl Read, limit: u64) -> Result<Vec<u8>, CiError> {
     reader
         .take(limit + 1)
         .read_to_end(&mut bytes)
-        .map_err(|e| CiError::new(e.to_string()))?;
+        .map_err(|e| CiError::transient(e.to_string()))?;
     if bytes.len() as u64 > limit {
         return Err(CiError::new(format!(
             "response is larger than {limit} bytes"

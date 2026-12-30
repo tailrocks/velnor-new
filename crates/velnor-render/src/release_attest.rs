@@ -9,12 +9,51 @@ use crate::release_binaries::{
     DIST, PUBLISH_TIMEOUT_MINUTES, SUMS_FILE, artifact, behind_the_gate, download,
 };
 use crate::release_context::package_tag;
-use crate::release_steps::{install_tool, permissions, variables};
+use crate::release_steps::{permissions, run_step, variables};
 use crate::rules::{RenderedJob, RenderedStep, Trust, Value};
 
 pub(crate) const GH_VERSION: &str = "2.104.0";
 pub(crate) const GH_LINUX_X64_SHA256_OF_GH_VERSION: &str =
     "98cb101ad87dbbd3f6b2f2bfcbd43197ccd07643140121d8a9cfaa91eadbc24e";
+
+pub(crate) fn gh_archive() -> String {
+    format!("gh_{GH_VERSION}_linux_amd64")
+}
+
+pub(crate) fn gh_program() -> String {
+    format!("\"$RUNNER_TEMP/{}/bin/gh\"", gh_archive())
+}
+
+pub(crate) fn pinned_gh_steps() -> Vec<RenderedStep> {
+    let name = gh_archive();
+    [
+        (
+            "Download gh",
+            format!(
+                "curl --fail --silent --show-error --location --output \"$RUNNER_TEMP/gh.tar.gz\" https://github.com/cli/cli/releases/download/v{GH_VERSION}/{name}.tar.gz"
+            ),
+        ),
+        (
+            "Write the gh digest",
+            format!(
+                "printf '%s  %s/gh.tar.gz\\n' {GH_LINUX_X64_SHA256_OF_GH_VERSION} \"$RUNNER_TEMP\" > \"$RUNNER_TEMP/gh.sha256\""
+            ),
+        ),
+        (
+            "Verify the gh digest",
+            "sha256sum --check \"$RUNNER_TEMP/gh.sha256\"".to_owned(),
+        ),
+        (
+            "Unpack gh",
+            format!(
+                "tar --extract --gzip --file \"$RUNNER_TEMP/gh.tar.gz\" --directory \"$RUNNER_TEMP\" {name}/bin/gh"
+            ),
+        ),
+    ]
+    .into_iter()
+    .map(|(step, run)| run_step(step, run, Vec::new()))
+    .collect()
+}
 
 /// The `sums-<package>` step that attests every archive and `SHA256SUMS`.
 pub(crate) fn attest(binary: &BinaryPlan) -> RenderedStep {
@@ -71,7 +110,7 @@ pub(crate) fn verifications(binary: &BinaryPlan) -> Vec<RenderedStep> {
 }
 
 pub(crate) fn verification_steps(paths: Vec<(String, String)>) -> Vec<RenderedStep> {
-    let mut steps = vec![install_tool(&format!("gh@{GH_VERSION}"))];
+    let mut steps = pinned_gh_steps();
     steps.extend(
         paths
             .into_iter()
@@ -82,7 +121,8 @@ pub(crate) fn verification_steps(paths: Vec<(String, String)>) -> Vec<RenderedSt
 
 fn verify_command(path: &str) -> String {
     format!(
-        "mise --no-config --no-env --no-hooks exec gh@{GH_VERSION} -- gh attestation verify {path} --repo \"$GITHUB_REPOSITORY\" --source-digest \"$GITHUB_SHA\" --source-ref \"$GITHUB_REF\" --signer-workflow \"$GITHUB_REPOSITORY/.github/workflows/release.yml\" --signer-digest \"$GITHUB_SHA\" --deny-self-hosted-runners"
+        "{} attestation verify {path} --repo \"$GITHUB_REPOSITORY\" --source-digest \"$GITHUB_SHA\" --source-ref \"$GITHUB_REF\" --signer-workflow \"$GITHUB_REPOSITORY/.github/workflows/release.yml\" --signer-digest \"$GITHUB_SHA\" --deny-self-hosted-runners",
+        gh_program()
     )
 }
 

@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-mod world;
+pub(crate) mod world;
+mod world_setup;
 
 use crate::journal::RequestAcquireState;
 
@@ -17,7 +18,7 @@ fn kind(outcome: &ScopedProvisioningOutcome) -> &'static str {
     }
 }
 
-type TestResult<T> = Result<T, Box<dyn std::error::Error>>;
+pub(crate) type TestResult<T> = Result<T, Box<dyn std::error::Error>>;
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_assigned_offer_is_never_acquired() -> TestResult<()> {

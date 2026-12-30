@@ -74,7 +74,7 @@ async fn a_stop_token_longer_than_six_utf16_units_is_masked() -> Result<()> {
 
 #[tokio::test]
 async fn a_summary_that_cannot_be_saved_fails_the_step_and_keeps_its_outputs() -> Result<()> {
-    let script = "echo 'k=v' >> \"$GITHUB_OUTPUT\"\necho hi >> \"$GITHUB_STEP_SUMMARY\"\ntouch \"$RUNNER_TEMP/step_summary\"";
+    let script = "d=\"$(dirname \"$(dirname \"$GITHUB_ENV\")\")/step_summary\"\necho 'k=v' >> \"$GITHUB_OUTPUT\"\necho hi >> \"$GITHUB_STEP_SUMMARY\"\ntouch \"$d\"";
     let follow = with(
         run("b", "echo \"got=${{ steps.a.outputs.k }}\""),
         "Condition",
