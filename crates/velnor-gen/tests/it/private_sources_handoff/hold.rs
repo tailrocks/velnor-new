@@ -280,6 +280,14 @@ fn a_self_hosted_producer_gets_a_hold_only_when_configured() -> TestResult {
     for (name, tree) in guard_trees(&enabled, HOLD)? {
         assert!(has_hold(&tree), "{name}: {}", tree["jobs"][PRODUCER]);
     }
+    let hosted_spelling = with_line("runner = 'ubuntu-26.04'\n");
+    for (name, tree) in guard_trees(&hosted_spelling, HOLD)? {
+        assert!(!has_hold(&tree), "{name}: {}", tree["jobs"][PRODUCER]);
+    }
+    let hosted_spelling_enabled = with_line("runner = 'ubuntu-26.04'\nhold = true\n");
+    for (name, tree) in guard_trees(&hosted_spelling_enabled, HOLD)? {
+        assert!(has_hold(&tree), "{name}: {}", tree["jobs"][PRODUCER]);
+    }
     let disabled = with_line("hold = false\n");
     for (name, tree) in guard_trees(&disabled, HOLD)? {
         assert!(!has_hold(&tree), "{name}: {}", tree["jobs"][PRODUCER]);

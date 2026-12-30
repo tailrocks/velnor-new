@@ -42,10 +42,12 @@ impl Hold {
         helper: Option<&HelperRelease>,
         reruns: Reruns,
         configured: Option<bool>,
+        explicit_runner: bool,
     ) -> Option<Self> {
         let supported = helper.is_some_and(|helper| helper.version().at_least(SOURCES_HOLD_HELPER));
         let slim = runner.eq_ignore_ascii_case(SLIM_LABEL);
-        let enabled = configured.unwrap_or_else(|| names_known_github_runner(runner));
+        let enabled =
+            configured.unwrap_or_else(|| !explicit_runner && names_known_github_runner(runner));
         if !supported || slim || reruns == Reruns::AllJobsOnly || !enabled {
             return None;
         }

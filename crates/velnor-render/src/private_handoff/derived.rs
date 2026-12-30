@@ -84,6 +84,7 @@ pub(crate) fn insert(jobs: &mut Vec<RenderedJob>, derived: Derived<'_>) {
         Some(derived.helper),
         derived.reruns,
         derived.sources.hold,
+        derived.sources.runner.is_some(),
     );
     let mut all = derived.head;
     all.extend(steps(

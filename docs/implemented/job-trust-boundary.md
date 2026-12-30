@@ -751,8 +751,9 @@ sealed in the earlier attempt is not sealed to it. The re-run therefore needs
 `private-sources` to run again, and GitHub's "Re-run failed jobs" runs it again
 only when it failed. From helper 0.1.144 the step after the seal, `velnor-ci
 sources hold --recipients-env <name> --minutes <n> --until-job-minute <m>`, makes it fail when a job
-that got a copy failed (it is absent on a self-hosted producer unless
-`private_sources.hold = true`, on `ubuntu-slim` and in `preview.yml`):
+that got a copy failed (it is absent when `private_sources.runner` is set—a
+configured runner counts as self-hosted for this default even with a GitHub-hosted
+label spelling—unless `private_sources.hold = true`, on `ubuntu-slim` and in `preview.yml`):
 
 - It lists the jobs of the attempt again and again. `success`, `skipped`
   and `neutral` count as done. Any other conclusion fails the step at once; a
@@ -996,7 +997,8 @@ isolation than a fresh GitHub-hosted virtual machine:
   signing key of a producer on the same node. Without a hold the producer ends
   soon after its last copy, and a compiling job opens its copy before it runs
   repository code, so the two hardly overlap in a run with one compiling job.
-  With a hold (helper 0.1.144; off by default on a self-hosted producer unless
+  With a hold (helper 0.1.144; off by default when `private_sources.runner` is
+  configured, even with a GitHub-hosted label spelling, unless
   `private_sources.hold = true`), the producer is alive for as long as the
   compiling jobs run, so enabling it means assuming that such a job can always
   meet a producer's keys on its node. A node pool that runs nothing but
