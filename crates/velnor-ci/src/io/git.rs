@@ -43,7 +43,7 @@ fn git_with_input<T>(
     root: &Path,
     args: &[&str],
     input: &[u8],
-    read: impl FnOnce(BufReader<ChildStdout>) -> Option<T>,
+    read: impl FnOnce(BufReader<ChildStdout>) -> Option<(T, bool)>,
 ) -> Option<T> {
     let mut child = git_command(root, args)
         .stdin(Stdio::piped())
@@ -53,18 +53,31 @@ fn git_with_input<T>(
         .ok()?;
     let mut stdin = child.stdin.take()?;
     let stdout = child.stdout.take()?;
+    let mut complete = false;
     let output = std::thread::scope(|scope| {
         let writer = std::thread::Builder::new()
             .spawn_scoped(scope, move || stdin.write_all(input))
             .ok()?;
-        let output = read(BufReader::new(stdout));
-        writer.join().ok()?.ok()?;
-        output
+        let parsed = read(BufReader::new(stdout));
+        complete = parsed.as_ref().is_some_and(|(_, done)| *done);
+        if !complete {
+            let _ = child.kill();
+        }
+        let written = writer.join().ok();
+        if complete {
+            written?.ok()?;
+        }
+        parsed.map(|(value, _)| value)
     });
-    if child.wait().ok()?.success() {
-        output
+    if complete {
+        if child.wait().ok()?.success() {
+            output
+        } else {
+            None
+        }
     } else {
-        None
+        let _ = child.wait();
+        output
     }
 }
 
@@ -146,18 +159,22 @@ pub(super) fn base_files(
     let mut bytes = 0;
     let mut capped = false;
     let parsed = batch_blobs(root, base, wanted, |path, kind, content| {
-        if capped || kind != "blob" {
-            return;
+        if capped {
+            return false;
+        }
+        if kind != "blob" {
+            return true;
         }
         let Ok(text) = std::str::from_utf8(content) else {
-            return;
+            return true;
         };
         bytes += text.len();
         if bytes > BASE_BYTES_CAP {
             capped = true;
-            return;
+            return false;
         }
         kept.insert(path.clone(), text.to_owned());
+        true
     });
     if parsed.is_some() {
         kept
@@ -229,6 +246,7 @@ fn plain_blobs(root: &Path, revision: &str, paths: &[RepoPath]) -> BTreeSet<Repo
         if kind == "blob" && is_plain_source(path, bytes) {
             plain.insert(path.clone());
         }
+        true
     });
     if parsed.is_some() {
         plain
@@ -241,7 +259,7 @@ fn batch_blobs(
     root: &Path,
     revision: &str,
     paths: &[RepoPath],
-    mut visit: impl FnMut(&RepoPath, &str, &[u8]),
+    mut visit: impl FnMut(&RepoPath, &str, &[u8]) -> bool,
 ) -> Option<()> {
     if paths.is_empty() {
         return Some(());
@@ -257,15 +275,15 @@ fn batch_blobs(
         root,
         &["cat-file", "-Z", "--batch"],
         input.as_bytes(),
-        |stdout| read_batch(stdout, paths, &mut visit),
+        |stdout| read_batch(stdout, paths, &mut visit).map(|complete| ((), complete)),
     )
 }
 
 fn read_batch(
     mut stdout: impl BufRead,
     paths: &[RepoPath],
-    visit: &mut impl FnMut(&RepoPath, &str, &[u8]),
-) -> Option<()> {
+    visit: &mut impl FnMut(&RepoPath, &str, &[u8]) -> bool,
+) -> Option<bool> {
     let mut header = Vec::new();
     let mut bytes = Vec::new();
     for path in paths {
@@ -296,7 +314,9 @@ fn read_batch(
         if delimiter != [0] {
             return None;
         }
-        visit(path, kind, &bytes);
+        if !visit(path, kind, &bytes) {
+            return Some(false);
+        }
     }
-    stdout.fill_buf().ok()?.is_empty().then_some(())
+    stdout.fill_buf().ok()?.is_empty().then_some(true)
 }

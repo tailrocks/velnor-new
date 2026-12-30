@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::process::Output;
@@ -66,6 +67,64 @@ pub(super) fn planned(repo: &Repo, failing: &str) -> Planned {
         output,
         values,
     }
+}
+
+fn plan_with_cat_blobs(name: &str, bodies: &[(&str, &[u8])]) -> (String, bool) {
+    let repo = world_over(name, FLAT, PINNED, |repo| {
+        for (file, _) in bodies {
+            repo.write_unstaged(
+                &format!(".github/workflows/{file}"),
+                &velnor_render::seal(HEADER, &format!("name: {file}\n")),
+            );
+        }
+    });
+    merge(&repo, |repo| {
+        for (file, _) in bodies {
+            fs::remove_file(repo.root().join(".github/workflows").join(file))
+                .unwrap_or_else(|e| unreachable!("{e}"));
+        }
+    });
+    let bin = repo.root().join("git-bin");
+    fs::create_dir_all(&bin).unwrap_or_else(|e| unreachable!("{e}"));
+    let expected_path = repo.root().join("cat-request");
+    let request_path = repo.root().join("cat-stdin");
+    let marker = repo.root().join("cat-marker");
+    let mut expected = Vec::new();
+    for (file, _) in bodies {
+        expected.extend_from_slice(format!("HEAD^1:.github/workflows/{file}\0").as_bytes());
+    }
+    fs::write(&expected_path, expected).unwrap_or_else(|e| unreachable!("{e}"));
+    let mut script = format!(
+        "#!/bin/sh\nsubcommand() {{\n  while [ $# -gt 0 ]; do\n    case \"$1\" in\n      -C|-c) shift 2 ;;\n      -*) shift ;;\n      *) sub=$1; return ;;\n    esac\n  done\n}}\nsubcommand \"$@\"\nif [ \"$sub\" = \"cat-file\" ]; then\n  cat > {request:?} || exit 8\n  if ! cmp -s {expected:?} {request:?}; then exit 9; fi\n",
+        request = request_path.display().to_string(),
+        expected = expected_path.display().to_string(),
+    );
+    for (index, (_, content)) in bodies.iter().enumerate() {
+        let body = repo.root().join(format!("cat-body-{index}"));
+        fs::write(&body, content).unwrap_or_else(|e| unreachable!("{e}"));
+        let oid = format!("{:040x}", index + 1);
+        write!(
+            script,
+            "  printf '{oid} blob %s\\0' \"$(wc -c < {body:?} | tr -d ' ')\"\n  cat {body:?}\n  printf '\\0'\n",
+            body = body.display().to_string(),
+        )
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    }
+    write!(
+        script,
+        "  touch {marker:?}\n  exit 0\nfi\nPATH=${{PATH#*:}}\nexec git \"$@\"\n",
+        marker = marker.display().to_string(),
+    )
+    .unwrap_or_else(|e| unreachable!("{e}"));
+    let wrapper = bin.join("git");
+    fs::write(&wrapper, script).unwrap_or_else(|e| unreachable!("{e}"));
+    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755))
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    let (output, _) = plan_with(&repo, Some(&bin));
+    (
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        fs::exists(&marker).unwrap_or(false),
+    )
 }
 
 pub(super) fn many(name: &str, count: usize, pad: usize) -> Planned {
@@ -229,6 +288,41 @@ fn base_files_stop_inserting_after_the_byte_cap() {
         text.contains("unknown path: .github/workflows/c-after.yml"),
         "{text}"
     );
+}
+
+#[test]
+fn base_files_stop_reading_after_the_byte_cap() {
+    let small = velnor_render::seal(HEADER, "name: Small\n");
+    let large = velnor_render::seal(HEADER, &"x".repeat((4 << 20) + 1));
+    let after = velnor_render::seal(HEADER, "name: After\n");
+    let big = vec![b'x'; 8 << 20];
+    let (text, marked) = plan_with_cat_blobs(
+        "gc-base-stop",
+        &[
+            ("a-small.yml", small.as_bytes()),
+            ("b-large.yml", large.as_bytes()),
+            ("c-after.yml", &big),
+        ],
+    );
+    assert!(!marked, "{text}");
+    assert!(
+        !text.contains("unknown path: .github/workflows/a-small.yml"),
+        "{text}"
+    );
+    assert!(
+        text.contains("unknown path: .github/workflows/b-large.yml"),
+        "{text}"
+    );
+
+    let (_, marked) = plan_with_cat_blobs(
+        "gc-base-stop-under-cap",
+        &[
+            ("a-small.yml", small.as_bytes()),
+            ("b-large.yml", after.as_bytes()),
+            ("c-after.yml", after.as_bytes()),
+        ],
+    );
+    assert!(marked, "the below-cap batch did not reach the marker");
 }
 
 #[test]
