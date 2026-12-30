@@ -11,6 +11,7 @@ const NON_BUILD_PROGRAMS: &[&str] = &[
 const NON_BUILD_FILES: &[(&str, &str)] = &[
     ("io/image_deploy/sysroot.rs", "runs dpkg-deb"),
     ("io/fetch_toolchain.rs", "runs rustup"),
+    ("io/checks/git.rs", "runs git"),
     ("io/release_macho.rs", "runs uname, sysctl and otool"),
     ("io/image_candidate/docker.rs", "runs docker"),
     ("io/image_candidate/publish/gh.rs", "runs gh"),

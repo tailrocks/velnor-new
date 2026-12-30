@@ -23,6 +23,8 @@ mod cache_target_link;
 mod cache_upload;
 mod cargo_discovery;
 mod changes;
+mod checks;
+mod clone_file;
 mod cold;
 mod configurations;
 mod crates_mirror;
@@ -272,6 +274,7 @@ fn run(cli: Cli) -> Result<String, CiError> {
         Command::Prepare(args) => setup::prepare(&args),
         Command::CheckMetadata => setup::check_metadata(),
         Command::CheckConfigurations(args) => configurations::check(&args),
+        Command::Checks(args) => checks::run(&args),
         Command::ScanSecrets(args) => secret_scan::run(&args),
         Command::Cache(CacheCommand::Decide(args)) => cache::run_decide(&args),
         Command::Cache(CacheCommand::PrivateRepo) => private_repo::run(),

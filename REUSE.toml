@@ -3428,6 +3428,7 @@ path = [
   "docs/implemented/consumer-publication-job-budgets.md",
   "docs/implemented/consumer-rust-setup.md",
   "docs/implemented/deviations.md",
+  "docs/implemented/direct-checks.md",
   "docs/implemented/evidence/freshness-2026-10-13/mise-SHASUMS256-v2026.10.8.txt",
   "docs/implemented/evidence/freshness-2026-10-13/mise-shasums-headers.txt",
   "docs/implemented/evidence/freshness-2026-10-13/probe-01.log",

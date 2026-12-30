@@ -10,6 +10,15 @@ pub const KEY_WAIT_MINUTES: u32 = 15;
 pub const SEALED_FILE: &str = "sources.sealed";
 pub const SIGNATURE_FILE: &str = "sources.sig";
 pub const CARGO_TREES: [&str; 3] = ["git/db", "registry/index", "registry/cache"];
+pub const REGISTRY_TREES: [&str; 2] = ["registry/index", "registry/cache"];
+pub const PUBLIC_ARCHIVES: &str = "public-archives";
+const CRATES_IO_SPARSE_PREFIX: &str = "index.crates.io-";
+const CRATES_IO_GIT: [&str; 2] = ["github.com-1ecc6299db9ec823", "github.com-25cdd57fae9f0462"];
+
+#[must_use]
+pub fn public_registry(name: &str) -> bool {
+    name.starts_with(CRATES_IO_SPARSE_PREFIX) || CRATES_IO_GIT.contains(&name)
+}
 
 const BASE_DELAY_SECONDS: u64 = 5;
 const CEILING_SECONDS: u64 = 60;
@@ -326,7 +335,9 @@ pub fn classify(path: &[u8], kind: EntryKind, assets: &[&str]) -> Result<Target,
         return Err(Refusal::BadPart((*bad).to_owned()));
     }
     match (parts.as_slice(), kind) {
-        (["git", "db", _, ..] | ["registry", "index" | "cache", _, ..], _) => Ok(Target::Cargo(
+        (["registry", "index" | "cache"], EntryKind::Directory)
+        | (["git", "db", _, ..] | ["registry", "index" | "cache", _, ..], _)
+        | ([PUBLIC_ARCHIVES], EntryKind::File { .. }) => Ok(Target::Cargo(
             parts.iter().map(|part| (*part).to_owned()).collect(),
         )),
         (["assets", index, name], EntryKind::File { .. }) => {

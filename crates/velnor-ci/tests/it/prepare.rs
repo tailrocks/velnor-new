@@ -5,7 +5,9 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use velnor_test_support::real_cargo;
+
+mod effective;
+use effective::effective_text;
 
 pub(crate) const MISE: &str =
     "[tools]\nrust = \"1.99.1\"\n\"aqua:nextest-rs/nextest/cargo-nextest\" = \"0.9.151\"\n";
@@ -232,6 +234,7 @@ pub(crate) fn prepare_in(dir: &Path, setup: &Setup) -> Run {
         .env("RUNNER_TEMP", dir)
         .env("GITHUB_ENV", &env_file)
         .env("GITHUB_OUTPUT", &outputs);
+    velnor_test_support::isolate_mise(&mut command, dir);
     if setup.os_release == OsRelease::Fixture {
         command.env("VELNOR_OS_RELEASE", write_os_release(dir));
     }
@@ -281,26 +284,6 @@ pub(crate) fn output<'a>(run: &'a Run, name: &str) -> &'a str {
         .lines()
         .find_map(|line| line.strip_prefix(name)?.strip_prefix('='))
         .unwrap_or_default()
-}
-
-fn effective(dir: &Path) -> Output {
-    let cargo = real_cargo();
-    Command::new(cargo)
-        .args(["-Zunstable-options", "config", "get", "profile.dev"])
-        .current_dir(dir.join("checkout"))
-        .env("CARGO_HOME", dir.join("cargo-home"))
-        .env("RUSTC_BOOTSTRAP", "1")
-        .output()
-        .unwrap_or_else(|e| unreachable!("{e}"))
-}
-
-fn effective_text(dir: &Path) -> String {
-    let output = effective(dir);
-    if String::from_utf8_lossy(&output.stderr).contains("is not set") {
-        return String::new();
-    }
-    assert!(output.status.success(), "{output:?}");
-    String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
 const DEBUG_NONE: &str = "profile.dev.package.\"*\".debug = \"none\"";

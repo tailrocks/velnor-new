@@ -115,7 +115,7 @@ fn fetch_with(
         cargo_home: std::env::var_os("CARGO_HOME"),
         rustup_home: std::env::var_os("RUSTUP_HOME"),
     };
-    let scratch = if fixed.is_some() || token.is_some() {
+    let scratch = if fixed.is_some() || token.is_some() || args.anonymous {
         let cache = match fixed {
             Some(_) => super::fetch_home::cache_home(&home, inherited.cargo_home.as_deref()),
             None => trusted.home_variable(
@@ -332,7 +332,13 @@ impl Trusted {
             .map_err(|e| CiError::new(format!("cannot build PATH: {e}")))?;
         let mut environment: Vec<(OsString, OsString)> = vec![
             ("PATH".into(), path),
-            ("HOME".into(), home.into()),
+            (
+                "HOME".into(),
+                match access {
+                    Access::Anonymous => cargo_home.clone().into(),
+                    Access::Token(_) | Access::Offline => home.into(),
+                },
+            ),
             ("CARGO_HOME".into(), cargo_home.into()),
             ("RUSTUP_HOME".into(), rustup_home.into()),
             ("RUSTUP_AUTO_INSTALL".into(), "0".into()),

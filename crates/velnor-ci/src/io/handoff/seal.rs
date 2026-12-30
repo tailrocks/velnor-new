@@ -17,8 +17,7 @@ use super::upload::Uploader;
 use crate::cli::SourcesSealArgs;
 use crate::error::CiError;
 use crate::handoff::{
-    JobKey, JobState, SEALED_FILE, SIGNATURE_FILE, Wait, judge_consumer, poll_delay,
-    signing_message,
+    JobKey, JobState, SEALED_FILE, SIGNATURE_FILE, Wait, judge_consumer, signing_message,
 };
 use crate::handoff_crypto::{SealWriter, sign, signing_key};
 use crate::handoff_recipients::{Recipient, key_from_steps};
@@ -166,7 +165,7 @@ impl Sealer {
             if progress.pending.is_empty() {
                 break;
             }
-            std::thread::sleep(poll_delay(round, super::jitter()));
+            std::thread::sleep(self.api.poll_pause(round, started));
         }
         if progress.failed.is_empty() {
             Ok(format!(

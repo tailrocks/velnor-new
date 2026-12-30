@@ -15,10 +15,26 @@ pub struct SourcesFetchArgs {
 }
 
 #[derive(Debug, Args)]
+pub struct ChecksArgs {
+    #[arg(
+        long,
+        value_name = "SHA",
+        help = "Full SHA of the trusted base commit, an ancestor of HEAD; the checks are read from it, never from the checkout"
+    )]
+    pub base: String,
+    #[arg(
+        required = true,
+        value_name = "NAME",
+        help = "Names of the checks to run"
+    )]
+    pub names: Vec<String>,
+}
+
+#[derive(Debug, Args)]
 pub struct FetchArgs {
     #[arg(
         long,
-        help = "Run cargo fetch --locked --offline with the guarded git and cargo environment and no token and no revocation, for a job that compiles: registry crates and git dependencies come from $CARGO_HOME, so one that registry/index, registry/cache, registry/src and git/db lack fails closed and nothing is downloaded. Refuses a non-empty VELNOR_PRIVATE_TOKEN"
+        help = "Run cargo fetch --locked with the guarded git and cargo environment, no token, no revocation and no credential: a fresh CARGO_HOME and HOME that share only registry/ and git/ of the job's Cargo home. For a job that compiles: private dependencies come from that home and fail closed when it lacks them, public ones may be downloaded. Refuses a non-empty VELNOR_PRIVATE_TOKEN"
     )]
     pub anonymous: bool,
     #[arg(

@@ -359,6 +359,7 @@
               "kind": "normal",
               "manifest": null,
               "features": [
+                "fs",
                 "process",
                 "std"
               ]
@@ -455,6 +456,14 @@
               "manifest": null,
               "features": [
                 "deflate-flate2"
+              ]
+            },
+            {
+              "name": "zstd",
+              "kind": "normal",
+              "manifest": null,
+              "features": [
+                "zstdmt"
               ]
             },
             {
@@ -2742,7 +2751,7 @@
     "Cargo.toml": "cbe140e50001a9195e50aa648ddb91e716816415766799d793958ad5d5e9c750",
     "crates/velnor-archive-guard/Cargo.toml": "baca879d0a490d66e9ff6ceedb8ef927325a64110bea6b5620ea8fcd09421787",
     "crates/velnor-cache-rules/Cargo.toml": "c49e4864fd3126e8ab1e3df4ea44436cf09252c9f871a3ebe87bc13e5986a79d",
-    "crates/velnor-ci/Cargo.toml": "d3de1a368a6a59ea564fe54b10c9323dbf68e1f51f61746c729dcc5ab8d5e98b",
+    "crates/velnor-ci/Cargo.toml": "8f4d5382da7fa7451c050cb97cec6f7a16e7fdeccb254188eed583e9fac94a03",
     "crates/velnor-gen/Cargo.toml": "2d20122f533566583686b8db2dffa3693e21fe81906e5cd7ab11a2cbdb2b59cf",
     "crates/velnor-local/Cargo.toml": "bba02c2cbf33a5d8aa3d79825a2afc53ca5b6da90a8ca5268e7974b51beef2be",
     "crates/velnor-model/Cargo.toml": "8f25044711f94d1edf7a9cf8a37842019c7dc82d0f9f14f3659fb9af5fecf7a8",

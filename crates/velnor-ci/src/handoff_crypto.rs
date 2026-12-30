@@ -13,7 +13,7 @@ use zeroize::Zeroizing;
 use crate::error::CiError;
 use crate::handoff::DOMAIN_TAG;
 
-pub const HEADER: &[u8] = b"VELNOR-SEAL-2\n";
+pub const HEADER: &[u8] = b"VELNOR-SEAL-3\n";
 pub const CHUNK: usize = 64 * 1024;
 const TAG: usize = 16;
 const PREFIX: usize = NONCE_LEN - 5;
@@ -195,7 +195,7 @@ impl<R: Read> OpenReader<R> {
             .and_then(|()| input.read_exact(&mut encapsulated))
             .map_err(|_| CiError::new("the sealed file is truncated before its header ends"))?;
         if header != HEADER {
-            return Err(CiError::new("the sealed file is not a VELNOR-SEAL-2 file"));
+            return Err(CiError::new("the sealed file is not a VELNOR-SEAL-3 file"));
         }
         let shared = secret.diffie_hellman(&PublicKey::from(encapsulated));
         if !shared.was_contributory() {

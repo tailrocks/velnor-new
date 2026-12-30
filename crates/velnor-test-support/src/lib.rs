@@ -3,11 +3,13 @@
 
 mod ci_env;
 pub mod gh_expr;
+mod mise_homes;
 mod mise_trust;
 mod real_cargo;
 mod scratch;
 
 pub use ci_env::ci_safe_cargo_env;
+pub use mise_homes::{isolate_mise, machine_temporary_mise_links, temporary_mise_links};
 pub use mise_trust::trust_mise_dir;
 pub use scratch::{ScratchDir, keep_requested, keeping, remove_tree};
 

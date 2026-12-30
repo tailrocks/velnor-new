@@ -33,6 +33,7 @@ pub(super) fn run_fetches(
         let checkout = directory.unwrap_or(Path::new("."));
         let neutralised = super::fetch_credentials::neutralise(&[checkout, neutral], &cargo_home)?;
         if matches!(access, Access::Anonymous) {
+            super::fetch_credentials::refuse_tokens_in_reach(checkout, &cargo_home)?;
             if let Some(directory) = directory {
                 command.current_dir(directory);
             }
@@ -48,10 +49,10 @@ pub(super) fn run_fetches(
             arguments.extend(["--manifest-path".into(), absolute.into()]);
         }
         command.envs(neutralised.environment.iter().map(|(k, v)| (k, v)));
-        if matches!(access, Access::Token(_)) {
-            arguments.extend(["--config".into(), "net.offline=false".into()]);
-        } else {
+        if matches!(access, Access::Offline) {
             arguments.push("--offline".into());
+        } else {
+            arguments.extend(["--config".into(), "net.offline=false".into()]);
         }
         for config in &neutralised.config {
             arguments.extend(["--config".into(), config.into()]);

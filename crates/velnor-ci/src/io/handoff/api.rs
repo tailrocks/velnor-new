@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::time::{Duration, Instant};
+
+use crate::handoff_pace::{EAGER_WINDOW, paced_delay};
 use std::fs::File;
 use std::path::Path;
 
@@ -139,6 +142,14 @@ impl RunApi {
 
     pub(super) fn remaining_requests(&self) -> Result<u64, CiError> {
         remaining_requests(&self.api)
+    }
+
+    pub(super) fn poll_pause(&self, round: u32, since: Instant) -> Duration {
+        let waited = since.elapsed();
+        let remaining = (waited < EAGER_WINDOW)
+            .then(|| self.remaining_requests().ok())
+            .flatten();
+        paced_delay(round, waited, remaining, super::jitter())
     }
 
     pub(super) fn artifacts(&self, name: Option<&str>) -> Result<Vec<Listed>, CiError> {

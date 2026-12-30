@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Seek, SeekFrom};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
@@ -10,12 +10,17 @@ use sha2::{Digest, Sha256};
 use tar::{Archive, Builder, EntryType, HeaderMode};
 
 use crate::error::CiError;
-use crate::handoff::{CARGO_TREES, EntryKind, Target, classify};
+use crate::handoff::{
+    CARGO_TREES, EntryKind, PUBLIC_ARCHIVES, REGISTRY_TREES, Target, classify, public_registry,
+};
 use crate::io::release_assets::hex;
+
+use super::public_archives;
 
 const MAX_BYTES: u64 = crate::handoff::MAX_COPY_BYTES;
 const MAX_ENTRIES: u64 = 2_000_000;
 const ATTEMPTS: u32 = 16;
+const COMPRESSION_LEVEL: i32 = 3;
 
 pub(super) fn anonymous_file(temp: &Path) -> Result<File, CiError> {
     for attempt in 0..ATTEMPTS {
@@ -71,10 +76,11 @@ pub(super) struct AssetFile<'a> {
 }
 
 pub(super) fn build(stage: &Path, assets: &[AssetFile<'_>], temp: &Path) -> Result<File, CiError> {
-    let mut builder = Builder::new(anonymous_file(temp)?);
+    let mut builder = Builder::new(compressor(temp)?);
     builder.mode(HeaderMode::Deterministic);
     builder.follow_symlinks(false);
     add_stage(&mut builder, stage)?;
+    add_public_archives(&mut builder, stage)?;
     for (index, asset) in assets.iter().enumerate() {
         builder
             .append_path_with_name(asset.file, format!("assets/{index}/{}", asset.name))
@@ -82,13 +88,36 @@ pub(super) fn build(stage: &Path, assets: &[AssetFile<'_>], temp: &Path) -> Resu
     }
     let mut file = builder
         .into_inner()
+        .and_then(zstd::stream::write::Encoder::finish)
         .map_err(|e| CiError::new(format!("cannot finish the bundle: {e}")))?;
     file.seek(SeekFrom::Start(0))
         .map_err(|e| CiError::new(format!("cannot rewind the bundle: {e}")))?;
     Ok(file)
 }
 
-fn add_stage(builder: &mut Builder<File>, stage: &Path) -> Result<(), CiError> {
+fn compressor(temp: &Path) -> Result<zstd::stream::write::Encoder<'static, File>, CiError> {
+    let fail = |e: io::Error| CiError::new(format!("cannot compress the bundle: {e}"));
+    let mut encoder = zstd::stream::write::Encoder::new(anonymous_file(temp)?, COMPRESSION_LEVEL)
+        .map_err(fail)?;
+    let workers = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
+    encoder
+        .multithread(u32::try_from(workers).unwrap_or(1))
+        .map_err(fail)?;
+    Ok(encoder)
+}
+
+fn add_public_archives<W: Write>(builder: &mut Builder<W>, stage: &Path) -> Result<(), CiError> {
+    let fail = |e: io::Error| CiError::new(format!("cannot list the public crate archives: {e}"));
+    let list = public_archives::list(&stage.join("registry/cache")).map_err(fail)?;
+    let mut header = tar::Header::new_gnu();
+    header.set_size(u64::try_from(list.len()).unwrap_or(u64::MAX));
+    header.set_mode(0o644);
+    builder
+        .append_data(&mut header, PUBLIC_ARCHIVES, list.as_bytes())
+        .map_err(fail)
+}
+
+fn add_stage<W: Write>(builder: &mut Builder<W>, stage: &Path) -> Result<(), CiError> {
     match fs::symlink_metadata(stage) {
         Ok(meta) if meta.is_dir() => {}
         Ok(_) => {
@@ -108,7 +137,15 @@ fn add_stage(builder: &mut Builder<File>, stage: &Path) -> Result<(), CiError> {
     for tree in CARGO_TREES {
         let directory = stage.join(tree);
         match fs::symlink_metadata(&directory) {
-            Ok(meta) if meta.is_dir() => add_tree(builder, &directory, tree)?,
+            Ok(meta) if meta.is_dir() => {
+                let public = REGISTRY_TREES.contains(&tree);
+                if public {
+                    builder
+                        .append_dir(tree, &directory)
+                        .map_err(|e| CiError::new(format!("cannot bundle {tree}: {e}")))?;
+                }
+                add_tree(builder, &directory, tree, public)?;
+            }
             Ok(_) => {
                 return Err(CiError::new(format!(
                     "{} is a symbolic link or not a directory",
@@ -127,7 +164,12 @@ fn add_stage(builder: &mut Builder<File>, stage: &Path) -> Result<(), CiError> {
     Ok(())
 }
 
-fn add_tree(builder: &mut Builder<File>, directory: &Path, name: &str) -> Result<(), CiError> {
+fn add_tree<W: Write>(
+    builder: &mut Builder<W>,
+    directory: &Path,
+    name: &str,
+    omit_public: bool,
+) -> Result<(), CiError> {
     let fail = |path: &Path, e: &dyn std::fmt::Display| {
         CiError::new(format!("cannot bundle {}: {e}", path.display()))
     };
@@ -141,13 +183,16 @@ fn add_tree(builder: &mut Builder<File>, directory: &Path, name: &str) -> Result
         let part = file_name
             .to_str()
             .ok_or_else(|| fail(&path, &"the name is not UTF-8"))?;
+        if omit_public && public_registry(part) {
+            continue;
+        }
         let child = format!("{name}/{part}");
         let meta = fs::symlink_metadata(&path).map_err(|e| fail(&path, &e))?;
         if meta.is_dir() {
             builder
                 .append_dir(&child, &path)
                 .map_err(|e| fail(&path, &e))?;
-            add_tree(builder, &path, &child)?;
+            add_tree(builder, &path, &child, false)?;
         } else if meta.is_file() {
             builder
                 .append_path_with_name(&path, &child)
@@ -181,7 +226,8 @@ pub(super) fn extract(
 ) -> Result<(), CiError> {
     let damaged =
         |e: &dyn std::fmt::Display| CiError::new(format!("the sealed bundle is damaged: {e}"));
-    let mut archive = Archive::new(&mut *reader);
+    let mut decoder = zstd::stream::read::Decoder::new(reader).map_err(|e| damaged(&e))?;
+    let mut archive = Archive::new(&mut decoder);
     let (mut bytes, mut count) = (0_u64, 0_u64);
     for entry in archive.entries().map_err(|e| damaged(&e))? {
         let mut entry = entry.map_err(|e| damaged(&e))?;
@@ -205,7 +251,7 @@ pub(super) fn extract(
         let destination = staged_path(staging, &target, assets);
         place(&mut entry, kind, &destination).map_err(|e| damaged(&e))?;
     }
-    io::copy(reader, &mut io::sink()).map_err(|e| damaged(&e))?;
+    io::copy(&mut decoder.take(MAX_BYTES), &mut io::sink()).map_err(|e| damaged(&e))?;
     Ok(())
 }
 

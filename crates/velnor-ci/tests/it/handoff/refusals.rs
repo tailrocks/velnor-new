@@ -156,7 +156,8 @@ fn crafted(
     build(&mut builder);
     let archive = builder.into_inner()?;
     let mut sealed = Vec::new();
-    seal_stream(&public, Cursor::new(archive), &mut sealed)?;
+    let compressed = zstd::encode_all(Cursor::new(archive), 0)?;
+    seal_stream(&public, Cursor::new(compressed), &mut sealed)?;
     Ok(sealed)
 }
 

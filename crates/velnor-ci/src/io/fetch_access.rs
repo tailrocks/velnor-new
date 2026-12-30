@@ -19,7 +19,9 @@ impl<'a> Access<'a> {
     pub(super) fn hint(self) -> &'static str {
         match self {
             Self::Token(_) => "",
-            Self::Anonymous => "the opened sources and the restored caches lack a dependency",
+            Self::Anonymous => {
+                "a private dependency is not in the opened sources or the restored caches, or a public download failed"
+            }
             Self::Offline => super::fetch::FORK_HINT,
         }
     }
