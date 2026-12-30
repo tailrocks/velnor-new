@@ -76,7 +76,12 @@ fn handoff_a_completed_job_gets_one_more_jobs_listing_and_no_copy_when_it_shows_
     f.world
         .server
         .set_steps("test-a", &[&format!("velnor-key {key}")], 2);
-    f.sealed()?;
+    let output = f.world.seal(
+        &f.sealer,
+        &recipients(&[("test-a", "test-a", 30, &[0])]),
+        &["--asset", &f.asset, "--queue-wait-minutes", "120"],
+    )?;
+    assert!(output.status.success(), "{}", stderr(&output));
     assert_eq!(f.world.server.count("jobs"), 2);
     assert!(!f.world.server.has_artifact("velnor-sources-test-a-1"));
     Ok(())
@@ -195,6 +200,7 @@ fn budget(
     remaining: u64,
     entries: &[(&str, &str, u32, &[usize])],
     hold_minutes: &str,
+    queue_wait_minutes: Option<&str>,
 ) -> Result<std::process::Output, Box<dyn std::error::Error>> {
     world.server.set_remaining(Some(remaining));
     let sealer = world.job("budget")?;
@@ -209,6 +215,9 @@ fn budget(
             "--hold-minutes",
             hold_minutes,
         ]);
+    if let Some(minutes) = queue_wait_minutes {
+        command.args(["--queue-wait-minutes", minutes]);
+    }
     run(&mut command)
 }
 
@@ -221,6 +230,7 @@ fn handoff_a_budget_too_low_for_the_expected_jobs_is_refused_and_a_long_timeout_
         100,
         &[("test-a", "test-a", 30, &[]), ("test-b", "test-b", 30, &[])],
         "0",
+        Some("120"),
     )?;
     assert!(!low.status.success());
     assert!(
@@ -228,7 +238,13 @@ fn handoff_a_budget_too_low_for_the_expected_jobs_is_refused_and_a_long_timeout_
         "{}",
         stderr(&low)
     );
-    let clamped = budget(&world, 280, &[("test-a", "test-a", 360, &[])], "0")?;
+    let clamped = budget(
+        &world,
+        280,
+        &[("test-a", "test-a", 360, &[])],
+        "0",
+        Some("120"),
+    )?;
     assert!(clamped.status.success(), "{}", stderr(&clamped));
     Ok(())
 }
@@ -240,12 +256,12 @@ fn handoff_the_budget_only_warns_when_the_remaining_requests_do_not_cover_the_ho
     for (remaining, hold_minutes, warns) in
         [(271, "0", false), (271, "30", true), (285, "30", false)]
     {
-        let output = budget(&world, remaining, jobs, hold_minutes)?;
+        let output = budget(&world, remaining, jobs, hold_minutes, Some("120"))?;
         assert!(output.status.success(), "{}", stderr(&output));
         let text = String::from_utf8_lossy(&output.stdout).into_owned();
         assert_eq!(text.starts_with("::warning::"), warns, "{text}");
     }
-    let too_low = budget(&world, 100, jobs, "30")?;
+    let too_low = budget(&world, 100, jobs, "30", Some("120"))?;
     assert!(!too_low.status.success());
     Ok(())
 }
@@ -259,11 +275,31 @@ fn handoff_a_budget_that_does_not_cover_queued_job_listings_is_refused() -> Test
         .iter()
         .map(|name| (name.as_str(), name.as_str(), 30, empty))
         .collect();
-    let eight = budget(&world, 1000, &entries[..8], "0")?;
+    let eight = budget(&world, 1000, &entries[..8], "0", Some("120"))?;
     assert!(eight.status.success(), "{}", stderr(&eight));
-    let nine = budget(&world, 1000, &entries, "0")?;
+    let nine = budget(&world, 1000, &entries, "0", Some("120"))?;
     assert!(!nine.status.success());
     let message = stderr(&nine);
     assert!(message.contains("1079"), "{message}");
+    Ok(())
+}
+
+#[test]
+fn handoff_a_budget_without_a_queue_floor_prices_only_the_recipient_timeout() -> TestResult {
+    let world = World::new("handoff-budget-no-queue-floor");
+    let names: Vec<String> = (0..8).map(|index| format!("test-{index}")).collect();
+    let empty: &[usize] = &[];
+    let entries: Vec<(&str, &str, u32, &[usize])> = names
+        .iter()
+        .map(|name| (name.as_str(), name.as_str(), 30, empty))
+        .collect();
+    let refused = budget(&world, 950, &entries, "0", Some("120"))?;
+    assert!(!refused.status.success());
+    let message = stderr(&refused);
+    assert!(message.contains("978"), "{message}");
+    let accepted = budget(&world, 950, &entries, "0", None)?;
+    assert!(accepted.status.success(), "{}", stderr(&accepted));
+    let text = String::from_utf8_lossy(&accepted.stdout);
+    assert!(text.contains("938"), "{text}");
     Ok(())
 }

@@ -20,7 +20,9 @@ fn no_two_field_tuples_encode_alike() {
 
 #[test]
 fn a_short_job_is_priced_for_the_time_it_may_wait_for_a_runner() {
-    assert_eq!(required_requests(&[5]), required_requests(&[360]));
+    assert_eq!(required_requests(&[5], 120), 271);
+    assert_eq!(required_requests(&[5], 0), 165);
+    assert_eq!(required_requests(&[360], 120), 271);
 }
 
 #[test]
@@ -47,7 +49,7 @@ fn a_queued_producer_is_seen_soon_and_long_waits_leave_requests_for_others() {
 
 #[test]
 fn a_long_deadline_cannot_price_a_run_out_of_the_hourly_budget() {
-    assert_eq!(required_requests(&[360]), 2 * (83 + 1) + 101 + 2);
+    assert_eq!(required_requests(&[360], 120), 2 * (83 + 1) + 101 + 2);
 }
 
 #[test]

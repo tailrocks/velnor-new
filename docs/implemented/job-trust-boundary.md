@@ -636,7 +636,9 @@ sealed copies are signed, so a compiling job can trust only what
    nothing is sealed to it. The deadline is per job, from the jobs API: while
    a selected job is queued, `private-sources` keeps waiting, up to that job's
    `timeout-minutes` (rendered by the generator next to the job key), and from
-   helper 0.1.144 for at least 120 minutes; once the
+   helper 0.1.144 for at least 120 minutes when the producer is GitHub-hosted
+   or `private_sources.hold = true` (`--queue-wait-minutes 120`); a self-hosted
+   producer without hold keeps only the job's `timeout-minutes`; once the
    job runs, it gives the job 15 minutes from its `started_at` to publish its key.
    A job that has no runner at the end of that wait is treated as lost.
    Polls back off exponentially with jitter, from 5 seconds doubling to a 60
@@ -742,7 +744,7 @@ polls do not fit, the step warns and the run goes on.
 Cost of a long-lived producer. Because the deadline follows each job's queue
 time, `private-sources` waits for keys for up to the longest
 `timeout-minutes` of a selected job plus 15 minutes, for example on a
-serialized pool (its own timeout is described under "Re-runs"). From helper 0.1.144 the queue allowance is at least 120 minutes, so that limit is at least 135, and it then also stays until the jobs that got
+serialized pool (its own timeout is described under "Re-runs"). From helper 0.1.144 the queue allowance is at least 120 minutes on a GitHub-hosted producer or one with `private_sources.hold = true`, so that limit is at least 135 there; a self-hosted producer without hold keeps the longest `timeout-minutes` plus 15, and a hold-enabled producer then also stays until the jobs that got
 a copy have ended (see "Re-runs"). It holds one runner for that time (a hosted one by default,
 which counts against the account's hosted concurrency and bills its minutes). At the backoff ceiling
 it polls about once a minute, at most two requests per poll. In the hold it reads
@@ -788,7 +790,8 @@ label spelling—unless `private_sources.hold = true`, on `ubuntu-slim` and in `
   because its failure must not fail the run.
 - The timeout of `private-sources` is `seal_minutes` (the longest recipient
   timeout, with its wait for earlier jobs, among all selected recipients, or
-  120 minutes from helper 0.1.144 when that is longer, plus 15 minutes for the
+  120 minutes from helper 0.1.144 when that is longer and the producer is
+  GitHub-hosted or `private_sources.hold = true`, plus 15 minutes for the
   key) without a hold. With a hold it is
   `max(seal_minutes, hold timeout)`, where `reserved = seal_minutes + 10` for
   the fetch and the uploads `+ 5` to spare, `--minutes` is the longest required
@@ -1018,15 +1021,19 @@ isolation than a fresh GitHub-hosted virtual machine:
   container escape, a privileged pod (Docker-in-Docker is one), a mounted
   container socket or a host path lets such a job read the App key and the
   signing key of a producer on the same node. Without a hold the producer ends
-  soon after its last copy, and a compiling job opens its copy before it runs
-  repository code, so the two hardly overlap in a run with one compiling job.
-  With a hold (helper 0.1.144; off by default when `private_sources.runner` is
-  configured, even with a GitHub-hosted label spelling, unless
-  `private_sources.hold = true`), the producer is alive for as long as the
-  compiling jobs run, so enabling it means assuming that such a job can always
-  meet a producer's keys on its node. A node pool that runs nothing but
-  producers removes this; without
-  one, the isolation between pods of one node is all that protects the keys.
+  after its last copy; a compiling job opens its copy before it runs repository
+  code, so with one compiling job the two hardly overlap. With several
+  recipients, one can run repository code while the producer waits for another
+  queued job, up to that job's `timeout-minutes` (120 minutes on a hosted
+  producer; a configured self-hosted runner without hold keeps the recipient
+  timeout). With a hold (helper 0.1.144; off by default when
+  `private_sources.runner` is configured, even with a GitHub-hosted label
+  spelling, unless `private_sources.hold = true`), the producer is alive for as
+  long as the compiling jobs run and keeps the 120-minute queue floor, so
+  enabling it means assuming that such a job can always meet a producer's keys
+  on its node. A node pool that runs nothing but producers removes this;
+  without one, the isolation between pods of one node is all that protects the
+  keys.
 - GitHub sends the job, with its secrets, to any runner that holds the label.
   Whoever can register such a runner for the repository receives the App key.
 - The fresh runner is only as clean as its image and its volumes. A tool cache

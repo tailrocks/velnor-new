@@ -16,8 +16,9 @@ const HOLD_JITTER_SECONDS: f64 = 5.0;
 const HOLD_UNKNOWN_AGE_MINUTES: u64 = 4;
 
 #[must_use]
-pub fn hold_reserve(timeouts: &[u32]) -> u64 {
-    (required_requests(timeouts) + HOLD_RESERVE_MARGIN).clamp(HOLD_LEAST_RESERVE, HOLD_MOST_RESERVE)
+pub fn hold_reserve(timeouts: &[u32], queue_minimum: u32) -> u64 {
+    (required_requests(timeouts, queue_minimum) + HOLD_RESERVE_MARGIN)
+        .clamp(HOLD_LEAST_RESERVE, HOLD_MOST_RESERVE)
 }
 
 #[must_use]

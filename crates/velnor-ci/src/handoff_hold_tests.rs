@@ -24,17 +24,23 @@ fn the_hold_polls_faster_while_many_requests_remain_and_slower_when_few_do() {
 
 #[test]
 fn the_hold_leaves_the_requests_that_another_hand_off_of_three_jobs_needs() {
-    assert_eq!(hold_reserve(&[60]), 400);
+    assert_eq!(required_requests(&[60], 120), 271);
+    assert_eq!(hold_reserve(&[60], 120), 400);
     let three = [60; 3];
-    assert_eq!(hold_reserve(&three), required_requests(&three) + 100);
+    assert_eq!(required_requests(&three, 120), 473);
+    assert_eq!(hold_reserve(&three, 120), 573);
+    assert_eq!(
+        hold_reserve(&three, 120),
+        required_requests(&three, 120) + 100
+    );
 }
 
 #[test]
 fn a_full_budget_gives_the_fast_pace_to_the_largest_run_that_fits() {
     let eight = [60; 8];
-    assert_eq!(hold_reserve(&eight), 600);
+    assert_eq!(hold_reserve(&eight, 120), 600);
     assert_eq!(
-        hold_delay(Some(990), hold_reserve(&eight), 0.0),
+        hold_delay(Some(990), hold_reserve(&eight, 120), 0.0),
         Duration::from_secs(15)
     );
 }

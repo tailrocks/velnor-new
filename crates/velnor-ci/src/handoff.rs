@@ -7,7 +7,6 @@ use std::time::Duration;
 pub const DOMAIN_TAG: &str = "velnor-private-sources-v1";
 pub const PRIVATE_SOURCES_JOB: &str = velnor_model::PRIVATE_SOURCES_JOB_NAME;
 pub const KEY_WAIT_MINUTES: u32 = 15;
-pub const QUEUE_WAIT_MINUTES: u32 = 120;
 pub const SEALED_FILE: &str = "sources.sealed";
 pub const SIGNATURE_FILE: &str = "sources.sig";
 pub const CARGO_TREES: [&str; 3] = ["git/db", "registry/index", "registry/cache"];
@@ -136,10 +135,10 @@ pub fn copy_wait_left(producer_started_at: i64, now: i64) -> Duration {
 }
 
 #[must_use]
-pub fn required_requests(timeouts: &[u32]) -> u64 {
+pub fn required_requests(timeouts: &[u32], queue_minimum: u32) -> u64 {
     let longest = timeouts
         .iter()
-        .map(|minutes| u64::from(queue_wait_minutes(*minutes) + KEY_WAIT_MINUTES))
+        .map(|minutes| u64::from((*minutes).max(queue_minimum) + KEY_WAIT_MINUTES))
         .max()
         .unwrap_or(0)
         .min(BUDGET_WINDOW_MINUTES);
@@ -208,16 +207,12 @@ pub enum Wait {
 }
 
 #[must_use]
-pub fn queue_wait_minutes(timeout_minutes: u32) -> u32 {
-    timeout_minutes.max(QUEUE_WAIT_MINUTES)
-}
-
-#[must_use]
 pub fn judge_consumer(
     state: &JobState,
     timeout_minutes: u32,
     waited_seconds: i64,
     now: i64,
+    queue_minimum: u32,
 ) -> Wait {
     match state {
         JobState::Finished { conclusion } => Wait::Lost(format!(
@@ -231,11 +226,11 @@ pub fn judge_consumer(
             ))
         }
         JobState::Queued
-            if waited_seconds >= i64::from(queue_wait_minutes(timeout_minutes)) * 60 =>
+            if waited_seconds >= i64::from(timeout_minutes.max(queue_minimum)) * 60 =>
         {
             Wait::Lost(format!(
                 "the job had no runner after {} minutes",
-                queue_wait_minutes(timeout_minutes)
+                timeout_minutes.max(queue_minimum)
             ))
         }
         _ => Wait::Keep,

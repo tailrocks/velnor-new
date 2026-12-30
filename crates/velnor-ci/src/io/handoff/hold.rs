@@ -98,7 +98,7 @@ pub(super) fn run(args: &SourcesHoldArgs) -> Result<String, CiError> {
         .iter()
         .map(|recipient| recipient.timeout_minutes)
         .collect();
-    let reserve = hold_reserve(&timeouts);
+    let reserve = hold_reserve(&timeouts, args.queue_wait_minutes);
     let api = RunApi::single_try_from_env()?;
     let attempt_started = if api.ctx.attempt > 1 {
         api.attempt_started_at().ok().flatten()

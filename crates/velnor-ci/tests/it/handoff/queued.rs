@@ -219,18 +219,29 @@ fn handoff_open_gives_up_when_a_queued_private_sources_starts_and_seals_nothing(
 
 #[test]
 fn handoff_a_job_waits_two_hours_or_its_longer_timeout_for_a_runner_before_it_is_lost() {
-    for (timeout, waited_minutes, lost) in [
-        (30, 31, false),
-        (30, 119, false),
-        (30, 120, true),
-        (180, 179, false),
-        (180, 180, true),
+    for (timeout, queue_minimum, waited_minutes, lost) in [
+        (30, 120, 31, false),
+        (30, 120, 119, false),
+        (30, 120, 120, true),
+        (30, 0, 29, false),
+        (30, 0, 31, true),
+        (30, 0, 119, true),
+        (180, 120, 179, false),
+        (180, 120, 180, true),
+        (180, 0, 179, false),
+        (180, 0, 180, true),
     ] {
-        let wait = judge_consumer(&JobState::Queued, timeout, waited_minutes * 60, 0);
+        let wait = judge_consumer(
+            &JobState::Queued,
+            timeout,
+            waited_minutes * 60,
+            0,
+            queue_minimum,
+        );
         assert_eq!(
             matches!(wait, Wait::Lost(_)),
             lost,
-            "{timeout} {waited_minutes}"
+            "{timeout} {queue_minimum} {waited_minutes}"
         );
     }
 }

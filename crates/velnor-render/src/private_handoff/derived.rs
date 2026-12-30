@@ -4,7 +4,7 @@
 use velnor_model::{HelperRelease, PrivateSources};
 
 use super::KEY_STEP;
-use super::hold::{Hold, Reruns, timeout_minutes};
+use super::hold::{Hold, Reruns, queue_wait_minutes, timeout_minutes};
 use super::producer::{Candidate, Guards, Name, any_selected, steps, tokened};
 use crate::rules::{RenderedJob, RenderedStep};
 
@@ -78,13 +78,20 @@ pub(crate) fn insert(jobs: &mut Vec<RenderedJob>, derived: Derived<'_>) {
         }
     }
     let runner = derived.sources.producer_runner();
+    let explicit_runner = derived.sources.runner.is_some();
+    let queue = queue_wait_minutes(
+        runner.as_str(),
+        Some(derived.helper),
+        derived.sources.hold,
+        explicit_runner,
+    );
     let hold = Hold::of(
         &candidates,
         runner.as_str(),
         Some(derived.helper),
         derived.reruns,
         derived.sources.hold,
-        derived.sources.runner.is_some(),
+        explicit_runner,
     );
     let mut all = derived.head;
     all.extend(steps(
@@ -95,6 +102,7 @@ pub(crate) fn insert(jobs: &mut Vec<RenderedJob>, derived: Derived<'_>) {
         Guards {
             checked: derived.checked,
             hold,
+            queue_wait_minutes: queue,
             ..Guards::default()
         },
     ));
@@ -110,7 +118,7 @@ pub(crate) fn insert(jobs: &mut Vec<RenderedJob>, derived: Derived<'_>) {
             ("pull-requests".to_owned(), "read".to_owned()),
         ],
         runs_on: runner.to_string(),
-        timeout_minutes: timeout_minutes(&candidates, Some(derived.helper), hold),
+        timeout_minutes: timeout_minutes(&candidates, queue, hold),
         steps: all,
         ..RenderedJob::default()
     };
