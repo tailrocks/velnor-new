@@ -1,6 +1,7 @@
 # jactionlint is the only workflow linter (hard decision 10)
 
-**Decision.** [jactionlint](https://github.com/jdx/jactionlint) replaces
+**Decision.** [jactionlint](https://github.com/jdx/jactionlint) (called
+[arbitre](https://arbitre.jdx.dev/v3-migration) from version 3) replaces
 actionlint completely. Every generated lint (the always-on `jactionlint` CI
 job, the release gates, candidate qualification and the staged validation
 before `generate` writes) runs the pinned jactionlint with the pinned
@@ -10,6 +11,21 @@ actionlint or runs both. The only knob is `[workflow.lint] profile`
 (`correctness` by default, so the security and policy rule groups are
 opt-in; `default`; `pedantic`). Findings are fixed in the generator, never
 ignored. Contract: [workflow lint contract](proposed/workflow-lint-contract.md).
+
+## Arbitre rename
+
+Upstream renamed jactionlint to arbitre at version 3. From
+helper 0.1.143, `velnor-gen` accepts `[[lint]] kind = "arbitre"`, which
+requires the `github:jdx/arbitre` pin and renders `# arbitre ignore=` comments
+in generated workflows when it is the only workflow linter. It also keeps
+`kind = "jactionlint"` for repositories pinned to version 2, and uses the old
+comments when that kind is configured too because arbitre 3 still reads them.
+Version 3 renames `.github/jactionlint.yaml` to `.github/arbitre.yaml`,
+`# jactionlint ignore=` to `# arbitre ignore=`, and `JACTIONLINT_*` variables
+to `ARBITRE_*`. The `jactionlint` kind stays until every consumer repository
+moves to `arbitre`; retiring it changes this decision and needs the owner's
+explicit approval. The rollout is tracked in
+[issue #4008](https://github.com/tailrocks/velnor-new/issues/4008).
 
 **Owner instruction (2026-10-22).** "we need to setup jactionlint for each
 project which is using github actions, make sure to add that support

@@ -7,7 +7,7 @@ use velnor_model::PREVIEW_WORKFLOW_PATH;
 use super::{FULL_CONDITION, TestResult, preview_tap_view, render_pair};
 use crate::job_trust_boundary::{secret_job_violations, violations};
 use crate::job_trust_boundary_helpers::command_layer_only;
-use crate::release_fixture::APP;
+use crate::release_fixture::{APP, RELEASE_HELPER_FLOOR};
 use crate::step_refs::{Callees, dangling_refs};
 use crate::yaml_tree::parse;
 
@@ -120,7 +120,7 @@ fn assert_token_confinement(notify_steps: &[Value], formulas: &[&str]) -> TestRe
 }
 
 pub(super) fn permissions_preflight_confinement_and_revoke() -> TestResult {
-    let floor = format!("0.1.{}", velnor_model::helper_gates::PREVIEW_HELPER.patch());
+    let floor = RELEASE_HELPER_FLOOR.to_owned();
     let toml = "family_tag = \"tools-v{{ version }}\"\nfamily_trigger = \"tag_push\"\nattest = true\n[[binaries]]\npackage = \"app\"\n[preview]\nkeep = 5\n[tap]\nrepo = \"acme/homebrew-tools\"\n";
     let view = preview_tap_view(&[APP], toml, &floor)?;
     let (preview_text, preview_doc, release_text, release_doc) = render_pair(&view)?;

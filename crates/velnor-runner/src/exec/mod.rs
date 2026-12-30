@@ -9,6 +9,7 @@ mod contexts;
 mod declared;
 mod encode;
 pub(crate) mod env_files;
+mod env_parse;
 mod evaluate;
 mod execute;
 mod facts;
@@ -23,6 +24,7 @@ mod preflight;
 pub(crate) mod private;
 mod shell;
 mod sink;
+mod spawn;
 mod step;
 mod step_info;
 mod timeout;
@@ -45,6 +47,7 @@ pub use inputs::Inputs;
 pub use job::run_job;
 pub(crate) use private::append;
 pub use sink::{LogSink, StdoutSink};
+pub(crate) use spawn::ExecSpec;
 pub use tool_cache::{TOOL_CACHE_VARIABLES, tool_cache_from_env};
 
 use crate::expr::ExprError;
@@ -116,6 +119,7 @@ pub struct StepRecord {
     pub outcome: StepResult,
     pub conclusion: StepResult,
     pub summary_path: Option<PathBuf>,
+    pub summary: Option<Vec<u8>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -161,6 +165,7 @@ pub struct JobRun {
     pub outputs: BTreeMap<String, String>,
     pub environment_url: Option<String>,
     pub annotations: Vec<Annotation>,
+    pub(crate) control: Option<std::sync::Arc<crate::job_path::ControlDir>>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -189,5 +194,11 @@ impl ExecError {
             context: context.into(),
             source,
         }
+    }
+}
+
+impl From<crate::job_path::PathError> for ExecError {
+    fn from(error: crate::job_path::PathError) -> Self {
+        Self::Invalid(error.to_string())
     }
 }

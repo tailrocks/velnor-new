@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{BaseExpiry, InputsCli, RepoPath, StepKind, WORKFLOW_PATH};
+use velnor_model::{BaseExpiry, InputsCli, LintSyntax, RepoPath, StepKind, WORKFLOW_PATH};
 use velnor_render::{MAX_RUN_CHARACTERS, render};
 
 use crate::facts::TestResult;
@@ -23,7 +23,7 @@ fn large_root_lists_use_short_commands_and_expression_safe_path_data() -> TestRe
                 own_target: None,
                 cli: InputsCli::Batched,
             },
-        ])?)
+        ])?, LintSyntax::Jactionlint)
         .map_err(|found| format!("{found:?}"))?;
         let yaml: serde_json::Value =
             serde_saphyr::from_str(files.get(&WORKFLOW_PATH).ok_or("no workflow")?)?;

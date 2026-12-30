@@ -35,7 +35,7 @@ fn below() -> String {
 }
 
 fn at() -> String {
-    version(MACHO_HELPER.patch())
+    version(MACHO_HELPER.patch().max(143))
 }
 
 fn pin(view: &mut RepoView, helper: &str) {
@@ -165,7 +165,7 @@ const NATIVE_RAW: &str =
 
 fn native_raw(private: bool, digest: bool) -> Result<RepoView, Box<dyn Error>> {
     let mut repo = release_view(&[APP], Some(NATIVE_RAW))?;
-    let helper = if private { "0.1.134".to_owned() } else { at() };
+    let helper = if private { "0.1.143".to_owned() } else { at() };
     let lock = LOCK.replace("0.1.81", &helper);
     let lock = if digest {
         lock

@@ -37,6 +37,7 @@ GROUP_HELPER	96	61067c17fc
 HELPER_MINIMUM	81	-
 HTTP_GIT_HELPER	116	974de6fae1
 IGNORED_COUNT_HELPER	86	-
+IMAGE_BUILDKIT_HELPER	144	-
 IMAGE_HELPER	116	1adc10de34
 IMAGE_OCI_HELPER	132	-
 IMAGE_WAKE_HELPER	140	-
@@ -90,7 +91,7 @@ SCOPED_LOCKS_HELPER	104	03507c96ce
 SECRET_PATTERNS_HELPER	129	-
 SHARED_RUNS_HELPER	111	6f9fabf5e1
 SOURCES_FETCH_HELPER	88	-
-SOURCES_HOLD_HELPER	143	-
+SOURCES_HOLD_HELPER	144	-
 SOURCES_QUEUE_HELPER	144	-
 SOURCES_RESTORED_ENV_HELPER	113	f5ced2b48c
 SPARSE_HINT_HELPER	103	-
@@ -233,6 +234,10 @@ rust-ci:image.bins	116	-
 rust-ci:image.context	116	-
 rust-ci:image.control_runner	116	-
 rust-ci:image.default_features	116	-
+rust-ci:image.docker_hub_pull	144	-
+rust-ci:image.docker_hub_pull.runner	144	-
+rust-ci:image.docker_hub_pull.token	144	-
+rust-ci:image.docker_hub_pull.username	144	-
 rust-ci:image.dockerfile	116	-
 rust-ci:image.features	116	-
 rust-ci:image.glibc	116	-
@@ -276,6 +281,7 @@ rust-ci:lint.id	89	330573ef6d
 rust-ci:lint.inputs	111	78cb5295bf
 rust-ci:lint.job	130	-
 rust-ci:lint.kind	89	330573ef6d
+rust-ci:lint.kind=arbitre	143	-
 rust-ci:lint.kind=generated-check	110	ef61950555
 rust-ci:lint.kind=secret-patterns	129	-
 rust-ci:lint.name	89	330573ef6d
@@ -298,6 +304,7 @@ rust-ci:pr_ci	88	e061b56eac
 rust-ci:private_sources	88	eb3f4deda4
 rust-ci:private_sources.app_id	88	eb3f4deda4
 rust-ci:private_sources.environment	125	4d1c3aee51
+rust-ci:private_sources.hold	144	-
 rust-ci:private_sources.private_key	88	eb3f4deda4
 rust-ci:private_sources.repositories	88	eb3f4deda4
 rust-ci:private_sources.runner	129	-

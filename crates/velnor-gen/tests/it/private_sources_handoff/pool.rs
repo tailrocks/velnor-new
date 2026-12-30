@@ -7,7 +7,7 @@ use std::error::Error;
 use velnor_gen::{GenerateError, PrivateSourcesRefusal, expected_files};
 use velnor_model::{RepoPath, RepoView, WORKFLOW_PATH};
 
-use super::hold::{HOLD, QUEUE, pinned};
+use super::hold::{BEFORE_HOLD, QUEUE, pinned};
 use super::{HANDOFF_SECTION, PRODUCER, ci_view, release_repo};
 use crate::facts::TestResult;
 use crate::yaml_tree::document;
@@ -100,7 +100,7 @@ fn a_producer_with_a_pool_of_its_own_or_on_a_hosted_label_is_accepted() -> TestR
 
 #[test]
 fn below_the_helper_that_waits_for_a_queued_producer_a_shared_pool_is_still_accepted() -> TestResult {
-    generated(ci(&config("", POOL))?, HOLD)??;
+    generated(ci(&config("", POOL))?, BEFORE_HOLD)??;
     Ok(())
 }
 
@@ -113,8 +113,8 @@ fn the_producer_may_run_as_long_as_a_short_job_may_wait_for_a_runner() -> TestRe
             .as_u64()
             .ok_or_else(|| "no timeout".into())
     };
-    let (before, after) = (timeout(HOLD)?, timeout(QUEUE)?);
-    let recipient = (before - KEY_WAIT - FETCH_UPLOAD_AND_MARGIN) / 2;
+    let (before, after) = (timeout(BEFORE_HOLD)?, timeout(QUEUE)?);
+    let recipient = before - KEY_WAIT;
     assert!(recipient < QUEUE_WAIT, "{before}");
     assert_eq!(after, QUEUE_WAIT + KEY_WAIT + recipient + FETCH_UPLOAD_AND_MARGIN);
     Ok(())

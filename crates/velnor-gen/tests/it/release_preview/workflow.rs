@@ -4,8 +4,8 @@
 use serde_json::Value;
 use velnor_gen::{GenerateError, expected_files};
 use velnor_model::{
-    CommitSha, HelperRelease, HelperVersion, Os, PREVIEW_WORKFLOW_PATH, Platform, RepoPath,
-    RunnerLabel, SelfHostedPools, Sha256,
+    CommitSha, HelperRelease, HelperVersion, LintSyntax, Os, PREVIEW_WORKFLOW_PATH, Platform,
+    RepoPath, RunnerLabel, SelfHostedPools, Sha256,
 };
 use velnor_release::{ReleaseFiles, ReleasePlan};
 use velnor_render::render_release_with_mise;
@@ -18,7 +18,7 @@ use crate::job_trust_boundary_helpers::{
     command_layer_only, field_references_secret, token_reference,
 };
 use crate::private_sources_handoff::HANDOFF_SECTION;
-use crate::release_fixture::APP;
+use crate::release_fixture::{APP, RELEASE_HELPER_FLOOR};
 use crate::step_refs::{Callees, dangling_refs};
 use crate::yaml_tree::{Node, document};
 
@@ -206,14 +206,14 @@ fn triggers_permissions_tokens_conditions_and_job_order() -> TestResult {
 fn private_sources_handoff_isolation_and_build_setup() -> TestResult {
     let bare_toml = "family_tag = \"tools-v{{ version }}\"\nattest = true\n[[binaries]]\npackage = \"app\"\ntarget = \"gnu\"\nplatforms = [\"linux-x64\", \"linux-arm64\"]\n[preview]\n";
     let mut bare_view = with_rust_ci(bare_toml, HANDOFF_SECTION)?;
-    pin_helper(&mut bare_view, &format!("0.1.{}", velnor_model::helper_gates::PREVIEW_HELPER.patch()));
+    pin_helper(&mut bare_view, RELEASE_HELPER_FLOOR);
     let (bare_text, _, _) = preview_files(&bare_view)?;
     let toml = format!(
         "family_tag = \"tools-v{{{{ version }}}}\"\nattest = true\n[[binaries]]\npackage = \"app\"\ntarget = \"gnu\"\nplatforms = [\"linux-x64\", \"linux-arm64\"]\nbuild_setup = \"{SCRIPT}\"\n[preview]\n"
     );
     let mut view = with_rust_ci(&toml, HANDOFF_SECTION)?;
     view.tracked_paths.insert(RepoPath::new(SCRIPT)?);
-    pin_helper(&mut view, &format!("0.1.{}", velnor_model::helper_gates::PREVIEW_HELPER.patch()));
+    pin_helper(&mut view, RELEASE_HELPER_FLOOR);
     let (text, json, _) = preview_files(&view)?;
     let jobs = json["jobs"].as_object().ok_or("no jobs")?;
     assert!(jobs.contains_key(PRODUCER));
@@ -376,6 +376,7 @@ fn self_hosted_pools_move_eligible_preview_jobs_and_refuse_only_mode() -> TestRe
         None,
         (None, Some(pools)),
         tools.as_ref(),
+        LintSyntax::Jactionlint,
     )
     .map_err(GenerateError::Rules)?;
     let preview = rendered

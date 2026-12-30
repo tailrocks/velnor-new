@@ -91,7 +91,12 @@ fn release_yml_runs_every_job_after_the_gate_only_when_it_is_ready_on_a_push() -
         assert_eq!(gate_id, "gate");
         assert_eq!(
             conjuncts(gate),
-            BTreeSet::from([PUSH.to_owned(), NOT_CANCELLED.to_owned(), DEFAULT_BRANCH.to_owned()])
+            BTreeSet::from([
+                PUSH.to_owned(),
+                NOT_CANCELLED.to_owned(),
+                DEFAULT_BRANCH.to_owned(),
+                NEWEST.to_owned()
+            ])
         );
         for (id, job) in &all[1..] {
             assert!(
@@ -101,17 +106,15 @@ fn release_yml_runs_every_job_after_the_gate_only_when_it_is_ready_on_a_push() -
                     .contains(&"gate"),
                 "{id}"
             );
-            let mut want =
-                BTreeSet::from([
-                    READY.to_owned(),
-                    PUSH.to_owned(),
-                    NOT_CANCELLED.to_owned(),
-                    DEFAULT_BRANCH.to_owned(),
-                ]);
-            if *id == "release-pr" {
-                want.insert(NEWEST.to_owned());
-            }
+            let mut want = BTreeSet::from([
+                READY.to_owned(),
+                PUSH.to_owned(),
+                NOT_CANCELLED.to_owned(),
+                DEFAULT_BRANCH.to_owned(),
+                NEWEST.to_owned(),
+            ]);
             if *id == "finalize" {
+                assert!(conjuncts(job).is_superset(&want), "{id}: {:?}", conjuncts(job));
                 continue;
             }
             if !matches!(*id, "release-pr" | "tag") {
@@ -159,18 +162,7 @@ fn release_yml_gate_checks_the_commit_ci_ran_on_and_exports_ready() -> TestResul
 }
 
 #[test]
-fn release_yml_tag_does_not_wait_for_the_newest_commit_in_any_shape() -> TestResult {
-    for (text, tree) in [app()?, two_roots()?, two_binaries()?, dashed()?] {
-        let tag = tree.at(&["jobs", "tag"]).ok_or("no tag")?;
-        assert!(!conjuncts(tag).contains(NEWEST));
-        assert!(conjuncts(tag).contains(READY));
-        assert!(text.contains(NEWEST));
-    }
-    Ok(())
-}
-
-#[test]
-fn release_yml_release_pr_checks_out_the_verified_commit_and_runs_only_while_it_is_newest()
+fn release_yml_release_pr_checks_out_the_verified_commit_and_waits_for_the_scheduled_commit_and_the_live_tip()
 -> TestResult {
     for (_, tree) in [app()?, two_roots()?] {
         let pr = tree.at(&["jobs", "release-pr"]).ok_or("no release-pr")?;
@@ -180,9 +172,32 @@ fn release_yml_release_pr_checks_out_the_verified_commit_and_runs_only_while_it_
                 .and_then(Node::text),
             Some("${{ github.event.workflow_run.head_sha }}")
         );
-        assert!(conjuncts(pr).contains(NEWEST));
+        let condition = pr.get("if").and_then(Node::text).ok_or("no condition")?;
+        assert!(condition.contains(READY), "{condition}");
+        assert_eq!(condition.matches(NEWEST).count(), 1, "{condition}");
+        let all = steps(pr);
+        let newest = all
+            .iter()
+            .position(|step| step.get("id").and_then(Node::text) == Some("newest"))
+            .ok_or("no newest step")?;
+        assert!(all.len() > newest + 1, "no step after newest");
+        for step in &all[newest + 1..] {
+            if step.get("run").and_then(Node::text) == Some("velnor-ci revoke-token") {
+                assert_eq!(
+                    step.get("if").and_then(Node::text),
+                    Some("${{ always() && steps.app.outputs.token != '' }}"),
+                    "{step:?}"
+                );
+                continue;
+            }
+            assert_eq!(
+                step.get("if").and_then(Node::text),
+                Some("${{ steps.newest.outputs.newest == 'true' }}"),
+                "{step:?}"
+            );
+        }
         let tag = tree.at(&["jobs", "tag"]).ok_or("no tag")?;
-        assert!(!conjuncts(tag).contains(NEWEST));
+        assert!(conjuncts(tag).contains(NEWEST));
     }
     Ok(())
 }

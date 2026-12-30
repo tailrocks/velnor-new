@@ -61,13 +61,13 @@ impl Action {
             Self::Checkout => &["persist-credentials"],
             Self::Mise => &["cache", "cache_save"],
             Self::AttestBuildProvenance => &["push-to-registry"],
+            Self::MrBoxington => &["restore-generated-files"],
             Self::UploadArtifact
             | Self::DownloadArtifact
             | Self::Cache
             | Self::CacheRestore
             | Self::CacheSave
             | Self::GithubScript
-            | Self::MrBoxington
             | Self::DockerLogin
             | Self::DockerBuildPush
             | Self::CreateGithubAppToken => &[],

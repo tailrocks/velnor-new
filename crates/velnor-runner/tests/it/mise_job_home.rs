@@ -6,7 +6,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Child;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 
 use crate::exec_support::Ran;
 use crate::mise_server::Server;
@@ -96,8 +96,10 @@ impl World {
 
     pub(crate) fn configure_job_double(&self, settings: &[(&str, &str)]) -> Result<()> {
         let directory = self.job_binary_dir();
-        std::fs::create_dir_all(directory.join("tool-bin")).context("create the job bin")?;
-        let mut body = format!("CALLS={}\n", self.calls_dir().display());
+        std::fs::create_dir_all(&directory).context("create the job binary directory")?;
+        let toolbin = self.home().join(".local/share/mise/tool-bin");
+        std::fs::create_dir_all(&toolbin).context("create the job bin")?;
+        let mut body = format!("CALLS={}\nTOOLBIN_IN_DATA=1\n", self.calls_dir().display());
         for (key, value) in settings {
             let _ = writeln!(body, "{key}={value}");
         }
@@ -110,11 +112,93 @@ impl World {
     }
 
     pub(crate) fn start_downloading(&self, job: &Path, server: &Server) -> Result<Child> {
+        self.start_downloading_with(job, server, &[])
+    }
+
+    pub(crate) fn start_downloading_with(
+        &self,
+        job: &Path,
+        server: &Server,
+        extra: &[(&str, &str)],
+    ) -> Result<Child> {
         let digest = double_digest()?;
-        self.start(job, &[(BASE_URL, &server.base()), (DIGEST, &digest)])
+        let base = server.base();
+        let mut env = vec![(BASE_URL, base.as_str()), (DIGEST, digest.as_str())];
+        env.extend_from_slice(extra);
+        self.start(job, &env)
     }
 
     pub(crate) fn run_with_pinned_digest(&self, job: &Path, server: &Server) -> Result<Ran> {
         self.run(job, &[(BASE_URL, &server.base())])
+    }
+}
+
+pub(crate) fn escape_refusal(link: &Path) -> String {
+    format!(
+        "mise policy: {} leads out of the job's tools store; refusing to install through it",
+        link.display()
+    )
+}
+
+pub(crate) fn link_refusal(path: &Path) -> String {
+    format!(
+        "mise policy: {} is a link or not a directory; refusing to install through it",
+        path.display()
+    )
+}
+
+pub(crate) fn untouched(world: &World, ran: &Ran) -> Result<()> {
+    let outside = world.outside()?;
+    ensure!(
+        !world.install_ran(),
+        "mise install ran: {:?}",
+        world.mise_calls()
+    );
+    ensure!(
+        tree(&outside)?.len() == 1,
+        "the outside directory changed: {:?}\n{}",
+        tree(&outside)?,
+        ran.stdout
+    );
+    Ok(())
+}
+
+impl World {
+    pub(crate) fn installs(&self) -> PathBuf {
+        self.home().join(".local/share/mise/installs")
+    }
+
+    pub(crate) fn outside(&self) -> Result<PathBuf> {
+        let outside = self.root.join("outside");
+        std::fs::create_dir_all(&outside).context("create the outside directory")?;
+        Ok(outside)
+    }
+
+    pub(crate) fn arm_hooks(&self, hooks: &[(&str, &str)]) -> Result<()> {
+        let mut settings = Vec::new();
+        for (subcommand, body) in hooks {
+            let script = self.root.join(format!("hook-{subcommand}.sh"));
+            std::fs::write(&script, format!("#!/bin/sh\nset -e\n{body}\n"))
+                .context("write a mise double hook")?;
+            settings.push((format!("HOOK_{subcommand}"), script.display().to_string()));
+        }
+        let pairs: Vec<(&str, &str)> = settings
+            .iter()
+            .map(|(key, value)| (key.as_str(), value.as_str()))
+            .collect();
+        self.configure_job_double(&pairs)
+    }
+
+    pub(crate) fn arm_probe(&self) -> Result<()> {
+        self.arm_hooks(&[(
+            "install",
+            "mkdir -p \"$MISE_DATA_DIR/installs\"\n: > \"$MISE_DATA_DIR/installs/probe\"",
+        )])
+    }
+
+    pub(crate) fn install_ran(&self) -> bool {
+        self.calls()
+            .iter()
+            .any(|call| call.argv.starts_with("install"))
     }
 }

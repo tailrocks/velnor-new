@@ -30,6 +30,13 @@ fn mise_action_installs_the_mbx_provider_into_the_job_when_routing_is_declared()
     let server = Server::serve(Reply::Body(double_bytes()?))?;
     let job = world.only_first_step(&job_fixture("mise_action_ok"))?;
     let job = world.with_input(&job, "install_args", "rust")?;
+    let job = world.with_trailing_scripts(
+        &job,
+        &[serde_json::json!({
+            "type": 0,
+            "lit": "d=$(printf '%s\\n' \"$PATH\" | tr ':' '\\n' | grep '/command-wrappers/bin$' | head -n1)\ntest -n \"$d\" && test -f \"$d/cargo\" && test -x \"$d/cargo\" && echo shim-ok"
+        })],
+    )?;
     let ran = world.run_downloading(&job, &server)?;
     ensure!(ran.has_line("job succeeded"), "{}", ran.stdout);
     ensure!(
@@ -37,8 +44,11 @@ fn mise_action_installs_the_mbx_provider_into_the_job_when_routing_is_declared()
         "{:?}",
         world.mise_calls()
     );
-    let shim = world.temp().join("command-wrappers/bin/cargo");
-    ensure!(shim.is_file(), "no cargo shim at {}", shim.display());
+    ensure!(
+        ran.has_line("shim-ok"),
+        "no cargo shim on PATH: {}",
+        ran.stdout
+    );
     Ok(())
 }
 
@@ -53,10 +63,6 @@ fn mise_action_refuses_routing_when_the_sealed_store_has_no_mbx_provider() -> Re
     assert_failed(
         &ran,
         &format!("{MISSING} ({})", world.pinned_mbx_root().display()),
-    );
-    ensure!(
-        !world.temp().join("command-wrappers").exists(),
-        "a cargo shim was written"
     );
     Ok(())
 }
@@ -75,10 +81,6 @@ fn mise_action_refuses_routing_when_real_mise_has_no_mbx_in_the_sealed_store() -
         ran.stdout
     );
     ensure!(ran.has_line("job failed"), "{}", ran.stdout);
-    ensure!(
-        !world.temp().join("command-wrappers").exists(),
-        "a cargo shim was written"
-    );
     Ok(())
 }
 
@@ -100,10 +102,6 @@ fn mise_action_does_not_route_an_empty_wrappers_table() -> Result<()> {
         world.mise_installs() == vec!["argv=install --locked rust"],
         "{:?}",
         world.mise_calls()
-    );
-    ensure!(
-        !world.temp().join("command-wrappers").exists(),
-        "a cargo shim was written"
     );
     let calls = world.calls();
     let received = String::from_utf8(calls[0].files["mise.toml"].clone())?;

@@ -155,13 +155,6 @@ fn memory_covering_only_pair_and_reserve_is_rejected_by_both_paths() {
     assert_eq!(recovery_admits(available), Some(false));
 }
 
-pub(in crate::launch) fn permit_for_test(
-    engine_id: &str,
-    root_digest: &str,
-) -> Option<StartPermit> {
-    observation_for(required()? + GIB, engine_id, root_digest)?.into_start_permit(budget()?)
-}
-
 pub(crate) fn permit_for_test_with_sample(
     engine_id: &str,
     root_digest: &str,

@@ -12,6 +12,8 @@ pub(crate) const DOWNLOAD: &str = "https://github.com/jdx/jactionlint/releases/d
 pub(crate) const API: &str = "https://api.github.com/repos/jdx/jactionlint/releases/assets/";
 const NODE_SOURCES: &str =
     "https://nodejs.org/dist/, https://unofficial-builds.nodejs.org/download/release/";
+const BUN_DOWNLOAD: &str = "https://github.com/oven-sh/bun/releases/download/";
+const BUN_API: &str = "https://api.github.com/repos/oven-sh/bun/releases/assets/";
 pub(crate) const LINUX: &str = "\"platforms.linux-x64\"";
 
 pub(crate) fn locked(key: &str, backend: &str, platform: &str, fields: &str) -> String {
@@ -130,6 +132,13 @@ fn mise_action_refuses_a_lock_url_on_a_core_or_unsourced_backend() -> Result<()>
             "core:node",
             &format!("url_api = \"{api_evil}\""),
             outside("url_api", api_evil, "node", ""),
+        ),
+        case(
+            "core bun with another repository url_api",
+            "bun",
+            "core:bun",
+            &format!("url_api = \"{api_evil}\""),
+            outside("url_api", api_evil, "bun", BUN_API),
         ),
         case(
             "core tool without a source",
@@ -260,16 +269,20 @@ fn mise_action_refuses_a_lock_url_in_an_unusual_place_or_shape() -> Result<()> {
 fn mise_action_accepts_lock_urls_under_the_release_source_of_each_backend() -> Result<()> {
     let node = "https://nodejs.org/dist/v26.13.1/node-v26.13.1-linux-x64.tar.gz";
     let musl = "https://unofficial-builds.nodejs.org/download/release/v26.13.1/node-v26.13.1-linux-x64-musl.tar.gz";
+    let bun = format!("{BUN_DOWNLOAD}bun-v1.5.0/bun-linux-x64.zip");
+    let bun_api = format!("{BUN_API}900958804");
     let fields = format!("url = \"{DOWNLOAD}v2.6.0/j.tgz\"\nurl_api = \"{API}7\"");
+    let bun_fields = format!("url = \"{bun}\"\nurl_api = \"{bun_api}\"");
     let lock = [
         locked("jactionlint", JACTIONLINT, LINUX, &fields),
+        locked("bun", "core:bun", LINUX, &bun_fields),
         locked("node", "core:node", LINUX, &format!("url = \"{node}\"")),
         locked("node", "core:node", LINUX, &format!("url = \"{musl}\"")),
     ]
     .concat();
     let world = World::new()?;
     world.install_mise()?;
-    let tools = "[tools]\njactionlint = \"2.6.0\"\nnode = \"26.13.1\"\n";
+    let tools = "[tools]\njactionlint = \"2.6.0\"\nbun = \"1.5.0\"\nnode = \"26.13.1\"\n";
     world.init_workspace_with_lock(&format!("{HEAD}{tools}"), &lock)?;
     let ran = world.run(&job_fixture("mise_action_ok"), &[])?;
     assert!(ran.has_line("job succeeded"), "{}", ran.stdout);

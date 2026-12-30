@@ -7,8 +7,9 @@ use std::path::Path;
 
 use rustix::fs::{Mode, fchmod};
 
-use super::super::binary::nofollow::{create_below, create_file, remove_file, rename_within};
+use super::super::binary::nofollow::{create_below_at, create_file, remove_file, rename_within};
 use crate::exec::ExecError;
+use crate::job_path::PinnedTemp;
 
 const STAGED: &str = "cargo.staged";
 const SHIM: &str = "cargo";
@@ -30,11 +31,23 @@ fn stage(directory: &OwnedFd, shown: &Path, script: &str) -> Result<(), ExecErro
 }
 
 pub(super) async fn publish(
-    temp: &Path,
+    temp: &PinnedTemp,
     directory: &Path,
     script: String,
 ) -> Result<(), ExecError> {
-    let opened = create_below(temp, directory, Mode::from_raw_mode(0o755)).await?;
+    let relative = directory.strip_prefix(temp.control_shown()).map_err(|_| {
+        ExecError::Invalid(format!(
+            "mise policy: {} is outside {}",
+            directory.display(),
+            temp.control_shown().display()
+        ))
+    })?;
+    let opened = create_below_at(
+        temp.control_dir(),
+        temp.control_shown(),
+        relative,
+        Mode::from_raw_mode(0o755),
+    )?;
     let shown = directory.to_path_buf();
     tokio::task::spawn_blocking(move || stage(&opened, &shown, &script))
         .await

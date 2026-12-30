@@ -45,6 +45,9 @@ pub(super) async fn admit_positive_offer(
     .await?
     {
         PositiveOfferAuthorization::Deferred(authorized) => authorized,
+        PositiveOfferAuthorization::OwnedInFlight(authorized) => {
+            return Ok(PositiveAdmission::OwnedInFlight(authorized));
+        }
         PositiveOfferAuthorization::TerminalNoAcquire(receipt) => {
             return Ok(PositiveAdmission::KnownNoAcquire(receipt));
         }

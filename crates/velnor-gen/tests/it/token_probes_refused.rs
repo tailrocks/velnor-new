@@ -30,7 +30,7 @@ fn bases() -> Result<Vec<(String, Value)>, Box<dyn Error>> {
     Ok(vec![
         (String::from("tag"), only(&release, "tag")),
         (String::from("release-pr"), only(&release, "release-pr")),
-        (String::from("build-app-linux-x64"), only(&release, "build-app-linux-x64")),
+        (String::from("private-sources"), only(&release, "private-sources")),
         (String::from("private-sources"), only(&handoff, "private-sources")),
         (String::from("image private-sources"), only(&image, "private-sources")),
     ])

@@ -23,6 +23,7 @@ const REPRODUCIBLE: &str = "--sort=name --mtime=@0 --owner=0 --group=0 --numeric
 const DEFAULT: &str = "[[binaries]]\npackage = \"app\"\n";
 const SIDECARS: &str = "[[binaries]]\npackage = \"app\"\nchecksum_files = \"sha256\"\n";
 const HOST: &str = "[[binaries]]\npackage = \"app\"\nplatforms = [\"macos-arm64\", \"linux-x64\"]\nattest = true\nmacos_runner = true\nchecksum_files = \"sha256\"\nbins = [{ bin = \"rg\" }]\ninclude = [\"LICENSE\", \"NOTICE\"]\n";
+const GH: &str = "\"$RUNNER_TEMP/gh_2.104.0_linux_amd64/bin/gh\" attestation verify ";
 
 fn archive(triple: &str) -> String {
     format!("app-{triple}.tar.gz")
@@ -46,8 +47,7 @@ fn verified(tree: &Node) -> Result<BTreeSet<String>, Box<dyn Error>> {
     Ok(runs(job(tree, "verify-app")?)
         .into_iter()
         .filter_map(|run| {
-            run.split(" -- gh attestation verify ")
-                .nth(1)?
+            run.strip_prefix(GH)?
                 .split(' ')
                 .next()
                 .map(|path| path.trim_start_matches("dist/").to_owned())

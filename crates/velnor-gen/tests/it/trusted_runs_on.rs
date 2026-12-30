@@ -5,6 +5,8 @@ use velnor_render::{
     RenderedJob, RenderedStep, RenderedTrusted, RenderedWorkflow, render_workflow,
 };
 
+use velnor_model::LintSyntax;
+
 use crate::facts::TestResult;
 use crate::rules::plan;
 use crate::trusted_events::{FORK_RUNNER, NORMAL, TRUSTED, events, runs_on};
@@ -24,7 +26,8 @@ fn rendered(job: RenderedJob) -> Result<String, Box<dyn std::error::Error>> {
             ..job
         }],
     };
-    let files = render_workflow(&plan(Vec::new())?, &workflow).map_err(|v| format!("{v:?}"))?;
+    let files = render_workflow(&plan(Vec::new())?, &workflow, LintSyntax::Jactionlint)
+        .map_err(|v| format!("{v:?}"))?;
     let text = files.values().next().ok_or("workflow missing")?;
     let yaml: serde_json::Value = crate::yaml_tree::document(text)?;
     Ok(yaml["jobs"]["build"]["runs-on"]

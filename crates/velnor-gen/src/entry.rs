@@ -38,6 +38,7 @@ fn traced_over(
     on_disk: &BTreeMap<RepoPath, Vec<u8>>,
 ) -> Result<Generated, GenerateError> {
     let facts = velnor_rust::detect(view)?;
+    let syntax = facts.config.lint_syntax();
     let excluded = velnor_rust::excluded_lock_findings(view)?;
     if let Some(finding) = excluded.iter().find(|finding| finding.refusal) {
         return Err(GenerateError::ExcludedLockRun(finding.clone()));
@@ -64,7 +65,8 @@ fn traced_over(
     if files.contains_key(&velnor_model::WORKFLOW_PATH) {
         trusted.insert(
             velnor_model::WORKFLOW_PATH,
-            velnor_render::trusted_workflow_steps(&plan, mise).map_err(GenerateError::Rules)?,
+            velnor_render::trusted_workflow_steps(&plan, mise, syntax)
+                .map_err(GenerateError::Rules)?,
         );
     }
     let release_notes = if let Some(helper) = helper {
@@ -84,7 +86,7 @@ fn traced_over(
         )?;
         files.extend(reusable);
         if let Some(runner) = &cleanup_runner
-            && let Some(cleanup) = velnor_render::delta_cleanup(helper, &plan.name, runner)
+            && let Some(cleanup) = velnor_render::delta_cleanup(helper, &plan.name, runner, syntax)
         {
             files.insert(velnor_render::DELTA_CLEANUP_PATH, cleanup);
         }
@@ -92,7 +94,7 @@ fn traced_over(
         files.extend(release.files);
         trusted.extend(release.trusted);
         files.extend(crate::homebrew::homebrew_workflow(
-            view, helper, &files, on_disk, mise,
+            view, helper, &files, on_disk, mise, syntax,
         )?);
         let image = crate::image::image_workflow(view, &facts, helper, &files, mise)?;
         files.extend(image.files);

@@ -241,3 +241,92 @@ fn handoff_hold_with_only_a_minute_of_its_job_outlasts_a_failed_first_listing() 
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
     Ok(())
 }
+
+#[test]
+fn handoff_hold_ignores_recipient_jobs_carried_over_from_an_earlier_attempt() -> TestResult {
+    let world = World::new("handoff-hold-carried-over");
+    world.server.rerun(&[], &minutes_ago(5));
+    world.server.set_job(
+        "Test A",
+        "completed",
+        Some("success"),
+        Some(&minutes_ago(1)),
+    );
+    world.server.set_job(
+        "Test B",
+        "completed",
+        Some("failure"),
+        Some(&minutes_ago(10)),
+    );
+    let before = world.server.count("jobs");
+    let output = hold(&world, &two(), "5")?;
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(
+        text.contains("Every job that got a copy has ended without a failure"),
+        "{text}"
+    );
+    assert!(!text.contains("::warning"), "{text}");
+    assert_eq!(world.server.count("jobs") - before, 1);
+    assert_eq!(world.server.count("attempt"), 1);
+    Ok(())
+}
+
+#[test]
+fn handoff_hold_still_fails_on_a_current_attempt_failure_beside_a_carried_over_one() -> TestResult {
+    let world = World::new("handoff-hold-current-failure");
+    world.server.rerun(&[], &minutes_ago(5));
+    world.server.set_job(
+        "Test A",
+        "completed",
+        Some("failure"),
+        Some(&minutes_ago(1)),
+    );
+    world.server.set_job(
+        "Test B",
+        "completed",
+        Some("failure"),
+        Some(&minutes_ago(10)),
+    );
+    let output = hold(&world, &two(), "5")?;
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    let message = stderr(&output);
+    assert!(message.contains("Test A"), "{message}");
+    assert!(!message.contains("Test B"), "{message}");
+    Ok(())
+}
+
+#[test]
+fn handoff_hold_treats_no_attempt_metadata_as_no_carried_over_jobs() -> TestResult {
+    let world = World::new("handoff-hold-no-metadata");
+    world.server.rerun(&[], "");
+    world.server.set_job(
+        "Test A",
+        "completed",
+        Some("success"),
+        Some(&minutes_ago(1)),
+    );
+    world.server.set_job(
+        "Test B",
+        "completed",
+        Some("failure"),
+        Some(&minutes_ago(10)),
+    );
+    let output = hold(&world, &two(), "5")?;
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    let message = stderr(&output);
+    assert!(message.contains("Test B"), "{message}");
+    assert_eq!(world.server.count("attempt"), 1);
+    Ok(())
+}
+
+#[test]
+fn handoff_hold_reads_attempt_metadata_only_above_attempt_one() -> TestResult {
+    let world = World::new("handoff-hold-attempt-one");
+    ended(&world, "Test A", Some("success"));
+    ended(&world, "Test B", Some("success"));
+    let output = hold(&world, &two(), "5")?;
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(world.server.count("attempt"), 0);
+    Ok(())
+}

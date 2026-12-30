@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeMap;
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::js_text;
 use crate::exec::ExecError;
-use crate::expr::glob::{DirLinks, Hidden, PatternSet, WalkOptions};
+use crate::expr::glob::{DirLinks, GlobError, Hidden, PatternSet, WalkOptions};
+use crate::job_path::JobRoots;
 
 #[derive(Debug)]
 pub(super) struct Found {
@@ -23,16 +23,15 @@ struct Root {
 }
 
 impl Root {
-    fn of(components: &[String]) -> Self {
+    fn of(components: &[String], within: &JobRoots) -> Self {
         let lexical = components
             .iter()
             .fold(PathBuf::from("/"), |path, name| path.join(name));
-        let real = match (lexical.parent(), lexical.file_name()) {
-            (Some(parent), Some(name)) => {
-                fs::canonicalize(parent).map_or_else(|_| lexical.clone(), |real| real.join(name))
-            }
-            _ => lexical.clone(),
-        };
+        let real = within
+            .slot(&lexical, false)
+            .ok()
+            .flatten()
+            .map_or_else(|| lexical.clone(), |slot| slot.real);
         Self { lexical, real }
     }
 
@@ -94,27 +93,42 @@ pub(super) fn find(
     workspace: &Path,
     home: Option<&Path>,
     input: &str,
+    within: &JobRoots,
     stop: &AtomicBool,
 ) -> Result<Found, ExecError> {
-    let lines: Vec<String> = input
+    let declared: Vec<&str> = input
         .lines()
         .map(js_text::trim)
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .collect();
+    let lines: Vec<String> = declared
+        .iter()
         .map(|line| anchored(workspace, home, line))
         .collect::<Result<_, _>>()?;
     let invalid = |error: &dyn std::fmt::Display| ExecError::Invalid(error.to_string());
     let patterns = PatternSet::new(Path::new("/"), home, lines.iter().map(String::as_str))
         .map_err(|error| invalid(&error))?;
-    let roots: Vec<Root> = patterns.roots().iter().map(|root| Root::of(root)).collect();
+    let roots: Vec<Root> = patterns
+        .roots()
+        .iter()
+        .map(|root| Root::of(root, within))
+        .collect();
     let options = WalkOptions {
         links: DirLinks::Follow,
         hidden: Hidden::Skip,
         stop: Some(stop),
+        within: Some(within),
     };
     let mut named = BTreeMap::new();
     let mut walk = patterns.walk_following(Path::new("/"), options);
     for file in walk.by_ref() {
-        let walked = file.map_err(|error| invalid(&error))?;
+        let walked = file.map_err(|error| match error {
+            GlobError::Outside(reason) => ExecError::Invalid(format!(
+                "the path input '{}' reaches {reason}",
+                declared.join("', '")
+            )),
+            other => invalid(&other),
+        })?;
         named.insert(roots[walked.root].named(&walked.path), walked.path);
     }
     if stop.load(Ordering::Relaxed) {

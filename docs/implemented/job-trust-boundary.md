@@ -112,8 +112,9 @@ anywhere in the job, or a change to the workflow header or a needed job, returns
 and an exception whose job no longer has a violation of its class is stale and fails. The exception table is
 `job_trust_boundary_job_exceptions.rs`; one entry is `(workflow, job, class, reason, shape)` with the class
 `token`, `write` or `secret`. The three copies of `tag-ruleset-drift.yml` share one shape file. The three
-copies of `qualification.yml` share one shape file except `mbx-cache-write-hosted`, whose repository copy
-is recorded separately from the two samples.
+copies of `qualification.yml` share one shape file except `mbx-cache-write-hosted`, whose qualification
+sample copy is recorded separately from the repository and `velnor-new` copies, which render the same helper
+pin.
 Tests only compare. `mise run job-shapes` rewrites the shape files from the committed workflows (an ignored
 test, `write_the_job_shapes`); review its diff before committing. `velnor-gen bless` is the only writer of the
 goldens: it needs `--root` to contain `generator/samples`, never searches
@@ -197,7 +198,7 @@ absolute path (no `path` is the root), and any `run` that is not an echo or an e
 (an extraction, a copy). A download to a path under `${{ runner.temp }}/` or to another relative directory such as
 `dist` does not count. Before any such step the workspace is empty and the step is plumbing. The action runs `mise ls --json --current` in its
 working directory whatever `install` and `env` say (upstream `src/index.ts` at the pinned commit
-`7e2b3c3d`), and mise executes the repository's `mise.toml` `exec()` templates and sourced scripts while it
+`ea69a564`), and mise executes the repository's `mise.toml` `exec()` templates and sourced scripts while it
 reads the config. So `install: false` with `env: false` is not an isolation. The step reads nothing only when its
 `working_directory` is `${{ runner.temp }}` or a path under it with no `..` segment, or its own `env` sets
 `MISE_NO_CONFIG` to exactly `"1"`. The rule is a predicate in `job_trust_boundary_mise.rs`, not a family row,
@@ -726,22 +727,26 @@ minute costs few of them. The first step of `private-sources` reads `GET
 requests that remain do not cover the worst case of the seal and of the
 compiling jobs: 2 requests (the jobs API, a second page for a run of more than
 100 jobs) for each poll of the longest deadline, counted for at most 60 minutes,
-and 32 per selected job. So the generator sets no cap on jobs, but the budget
+and 33 per selected job (one run attempt request for `sources open`, one
+artifact listing per poll, a jobs listing on every 4th poll and the
+download), plus two run attempt requests for the seal and the hold of
+`private-sources`. So the generator sets no cap on jobs, but the budget
 does. With all of the 1000 requests per hour and repository of the run token, a
-run with a deadline of an hour or more can select 26 jobs, and fewer when other
+run with a deadline of an hour or more can select 25 jobs, and fewer when other
 runs have used requests. The later hold is not part of that limit: when only its
 polls do not fit, the step warns and the run goes on.
 
 Cost of a long-lived producer. Because the deadline follows each job's queue
-time, `private-sources` can stay alive for up to the longest
+time, `private-sources` waits for keys for up to the longest
 `timeout-minutes` of a selected job plus 15 minutes, for example on a
-serialized pool. From helper 0.1.144 the queue allowance is at least 120
-minutes, so that limit is at least 135. From helper 0.1.143 it then also stays until the jobs that got
+serialized pool (its own timeout is described under "Re-runs"). From helper 0.1.144 the queue allowance is at least 120 minutes, so that limit is at least 135, and it then also stays until the jobs that got
 a copy have ended (see "Re-runs"). It holds one runner for that time (a hosted one by default,
 which counts against the account's hosted concurrency and bills its minutes). At the backoff ceiling
 it polls about once a minute, at most two requests per poll. In the hold it reads
 `GET /rate_limit`, which costs no request, and keeps a reserve: what the budget
-step asks for the same jobs plus 100, at least 400 and at most 600. Below the reserve it polls
+step asks for the required recipient jobs (those without `continue-on-error`)
+plus 100, at least 400 and at most 600, while the budget step itself prices
+every selected job, including optional ones. Below the reserve it polls
 every 5 minutes, with 300 requests more than the reserve every 15 to 20 seconds,
 and every minute between. Holds slow down but do not stop, so many of them at
 once, or a much larger run beside them, can still find too few requests; the
@@ -753,14 +758,23 @@ budget, a minute with a used one, and 5 minutes when it is nearly spent.
 Re-runs. A re-run of a compiling job generates a new key pair, and the copy
 sealed in the earlier attempt is not sealed to it. The re-run therefore needs
 `private-sources` to run again, and GitHub's "Re-run failed jobs" runs it again
-only when it failed. From helper 0.1.143 the step after the seal, `velnor-ci
+only when it failed. From helper 0.1.144 the step after the seal, `velnor-ci
 sources hold --recipients-env <name> --minutes <n> --until-job-minute <m>`, makes it fail when a job
-that got a copy failed:
+that got a copy failed (it is absent when `private_sources.runner` is set—a
+configured runner counts as self-hosted for this default even with a GitHub-hosted
+label spelling—unless `private_sources.hold = true`, on `ubuntu-slim` and in `preview.yml`):
 
 - It lists the jobs of the attempt again and again. `success`, `skipped`
   and `neutral` count as done. Any other conclusion fails the step at once; a
   completed job without a conclusion counts only when the next listing still has none. A
-  job that is not listed yet and an API error are waited for.
+  job that is not listed yet and an API error are waited for. `hold` and `seal`
+  read `GET /repos/{owner}/{repo}/actions/runs/{run_id}/attempts/{attempt}`
+  once at startup when the attempt is above 1 and ignore job entries whose
+  `started_at` is before its `run_started_at`, so a carried-over entry neither
+  fails the hold nor gets a copy in the seal; with no metadata, or a failed
+  request, no entry is treated as carried over. `sources open` keeps its
+  existing check, made only after `private-sources` ended without a copy, not an
+  unconditional startup fetch.
 - The step holds no signing key, and its `ACTIONS_RUNTIME_TOKEN` is empty. The
   job still holds more than the step: the runner keeps the App key and the
   signing key in memory until the job ends, and the staged sources stay on its
@@ -769,11 +783,17 @@ that got a copy failed:
   a self-hosted one see "A self-hosted producer".
 - A job with `continue-on-error` gets a copy but is not in the list of the hold,
   because its failure must not fail the run.
-- The timeout of `private-sources` is the longest recipient timeout (with its
-  wait for earlier jobs) twice, plus 15 minutes for the key, 10 for the fetch
-  and the uploads and 5 to spare, and at most 360 minutes unless the longest recipient
-  timeout plus 15 is more. From helper 0.1.144 the first of the two counts as at least 120 minutes. `--minutes` is what is
-  left after the longest possible seal, so the
+- The timeout of `private-sources` is `seal_minutes` (the longest recipient
+  timeout, with its wait for earlier jobs, among all selected recipients, or
+  120 minutes from helper 0.1.144 when that is longer, plus 15 minutes for the
+  key) without a hold. With a hold it is
+  `max(seal_minutes, hold timeout)`, where `reserved = seal_minutes + 10` for
+  the fetch and the uploads `+ 5` to spare, `--minutes` is the longest required
+  recipient timeout limited to `360 - reserved` (0 when `reserved` reaches or
+  exceeds 360), and the hold timeout is `min(reserved + --minutes, 360)`. So with a
+  360-minute recipient the producer timeout is 375, the hold timeout is 360 and
+  `--minutes` is 0; `--until-job-minute` is the hold timeout minus 5, at most
+  355. `--minutes` is what is left after the longest possible seal, so the
   hold ends before the job timeout. A seal is usually short, so the hold goes on
   to `--until-job-minute`, 5 minutes before that timeout and counted from the
   start of the job. At that limit it passes with a warning that
@@ -786,8 +806,11 @@ that got a copy failed:
   a partial re-run.
 
 In the new attempt the jobs API also lists the jobs that did not run again, with
-their old steps and conclusions. `sources seal` makes no copy for a job that
-already succeeded with a key.
+their old steps and conclusions. `sources seal` and `sources hold` ignore those
+entries, whose `started_at` is before the attempt's `run_started_at`; `sources
+seal` makes no copy for a recipient with only carried-over entries in any
+conclusion, and none for a job of this attempt that already ended with success
+and a key.
 
 "Re-run all jobs" is still needed in these cases: a recipient fails after the
 limit of the hold, there is no hold, one job is re-run alone, a job with
@@ -904,20 +927,44 @@ by this decision.
 
 - The `private_key` secret is an environment secret, which a private
   repository on the GitHub Free plan cannot use. Generation cannot see the
-  plan, so `doctor` checks it and the `velnor-ci app-token` step fails with a
-  message that names the cause when the secret is missing.
+  plan, and `velnor-ci` has no `doctor` command yet, so nothing checks the plan
+  beforehand; `velnor-ci app-token` fails with a message that names the cause
+  when the secret is missing.
 - `sources_signing_key` is an Ed25519 private key, an environment secret of the
   same environment. Its public half is pinned in `.velnor/rust-ci.toml` as
-  `[private_sources].signing_public_key`, and `doctor` checks that the two match
-  where it can.
+  `[private_sources].signing_public_key`. `velnor-ci` has no `doctor` command
+  yet, so nothing checks that the two match before a run; a mismatch fails when
+  a compiling job opens its sealed copy.
 - The environment has no custom protection rules and no required reviewers: a
   `private-sources` that waits for approval counts as queued, so the compiling
-  jobs would wait for it up to their own `timeout-minutes`. Any deployment branch policy must admit the refs the workflow
-  runs on, `refs/pull/*/merge` and `gh-readonly-queue/*` included.
+  jobs would wait for it up to their own `timeout-minutes`.
+- The environment has a deployment branch and tag policy. Without one, a
+  workflow on any branch can read both secrets. It admits the default branch,
+  `refs/pull/*/merge`, and `gh-readonly-queue/*/*` when the repository has a
+  merge queue. A wildcard does not match `/`, so `gh-readonly-queue/*` matches
+  no queue entry. For a `tag_push` family release, the `release` environment
+  admits the family tag pattern (for example `tools-v*`) as a tag rule, and
+  `[private_sources].environment` needs the same tag rule when the tag push
+  uses private sources.
+- The environment exists, with its policy, before a workflow names it. GitHub
+  creates a missing environment without any protection.
+- Only trusted people can push a change to `.github/workflows/*`. A push
+  ruleset restricts those paths on private and internal repositories; a public
+  repository cannot use a push ruleset, so restrict write access to trusted
+  maintainers and require review through branch rulesets. In a private
+  repository, keep fork pull-request workflows from receiving secrets (turn
+  off "Send secrets to workflows from pull requests" and leave "Run workflows
+  from fork pull requests" off or require approval), so a fork pull request
+  cannot add an environment job that reads the secrets. A `pull_request` run
+  uses the workflow file of the pull request, so the branch policy does not
+  stop a same-repository pull request that adds a job which reads the secrets.
+- The GitHub App is installed only on the repositories that the projects
+  fetch. The minted token is limited to `repositories`, but the key is not: it
+  reads every repository of the installation.
 - Delete any repository or organization secret named `private_key` or
   `sources_signing_key`: it would be
   reachable from every job that references it, outside the environment fence.
-  `doctor` warns when it finds one.
+  `velnor-ci` has no `doctor` command yet, so it does not check for them.
 
 ### Preconditions
 
@@ -969,9 +1016,12 @@ isolation than a fresh GitHub-hosted virtual machine:
   signing key of a producer on the same node. Without a hold the producer ends
   soon after its last copy, and a compiling job opens its copy before it runs
   repository code, so the two hardly overlap in a run with one compiling job.
-  With a hold (helper 0.1.143) the producer is alive for as long as the compiling
-  jobs run, so assume that such a job can always meet a producer's keys on its
-  node. A node pool that runs nothing but producers removes this; without
+  With a hold (helper 0.1.144; off by default when `private_sources.runner` is
+  configured, even with a GitHub-hosted label spelling, unless
+  `private_sources.hold = true`), the producer is alive for as long as the
+  compiling jobs run, so enabling it means assuming that such a job can always
+  meet a producer's keys on its node. A node pool that runs nothing but
+  producers removes this; without
   one, the isolation between pods of one node is all that protects the keys.
 - GitHub sends the job, with its secrets, to any runner that holds the label.
   Whoever can register such a runner for the repository receives the App key.
@@ -1042,6 +1092,10 @@ isolation than a fresh GitHub-hosted virtual machine:
   service or trust one that holds an App key for its organization. Velnor is
   a generator and a helper, not a service. The hand-off is still needed,
   because repository code could otherwise request the OIDC token itself.
+- Workload federation for the GitHub App, which needs no key. A policy trusts
+  one workflow file on one exact branch, and an App has at most 10 policies. A
+  `pull_request` run has the ref `refs/pull/<number>/merge`, so no policy
+  matches it.
 - Deploy keys for each private repository. A leaked deploy key reads its
   repository until someone removes it, and it needs ssh, which the fetch
   refuses.
@@ -1055,6 +1109,8 @@ isolation than a fresh GitHub-hosted virtual machine:
 - The `private-sources` job makes the critical path of a run measurably
   longer than the plan job. Then seal per Cargo root, and let each compiling
   job wait only for the roots it builds.
+- Workload federation for GitHub Apps accepts a ref pattern and more than 10
+  policies. Then mint the token from the OIDC token and delete the App key.
 - The compiling jobs wait for `private-sources` (or the reverse) past the 15
   minute bound often, for example on a busy self-hosted pool. Then raise the
   bound within the request budget, or seal per Cargo root.

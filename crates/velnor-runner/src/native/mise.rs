@@ -3,7 +3,6 @@
 // SPDX-FileContributor: tailrocks/velnor-legacy@1b9fc0388925d21ff44ba1be5027684c38c8e4c9 crates/velnor-runner/src/mise.rs
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use futures_util::FutureExt;
@@ -12,6 +11,7 @@ use velnor_model::{MBX_TOOL, MisePlatform};
 
 mod binary;
 mod cargo_shim;
+mod child;
 mod executable_only;
 mod export;
 mod forward;
@@ -23,12 +23,14 @@ mod paths;
 mod pin;
 mod readonly;
 mod source;
+mod store;
 #[cfg(test)]
 mod testing;
 mod tools;
 mod walk;
 
 use self::binary::{Fetched, provision, verify_inputs};
+use self::child::Mise;
 use self::executable_only::{binary_only, require_runner_temp};
 use self::export::export;
 use self::inputs::MiseInputs;
@@ -36,6 +38,7 @@ use self::isolation::Isolation;
 use self::key::ToolsKey;
 use self::pin::require_pinned_revision;
 use self::source::{Install, ToolsSource, select};
+use self::store::create_shims;
 use self::tools::resolve;
 use super::composite::SetupVelnor;
 use super::mise_committed::read_key_files;
@@ -72,56 +75,6 @@ fn env_command(name: &str, value: &str) -> Result<String, ExecError> {
     Ok(format!("{name}<<{delimiter}\n{value}\n{delimiter}\n"))
 }
 
-struct Mise {
-    program: String,
-    cwd: PathBuf,
-    env: Vec<(String, String)>,
-    inherited_path: String,
-}
-
-impl Mise {
-    fn new(install: &Install, isolation: &Isolation) -> Self {
-        let env = isolation.env(&install.store);
-        let inherited_path = env
-            .iter()
-            .find(|(name, _)| name == "PATH")
-            .map_or_default(|(_, value)| value.clone());
-        Self {
-            program: install.binary.to_string_lossy().into_owned(),
-            cwd: isolation.config_dir(),
-            env,
-            inherited_path,
-        }
-    }
-
-    async fn capture(&self, ctx: &mut StepContext<'_>, args: &[&str]) -> Result<String, ExecError> {
-        let words: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
-        let bytes = ctx
-            .capture_bytes((&self.program, &words, &self.cwd, &self.env), false)
-            .await?;
-        Ok(String::from_utf8_lossy(&bytes).into_owned())
-    }
-
-    async fn json(
-        &self,
-        ctx: &mut StepContext<'_>,
-        args: &[&str],
-    ) -> Result<BTreeMap<String, String>, ExecError> {
-        let output = self.capture(ctx, args).await?;
-        let values: BTreeMap<String, serde_json::Value> =
-            serde_json::from_str(&output).map_err(|error| {
-                ExecError::Invalid(format!("mise {} output: {error}", args.join(" ")))
-            })?;
-        Ok(values
-            .into_iter()
-            .filter_map(|(name, value)| {
-                let value = value.as_str()?;
-                Some((name, value.to_owned()))
-            })
-            .collect())
-    }
-}
-
 async fn install_into_job(
     ctx: &mut StepContext<'_>,
     mise: &Mise,
@@ -134,13 +87,8 @@ async fn install_into_job(
     if routed && args.len() > 2 && !args.iter().any(|arg| arg == MBX_TOOL) {
         args.push(MBX_TOOL.to_owned());
     }
-    let spec = (
-        mise.program.as_str(),
-        args.as_slice(),
-        mise.cwd.as_path(),
-        mise.env.as_slice(),
-    );
-    match ctx.run_exact(spec, false).await? {
+    mise.guard(ctx.cancel.as_ref()).await?;
+    match mise.run(ctx, &args).await? {
         ProcessOutcome::Succeeded => Ok(None),
         ProcessOutcome::Cancelled => Ok(Some(StepResult::Cancelled)),
         ProcessOutcome::Failed => {
@@ -168,23 +116,35 @@ async fn mise_action(
         files.rust_toolchain.as_deref().map(str::as_bytes),
     );
     let tools = resolve(&store_root().join("tools"));
-    let source = select(ctx, &tools, &key, inputs).await?;
+    let temp = ctx.roots.temp_dir()?;
+    let source = select(&temp, &tools, &key, inputs).await?;
     if let Some(directory) = &inputs.binary_only {
         require_runner_temp(directory, ctx)?;
     }
-    if let ToolsSource::Job(install) = &source {
-        let verified = verify_inputs(inputs)?;
-        install.create_homes().await?;
-        let fetched = provision(ctx, inputs, &verified, &install.binary).await?;
-        if fetched == Fetched::Cancelled {
-            return Ok(StepResult::Cancelled);
+    let store = match &source {
+        ToolsSource::Job(install) => {
+            let verified = verify_inputs(inputs)?;
+            let store = install.create_homes(&temp, verified.digest()).await?;
+            let fetched = provision(ctx, inputs, &verified, &install.binary).await?;
+            if fetched == Fetched::Cancelled {
+                return Ok(StepResult::Cancelled);
+            }
+            Some(store)
         }
-    }
+        ToolsSource::Host(_) => None,
+    };
     let Some(accepted) = &accepted else {
+        if let Some(store) = &store {
+            store.confirm().await?;
+        }
         return binary_only(ctx, source.install()).await;
     };
-    let isolation = Isolation::create(ctx.temp, accepted).await?;
-    let mise = Mise::new(source.install(), &isolation);
+    let isolation = Isolation::create(&temp, accepted)?;
+    if matches!(source, ToolsSource::Host(_)) {
+        create_shims(&temp)?;
+    }
+    let mise = Mise::new(source.install(), &isolation, store);
+    mise.guard(ctx.cancel.as_ref()).await?;
     let loaded = mise.capture(ctx, &["config", "ls", "--json"]).await?;
     require_sole_config(&isolation.config_file(), &loaded)?;
     match &source {
@@ -203,7 +163,7 @@ async fn mise_action(
         }
     }
     source.require_read_only(false).await?;
-    export(ctx, &mise, &source, accepted.route).await?;
+    export(ctx, &mise, &source, accepted.route, &temp).await?;
     isolation.remove().await?;
     Ok(StepResult::Succeeded)
 }

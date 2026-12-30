@@ -7,6 +7,7 @@ const QUALIFICATION: &str = "Accepted qualification: https://github.com/tailrock
 const QUALIFICATION_WRITE: &str = "Accepted qualification: a manual workflow_dispatch qualification job that holds actions write or id-token write runs the committed qualification scripts by design; no release or publish path; the whole job, its workflow header and its needs are tied to the committed view";
 const IMAGE_BUILD_TOKEN: &str = "Accepted generated image build job (R10): the second tip gate runs with the read-only job token after the mise step that must read the repository config to build it; no secret and no write permission; the whole job is tied to the committed view";
 const IMAGE_BUILD_SECRET: &str = "Accepted generated image build job (R4): the App key is read by one helper step, the minted token is revoked by the fetch step before the unisolated mise step, and no other step names the key; the whole job is tied to the committed view, which pins that order";
+const IMAGE_PULL_LOGIN: &str = "Accepted generated image OCI job: it runs only on a push to the default branch and holds the Docker Hub login that [image.docker_hub_pull] names while it builds that commit; generation refuses the login in a job whose condition does not require a branch push, and requires a self-hosted pool to be declared one job per runner, which it cannot verify: https://github.com/tailrocks/velnor-new/pull/3985";
 const IMAGE_PUBLISH_WRITE: &str = "Accepted class 1 guarded exception: the publish job holds packages write to push the image and runs the pinned build-push step by design; build/push split tracked in #3722; the whole job is tied to the committed view";
 const RULESET: &str = "Accepted ruleset check: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7532551438";
 const IMAGE_PUBLISH: &str = concat!(
@@ -15,7 +16,6 @@ const IMAGE_PUBLISH: &str = concat!(
 );
 const REUSABLE: &str = "Accepted reusable workflow: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533094612";
 const REQUIRED: &str = "Accepted generated Required verdict: the job has no checkout and runs only the released helper installation and verdict steps; the whole job, its workflow header and its needs are tied to the committed view";
-const REQUIRED_CLUSTER: &str = "Accepted generated Required verdict: the job has no checkout and runs only the released helper installation and verdict steps; it reads the prior verdict and publishes only its check result; the whole job, its workflow header and its needs are tied to the committed view";
 const CLUSTER_CACHE_TICKET: &str = "Accepted generated mbx cluster build: its credential is the scoped cache ticket from the no-checkout id-token-only grant job; the GitHub token is read-only and the job, workflow header and needs are tied to the committed view";
 const MBX_GRANT: &str = "Accepted generated mbx grant: the job has no checkout, holds only id-token write, and runs only the released helper setup and grant steps; the whole job, its workflow header and its needs are tied to the committed view";
 
@@ -62,14 +62,12 @@ pub(crate) const QUALIFICATION_EXCEPTIONS: &[Exception] = qualification_jobs![
 
 pub(crate) const JOB_EXCEPTIONS: &[Exception] = &[
     job("qualification/qualification.yml", "mbx-cache-write-hosted", Class::Write, QUALIFICATION_WRITE, "qualification-mbx-cache-write-hosted.json"),
-    job("velnor-new/qualification.yml", "mbx-cache-write-hosted", Class::Write, QUALIFICATION_WRITE, "qualification-mbx-cache-write-hosted.json"),
+    job("velnor-new/qualification.yml", "mbx-cache-write-hosted", Class::Write, QUALIFICATION_WRITE, "repository-qualification-mbx-cache-write-hosted.json"),
     job("repository/qualification.yml", "mbx-cache-write-hosted", Class::Write, QUALIFICATION_WRITE, "repository-qualification-mbx-cache-write-hosted.json"),
     job("pr-ci-label-carry/ci.yml", "required", Class::Token, REQUIRED, "pr-ci-label-carry-ci-required.json"),
     job("pr-ci-label/ci.yml", "required", Class::Token, REQUIRED, "pr-ci-label-ci-required.json"),
     job("repository/ci.yml", "required", Class::Token, REQUIRED, "repository-ci-required.json"),
     job("velnor-new/ci.yml", "required", Class::Token, REQUIRED, "velnor-new-ci-required.json"),
-    job("mbx-cluster/ci.yml", "required", Class::Token, REQUIRED_CLUSTER, "mbx-cluster-ci-required.json"),
-    job("mbx-cluster/ci.yml", "required", Class::Write, REQUIRED_CLUSTER, "mbx-cluster-ci-required.json"),
     job("mbx-cluster/ci.yml", "mbx-grant", Class::Write, MBX_GRANT, "mbx-cluster-mbx-grant.json"),
     job("mbx-cluster/ci.yml", "rust", Class::Token, CLUSTER_CACHE_TICKET, "mbx-cluster-ci-rust.json"),
     job("image-ghcr/image.yml", "image-cluster-svc-publish", Class::Secret, IMAGE_PUBLISH, "image-ghcr-image-image-cluster-svc-publish.json"),
@@ -79,6 +77,8 @@ pub(crate) const JOB_EXCEPTIONS: &[Exception] = &[
     job("image-plain/image.yml", "image-plain-svc-build", Class::Token, IMAGE_BUILD_TOKEN, "image-plain-image-image-plain-svc-build.json"),
     job("cancel-superseded-push/image.yml", "image-plain-svc-build", Class::Token, IMAGE_BUILD_TOKEN, "cancel-superseded-push-image-image-plain-svc-build.json"),
     job("image-workspace/image.yml", "image-multi-bin-svc-build", Class::Token, IMAGE_BUILD_TOKEN, "image-workspace-image-image-multi-bin-svc-build.json"),
+    job("image-hub-pull/image.yml", "image-plain-svc-oci", Class::Token, IMAGE_PULL_LOGIN, "image-hub-pull-image-image-plain-svc-oci.json"),
+    job("image-hub-pull/image.yml", "image-plain-svc-oci", Class::Secret, IMAGE_PULL_LOGIN, "image-hub-pull-image-image-plain-svc-oci.json"),
     job("image-ghcr/ci.yml", "rust", Class::Secret, IMAGE_BUILD_SECRET, "image-ghcr-ci-rust.json"),
     job("image-ghcr/image.yml", "image-cluster-svc-build", Class::Secret, IMAGE_BUILD_SECRET, "image-ghcr-image-image-cluster-svc-build.json"),
     job("declared-workflows/release-checks.yml", "assets", Class::Write, REUSABLE, "declared-workflows-release-checks-assets.json"),

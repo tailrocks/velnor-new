@@ -155,12 +155,15 @@ pub(super) fn attempt_route(state: &Mutex<State>, rest: &str) -> (u16, Vec<u8>) 
             count(state, "jobs");
             jobs(state)
         }
-        None if rest == attempt => (
-            200,
-            serde_json::json!({ "run_attempt": attempt, "run_started_at": started })
-                .to_string()
-                .into_bytes(),
-        ),
+        None if rest == attempt => {
+            count(state, "attempt");
+            (
+                200,
+                serde_json::json!({ "run_attempt": attempt, "run_started_at": started })
+                    .to_string()
+                    .into_bytes(),
+            )
+        }
         _ => (404, br#"{"message":"no such attempt"}"#.to_vec()),
     }
 }

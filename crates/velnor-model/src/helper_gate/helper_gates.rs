@@ -43,6 +43,7 @@ pub const GROUP_HELPER: HelperGate = HelperGate::named("GROUP_HELPER", 96).via("
 pub const HELPER_MINIMUM: HelperGate = HelperGate::named("HELPER_MINIMUM", 81);
 pub const HTTP_GIT_HELPER: HelperGate = HelperGate::named("HTTP_GIT_HELPER", 116).via("974de6fae1");
 pub const IGNORED_COUNT_HELPER: HelperGate = HelperGate::named("IGNORED_COUNT_HELPER", 86);
+pub const IMAGE_BUILDKIT_HELPER: HelperGate = HelperGate::named("IMAGE_BUILDKIT_HELPER", 144);
 pub const IMAGE_HELPER: HelperGate = HelperGate::named("IMAGE_HELPER", 116).via("1adc10de34");
 pub const IMAGE_OCI_HELPER: HelperGate = HelperGate::named("IMAGE_OCI_HELPER", 132);
 pub const IMAGE_WAKE_HELPER: HelperGate = HelperGate::named("IMAGE_WAKE_HELPER", 140);
@@ -96,7 +97,7 @@ pub const SCOPED_LOCKS_HELPER: HelperGate = HelperGate::named("SCOPED_LOCKS_HELP
 pub const SECRET_PATTERNS_HELPER: HelperGate = HelperGate::named("SECRET_PATTERNS_HELPER", 129);
 pub const SHARED_RUNS_HELPER: HelperGate = HelperGate::named("SHARED_RUNS_HELPER", 111).via("6f9fabf5e1");
 pub const SOURCES_FETCH_HELPER: HelperGate = HelperGate::named("SOURCES_FETCH_HELPER", 88);
-pub const SOURCES_HOLD_HELPER: HelperGate = HelperGate::named("SOURCES_HOLD_HELPER", 143);
+pub const SOURCES_HOLD_HELPER: HelperGate = HelperGate::named("SOURCES_HOLD_HELPER", 144);
 pub const SOURCES_QUEUE_HELPER: HelperGate = HelperGate::named("SOURCES_QUEUE_HELPER", 144);
 pub const SOURCES_RESTORED_ENV_HELPER: HelperGate = HelperGate::named("SOURCES_RESTORED_ENV_HELPER", 113).via("f5ced2b48c");
 pub const SPARSE_HINT_HELPER: HelperGate = HelperGate::named("SPARSE_HINT_HELPER", 103);
@@ -160,6 +161,7 @@ pub const ALL: &[HelperGate] = &[
     HELPER_MINIMUM,
     HTTP_GIT_HELPER,
     IGNORED_COUNT_HELPER,
+    IMAGE_BUILDKIT_HELPER,
     IMAGE_HELPER,
     IMAGE_OCI_HELPER,
     IMAGE_WAKE_HELPER,

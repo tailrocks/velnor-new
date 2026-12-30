@@ -22,6 +22,16 @@ pub(super) const COPY_LIMIT: u64 = crate::handoff::MAX_COPY_BYTES;
 
 pub(super) const NO_CONCLUSION: &str = "no conclusion";
 
+pub(super) fn started_before_attempt(
+    started_at: Option<i64>,
+    attempt_started: Option<i64>,
+) -> bool {
+    matches!(
+        (started_at, attempt_started),
+        (Some(started), Some(attempt)) if started < attempt
+    )
+}
+
 #[derive(Debug)]
 pub(super) struct RunApi {
     api: ArtifactApi,
@@ -191,7 +201,7 @@ pub(super) fn run_budget(args: &SourcesBudgetArgs) -> Result<String, CiError> {
     let needed = required_requests(&timeouts);
     if remaining < needed {
         return Err(CiError::new(format!(
-            "the GitHub API budget is too low for the private-sources hand-off: {remaining} requests remain and {needed} are needed for {} recipients (2 requests for each poll that the minimum backoff allows in the longest wait, at most 60 minutes, plus one more listing, plus the 15-minute wait of each job as a consumer); wait for the hourly reset or run fewer jobs",
+            "the GitHub API budget is too low for the private-sources hand-off: {remaining} requests remain and {needed} are needed for {} recipients (2 requests for each poll that the minimum backoff allows in the longest wait, at most 60 minutes, plus one more listing, plus for each job as a consumer one run attempt request, one artifact listing per poll, a jobs listing on every 4th poll and the download, plus two run attempt requests for the producer's seal and hold); wait for the hourly reset or run fewer jobs",
             recipients.len()
         )));
     }

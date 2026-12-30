@@ -10,7 +10,6 @@ mod storage_admission;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
-pub(in crate::launch) use tests::permit_for_test;
 #[cfg(test)]
 pub(crate) use tests::permit_for_test_with_sample;
 mod witness;

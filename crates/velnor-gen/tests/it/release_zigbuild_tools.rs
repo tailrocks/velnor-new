@@ -9,12 +9,11 @@ use velnor_model::{RELEASE_WORKFLOW_PATH, RepoPath, RepoView};
 use velnor_rust::DetectError;
 
 type TestResult = Result<(), Box<dyn Error>>;
-const LEGACY_ARM: &str = concat!("ubuntu-", "24.04", "-arm");
 const ZIG: &str = "zig = \"0.17.1\"\n";
 const CARGO_ZIG: &str = "\"aqua:rust-cross/cargo-zigbuild\" = \"0.24.1\"\n";
 const BOTH: &str =
     "[[binaries]]\npackage = \"app\"\nplatforms = [\"linux-x64\", \"linux-arm64\"]\n";
-const ZIGBUILD_TOOLS_HELPER: &str = "0.1.125";
+const ZIGBUILD_TOOLS_HELPER: &str = "0.1.143";
 const ARM_UBUNTU_2604: &str = "ubuntu-26.04-arm";
 
 fn change(view: &mut RepoView, path: &str, from: &str, to: &str) -> TestResult {
@@ -44,7 +43,7 @@ fn fixture(config: &str) -> Result<RepoView, Box<dyn Error>> {
         RepoPath::new(".velnor/rust-ci.toml")?,
         b"full_run = \"off\"\n[cache]\nmbx = false\n".to_vec(),
     );
-    crate::pipeline::pin_helper(&mut view, crate::release_fixture::APP_MINT_FLOOR)?;
+    crate::pipeline::pin_helper(&mut view, crate::release_fixture::RELEASE_HELPER_FLOOR)?;
     Ok(view)
 }
 
@@ -140,7 +139,7 @@ fn x64_only_zig_lock_is_refused_for_arm() -> TestResult {
         expected_files(&view),
         Err(GenerateError::ReleaseToolMissing {
             tool: "zig",
-            runner: LEGACY_ARM
+            runner: ARM_UBUNTU_2604
         })
     ));
     let mut view = fixture(BOTH)?;
@@ -160,7 +159,7 @@ fn x64_only_zig_lock_is_refused_for_arm() -> TestResult {
         expected_files(&view),
         Err(GenerateError::ReleaseToolMissing {
             tool: "zig",
-            runner: LEGACY_ARM
+            runner: ARM_UBUNTU_2604
         })
     ));
     Ok(())
@@ -255,7 +254,7 @@ fn a_defective_arm_lock_row_is_refused_until_repaired() -> TestResult {
     for (name, defect) in defects {
         let mut view = fixture(BOTH)?;
         change(&mut view, "mise.lock", ZIG_ARM, &defect)?;
-        assert!(zig_arm_refused(&view, LEGACY_ARM), "{name} was accepted");
+        assert!(zig_arm_refused(&view, ARM_UBUNTU_2604), "{name} was accepted");
         change(&mut view, "mise.lock", &defect, ZIG_ARM)?;
         workflow(&view)?;
     }

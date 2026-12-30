@@ -3,7 +3,7 @@
 
 use crate::error::Reason;
 use serde::Deserialize;
-use velnor_model::PrivateSources;
+use velnor_model::{ImageCredential, PrivateSources};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -14,6 +14,7 @@ pub(crate) struct RawPrivateSources {
     signing_public_key: Option<String>,
     repositories: Vec<String>,
     runner: Option<String>,
+    hold: Option<bool>,
 }
 
 pub(crate) fn optional(raw: Option<RawPrivateSources>) -> Result<Option<PrivateSources>, Reason> {
@@ -25,6 +26,7 @@ pub(crate) fn private_sources(raw: &RawPrivateSources) -> Result<PrivateSources,
     let app_id = context_name(&raw.app_id, "vars")
         .ok_or_else(|| invalid("private_sources.app_id", raw.app_id.clone()))?;
     let private_key = context_name(&raw.private_key, "secrets")
+        .filter(|name| !ImageCredential::reserved_for_pull_login(name))
         .ok_or_else(|| invalid("private_sources.private_key", raw.private_key.clone()))?;
     let environment = raw
         .environment
@@ -81,6 +83,7 @@ pub(crate) fn private_sources(raw: &RawPrivateSources) -> Result<PrivateSources,
         owner,
         repositories: repositories.into_iter().map(str::to_owned).collect(),
         runner,
+        hold: raw.hold,
     })
 }
 
@@ -130,6 +133,7 @@ mod tests {
             signing_public_key: Some("a".repeat(64)),
             repositories: vec!["acme/private-repo".to_owned()],
             runner: None,
+            hold: None,
         }
     }
 

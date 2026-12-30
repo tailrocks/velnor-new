@@ -248,6 +248,42 @@ fn a_tree_deeper_than_the_open_file_limit_restores() -> Result<()> {
 }
 
 #[test]
+fn a_declared_path_deeper_than_the_open_file_limit_saves_and_restores() -> Result<()> {
+    const DEPTH: usize = 119;
+    let deep = format!("data{}", "/d".repeat(DEPTH));
+    let leaf = format!("{deep}/leaf");
+    let script = format!("mkdir -p '{deep}' && printf deep > '{leaf}'");
+    let store = Store::new()?;
+    let limited = Message {
+        open_files: Some(64),
+        ..Message::default()
+    };
+    let saving = run_as(
+        Scratch::new()?,
+        "cache-save",
+        &store,
+        &[("path", &deep), ("script", &script)],
+        &limited,
+    )?;
+    assert!(saving.succeeded(), "{}", saving.ran.stdout);
+    assert!(
+        saving.ran.has_line("Cache saved with key: k-1"),
+        "{}",
+        saving.ran.stdout
+    );
+    let restored = run_as(
+        Scratch::new()?,
+        "cache-restore-exact",
+        &store,
+        &[("path", &deep)],
+        &limited,
+    )?;
+    assert!(restored.succeeded(), "{}", restored.ran.stdout);
+    assert_eq!(fs::read_to_string(restored.workspace_file(&leaf))?, "deep");
+    Ok(())
+}
+
+#[test]
 fn an_unreadable_scope_directory_fails_the_restore_instead_of_missing() -> Result<()> {
     let store = Store::new()?;
     saved(&store, "k-1", "hello")?;
