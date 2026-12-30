@@ -121,7 +121,7 @@
         },
         {
           "name": "Install tools",
-          "uses": "jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92",
+          "uses": "jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd",
           "with": {
             "cache": false,
             "install_args": "github:tailrocks/alint bun python",
@@ -268,7 +268,7 @@
         },
         {
           "name": "Install tools",
-          "uses": "jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92",
+          "uses": "jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd",
           "with": {
             "cache": false,
             "sha256": "${{ runner.os != 'Windows' && runner.os != 'Linux' && (runner.os == 'macOS' && runner.arch == 'ARM64' && '3f4ba9d21c6f2170048d0870fd98ab287e04730b76a6fc8e83964d59c80eb704' || runner.os == 'macOS' && runner.arch == 'X64' && '7eab8054d301b75dcbd93440ff184bee6864d95799cfdc4a00ce858313b68783' || 'no-mise-digest-for-this-runner') || '' }}",
@@ -416,7 +416,7 @@
         },
         {
           "name": "Install tools",
-          "uses": "jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92",
+          "uses": "jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd",
           "with": {
             "cache": false,
             "install_args": "jactionlint",
@@ -456,7 +456,7 @@
             "MISE_NO_CONFIG": "1"
           },
           "name": "Install mise",
-          "uses": "jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92",
+          "uses": "jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd",
           "with": {
             "add_shims_to_path": false,
             "cache": false,
@@ -519,7 +519,7 @@
         },
         {
           "name": "Install tools",
-          "uses": "jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92",
+          "uses": "jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd",
           "with": {
             "cache": false,
             "install_args": "python",
@@ -560,7 +560,7 @@
         },
         {
           "name": "Install tools",
-          "uses": "jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92",
+          "uses": "jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd",
           "with": {
             "cache": false,
             "install_args": "jactionlint shellcheck node",
@@ -601,7 +601,7 @@
         },
         {
           "name": "Install tools",
-          "uses": "jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92",
+          "uses": "jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd",
           "with": {
             "cache": false,
             "install_args": "minisign python",
@@ -642,7 +642,7 @@
         },
         {
           "name": "Install tools",
-          "uses": "jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92",
+          "uses": "jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd",
           "with": {
             "cache": false,
             "install_args": "rust mr-boxington aqua:nextest-rs/nextest/cargo-nextest",
@@ -683,7 +683,7 @@
         },
         {
           "name": "Install tools",
-          "uses": "jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92",
+          "uses": "jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd",
           "with": {
             "cache": false,
             "install_args": "hk",
@@ -797,7 +797,7 @@
         },
         {
           "name": "Install tools",
-          "uses": "jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92",
+          "uses": "jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd",
           "with": {
             "cache": false,
             "sha256": "${{ runner.os != 'Windows' && runner.os != 'Linux' && (runner.os == 'macOS' && runner.arch == 'ARM64' && '3f4ba9d21c6f2170048d0870fd98ab287e04730b76a6fc8e83964d59c80eb704' || runner.os == 'macOS' && runner.arch == 'X64' && '7eab8054d301b75dcbd93440ff184bee6864d95799cfdc4a00ce858313b68783' || 'no-mise-digest-for-this-runner') || '' }}",
@@ -1043,7 +1043,7 @@
         },
         {
           "name": "Install tools",
-          "uses": "jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92",
+          "uses": "jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd",
           "with": {
             "cache": false,
             "sha256": "${{ runner.os != 'Windows' && runner.os != 'Linux' && (runner.os == 'macOS' && runner.arch == 'ARM64' && '3f4ba9d21c6f2170048d0870fd98ab287e04730b76a6fc8e83964d59c80eb704' || runner.os == 'macOS' && runner.arch == 'X64' && '7eab8054d301b75dcbd93440ff184bee6864d95799cfdc4a00ce858313b68783' || 'no-mise-digest-for-this-runner') || '' }}",
@@ -1643,7 +1643,7 @@
         },
         {
           "name": "Install tools",
-          "uses": "jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92",
+          "uses": "jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd",
           "with": {
             "cache": false,
             "sha256": "b603a4f48563fc379a794d9ea2cf9f709ed276c9141068604cb0c59fa3e674a9",
