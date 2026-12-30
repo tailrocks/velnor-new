@@ -97,11 +97,6 @@ fn stall_cleanup() -> Result<(), ExecError> {
     Ok(())
 }
 
-#[cfg(not(feature = "test-support"))]
-fn stall_cleanup() -> Result<(), ExecError> {
-    Ok(())
-}
-
 #[cfg(feature = "test-support")]
 fn plant_deep(shown: &Path) -> Result<(), ExecError> {
     let Some(depth) = std::env::var("VELNOR_TEST_ISOLATION_DEEP").ok() else {
@@ -119,11 +114,6 @@ fn plant_deep(shown: &Path) -> Result<(), ExecError> {
     std::fs::create_dir_all(&leaf).map_err(io("plant", &leaf))?;
     let file = leaf.join("leaf");
     std::fs::write(&file, b"x").map_err(io("plant", &file))
-}
-
-#[cfg(not(feature = "test-support"))]
-fn plant_deep(_shown: &Path) -> Result<(), ExecError> {
-    Ok(())
 }
 
 impl Isolation {
@@ -152,6 +142,7 @@ impl Isolation {
             root.create_private_child(name)
                 .map_err(io("create", &directory))?;
         }
+        #[cfg(feature = "test-support")]
         plant_deep(&shown)?;
         let config = root
             .open_child("config", false)
@@ -216,6 +207,7 @@ impl Isolation {
             return Ok(());
         }
         self.removed = true;
+        #[cfg(feature = "test-support")]
         stall_cleanup()?;
         safe_fs::purge(self.parent.as_fd(), OsStr::new(&self.name)).map_err(|error| {
             ExecError::io(
