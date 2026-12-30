@@ -165,8 +165,7 @@ fn a_trailing_dotdot_path_does_not_follow_an_archive_link_into_another_root() ->
     let work = Scratch::new()?;
     let temp = work.temp();
     fs::create_dir_all(temp.join("sub"))?;
-    let target = temp.join("sub");
-    let target_text = target.to_string_lossy().into_owned();
+    let target_text = "../temp/sub";
     overwrite_entry(
         &store,
         &[
