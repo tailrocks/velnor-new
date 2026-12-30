@@ -126,6 +126,37 @@ fn reported_path(roots: &JobRoots, destination: &Path) -> Result<PathBuf, ExecEr
     )))
 }
 
+async fn check_destination(
+    blocking: &Blocking,
+    roots: &Arc<JobRoots>,
+    destination: &Path,
+    declared: &str,
+) -> Result<(), ExecError> {
+    let roots = Arc::clone(roots);
+    let destination = destination.to_path_buf();
+    let checked = blocking
+        .run(move |_| roots.directory(&destination, false).map(|_| ()))
+        .await?;
+    if let Err(error) = checked {
+        return Err(ExecError::Invalid(format!(
+            "the path input '{declared}' reaches {error}"
+        )));
+    }
+    Ok(())
+}
+
+async fn reported_download_path(
+    blocking: &Blocking,
+    roots: &Arc<JobRoots>,
+    destination: &Path,
+) -> Result<PathBuf, ExecError> {
+    let roots = Arc::clone(roots);
+    let destination = destination.to_path_buf();
+    blocking
+        .run(move |_| reported_path(&roots, &destination))
+        .await?
+}
+
 async fn download(
     ctx: &mut StepContext<'_>,
     inputs: &DownloadInputs,
@@ -139,18 +170,7 @@ async fn download(
         &search::with_home_prefix(home.as_deref(), declared),
     ));
     let roots = Arc::clone(&ctx.roots);
-    let preflight = {
-        let roots = Arc::clone(&roots);
-        let destination = destination.clone();
-        blocking
-            .run(move |_| roots.directory(&destination, false).map(|_| ()))
-            .await?
-    };
-    if let Err(error) = preflight {
-        return Err(ExecError::Invalid(format!(
-            "the path input '{declared}' reaches {error}"
-        )));
-    }
+    check_destination(blocking, &roots, &destination, declared).await?;
     let client = client(ctx)?;
     let listed = client.list(None).await;
     client.drain_notes(ctx);
@@ -207,13 +227,7 @@ async fn download(
         "Total of {} artifact(s) downloaded",
         artifacts.len()
     ));
-    let reported = {
-        let roots = Arc::clone(&roots);
-        let destination = destination.clone();
-        blocking
-            .run(move |_| reported_path(&roots, &destination))
-            .await?
-    }?;
+    let reported = reported_download_path(blocking, &roots, &destination).await?;
     ctx.set_output("download-path", reported.to_string_lossy());
     Ok(StepResult::Succeeded)
 }
