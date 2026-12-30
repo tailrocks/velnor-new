@@ -298,7 +298,7 @@ fn pin(action: Action, helper: &HelperRelease) -> String {
                 .version()
                 .at_least(crate::helper_steps::MBX_REMOTE_ACTION_HELPER)
             {
-                crate::pinned_actions::MR_BOXINGTON_V110
+                crate::pinned_actions::MR_BOXINGTON_V1101
             } else {
                 MR_BOXINGTON
             };

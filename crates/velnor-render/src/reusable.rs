@@ -299,7 +299,7 @@ fn pin(action: Action, helper: &HelperRelease) -> String {
         Action::GithubScript => return pinned(GITHUB_SCRIPT),
         Action::MrBoxington => {
             let pin = if helper.version().at_least(MBX_REMOTE_ACTION_HELPER) {
-                crate::pinned_actions::MR_BOXINGTON_V110
+                crate::pinned_actions::MR_BOXINGTON_V1101
             } else {
                 MR_BOXINGTON
             };
