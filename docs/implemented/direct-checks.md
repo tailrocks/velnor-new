@@ -37,7 +37,7 @@ Every named check is validated before the first one runs.
   access and private keys), an `ACTIONS_`, `GIT_CONFIG`, `LD_` or `DYLD_`
   variable, or one that the step sets itself.
 - The step's own environment holds a credential or a proxy variable with a user
-  part, `$CARGO_HOME` or `~/.cargo` holds a credential file or a registry
+  part, `$CARGO_HOME`, `$MISE_CARGO_HOME` or `~/.cargo` holds a credential file or a registry
   token, or the git configuration of the checkout holds an `extraheader`, a
   `credential.*` key, `core.sshCommand` or a URL with a credential.
 - The checkout declares a Cargo alias under the subcommand of a `cargo`
@@ -54,8 +54,18 @@ Every named check is validated before the first one runs.
 `git` and every program come from `PATH` without entries inside the checkout.
 A command gets a cleared environment: that `PATH`, `CI`,
 `LANG`, `LC_ALL`, `TERM`, `CARGO_TERM_COLOR`, the Rust channel variable,
-`CARGO_HOME`, the Rust and mise data directories, the `env` names of its check,
-and a new empty `HOME` and `TMPDIR` that are removed afterwards.
+`CARGO_HOME`, `MISE_CARGO_HOME`, the Rust and mise data directories, the `env`
+names of its check, and a new empty `HOME` and `TMPDIR` that are removed
+afterwards.
+
+`MISE_CARGO_HOME` is the step's own value, else its `CARGO_HOME`, else
+`~/.cargo`. Without it mise can point its shared Rust install at the scratch
+`HOME`, and that link outlives the run. A registry credential under any of the
+three refuses the run. So does a `HOME`, `CARGO_HOME`, `MISE_CARGO_HOME`,
+`RUSTUP_HOME` or `MISE_DATA_DIR` that is relative, holds `..`, leads into the
+checkout or runs through a link to nothing, and a default under `HOME` that
+does. A command that sets its own `CARGO_HOME` and starts Cargo through
+mise gets `MISE_CARGO_HOME` as its `CARGO_HOME` again.
 
 A tool that resolves only through a version manager shim can fail to run,
 because the empty `HOME` holds none of the manager's own state.

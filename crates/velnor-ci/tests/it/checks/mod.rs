@@ -9,6 +9,8 @@ use std::process::{Command, Output};
 
 use crate::io::Repo;
 
+mod alias;
+mod tool_homes;
 mod trust;
 
 type TestResult = Result<(), Box<dyn Error>>;

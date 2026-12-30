@@ -58,21 +58,29 @@ pub(super) fn refuse(root: &Path, directory: &Path, run: &[String]) -> Result<()
 fn resolvable(run: &[String]) -> impl Iterator<Item = &String> {
     let mut words = run.iter().skip(1);
     let mut subcommand = None;
+    let mut unreadable = false;
     while let Some(word) = words.next() {
         if matches!(
             word.as_str(),
             "--color" | "--config" | "--explain" | "-C" | "-Z"
         ) {
             words.next();
+        } else if value_follows_cluster(word) {
+            unreadable = true;
+            break;
         } else if !word.starts_with(['-', '+']) {
             subcommand = Some(word);
             break;
         }
     }
-    let plugin = subcommand.is_some_and(|word| !BUILT_IN.contains(&word.as_str()));
+    let every = unreadable || subcommand.is_some_and(|word| !BUILT_IN.contains(&word.as_str()));
     subcommand
         .into_iter()
-        .chain(words.take_while(move |word| plugin && *word != "--"))
+        .chain(words.take_while(move |word| every && *word != "--"))
+}
+
+fn value_follows_cluster(word: &str) -> bool {
+    word.starts_with('-') && !word.starts_with("--") && word.ends_with(['C', 'Z'])
 }
 
 fn names_a_path(directory: &Path) -> bool {

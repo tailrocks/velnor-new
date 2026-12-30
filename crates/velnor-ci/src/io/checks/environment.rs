@@ -4,8 +4,8 @@
 use std::ffi::OsString;
 use std::fs;
 use std::io;
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-use std::path::{Path, PathBuf};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::check_spec::credential_name;
@@ -102,6 +102,7 @@ pub(super) fn scratch() -> Result<Scratch, CiError> {
 }
 
 pub(super) fn environment(
+    root: &Path,
     path: &[PathBuf],
     scratch: &Path,
 ) -> Result<Vec<(OsString, OsString)>, CiError> {
@@ -116,26 +117,81 @@ pub(super) fn environment(
         let value = std::env::var_os(name).filter(|value| !value.is_empty())?;
         Some((OsString::from(name), value))
     }));
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    let tool_home = |variable: &str, default: &str| {
-        std::env::var_os(variable)
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
-            .or_else(|| home.as_ref().map(|home| home.join(default)))
-            .filter(|directory| directory.is_dir())
+    let home = location("HOME")?
+        .map(|home| outside(root, "HOME", home))
+        .transpose()?;
+    let chosen = |variable: &str, default: Option<&str>| -> Result<Option<PathBuf>, CiError> {
+        location(variable)?
+            .or_else(|| Some(home.as_ref()?.join(default?)))
+            .map(|directory| outside(root, variable, directory))
+            .transpose()
     };
-    environment.extend(TOOL_HOMES.iter().filter_map(|(variable, default)| {
-        Some((variable.into(), tool_home(variable, default)?.into()))
-    }));
-    let cargo = tool_home("CARGO_HOME", ".cargo");
-    let user = home.as_ref().map(|home| home.join(".cargo"));
-    for cargo_home in cargo.iter().chain(&user) {
+    for (variable, default) in TOOL_HOMES {
+        let directory = chosen(variable, Some(default))?.filter(|directory| directory.is_dir());
+        environment.extend(directory.map(|directory| ((*variable).into(), directory.into())));
+    }
+    let cargo = chosen("CARGO_HOME", None)?;
+    let install = chosen("MISE_CARGO_HOME", None)?;
+    let user = home
+        .as_ref()
+        .map(|home| outside(root, "HOME", home.join(".cargo")))
+        .transpose()?;
+    for cargo_home in cargo.iter().chain(&install).chain(&user) {
         refuse_registry_credentials(cargo_home)?;
     }
-    if let Some(cargo) = cargo {
+    let install = install
+        .or_else(|| cargo.clone())
+        .or_else(|| user.clone())
+        .ok_or_else(|| {
+            CiError::new(
+                "none of HOME, CARGO_HOME and MISE_CARGO_HOME is set, so mise could point its Rust install at the scratch directory",
+            )
+        })?;
+    environment.push(("MISE_CARGO_HOME".into(), install.into()));
+    if let Some(cargo) = cargo.or(user).filter(|directory| directory.is_dir()) {
         environment.push(("CARGO_HOME".into(), cargo.into()));
     }
     Ok(environment)
+}
+
+fn location(variable: &str) -> Result<Option<PathBuf>, CiError> {
+    let Some(value) = std::env::var_os(variable).filter(|value| !value.is_empty()) else {
+        return Ok(None);
+    };
+    let path = PathBuf::from(value);
+    if path.is_absolute() {
+        Ok(Some(path))
+    } else {
+        Err(CiError::new(format!(
+            "{variable} is not an absolute path, so the checkout could supply that directory"
+        )))
+    }
+}
+
+fn outside(root: &Path, variable: &str, path: PathBuf) -> Result<PathBuf, CiError> {
+    let identity = |directory: &Path| {
+        fs::metadata(directory)
+            .ok()
+            .map(|meta| (meta.dev(), meta.ino()))
+    };
+    let checkout = identity(root);
+    let climbs = path.components().any(|part| part == Component::ParentDir);
+    let inside = path
+        .ancestors()
+        .find(|ancestor| fs::symlink_metadata(ancestor).is_ok())
+        .is_some_and(|entry| {
+            fs::canonicalize(entry).map_or(true, |real| {
+                real.ancestors()
+                    .any(|ancestor| identity(ancestor) == checkout)
+            })
+        });
+    if climbs || inside {
+        Err(CiError::new(format!(
+            "{variable} leads into the checkout, through \"..\" or through a link to nothing, so the change could supply that directory"
+        )))
+    } else {
+        Ok(path)
+    }
 }
 
 fn refuse_registry_credentials(cargo_home: &Path) -> Result<(), CiError> {

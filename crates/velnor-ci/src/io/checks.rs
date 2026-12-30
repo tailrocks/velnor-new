@@ -45,7 +45,7 @@ pub(super) fn run(args: &ChecksArgs) -> Result<String, CiError> {
         .map(|check| prepare(&root, &path, check))
         .collect::<Result<Vec<_>, _>>()?;
     let scratch = scratch()?;
-    let environment = environment(&path, &scratch.0)?;
+    let environment = environment(&root, &path, &scratch.0)?;
     let mut passed = Vec::new();
     let mut failed = Vec::new();
     for one in &ready {

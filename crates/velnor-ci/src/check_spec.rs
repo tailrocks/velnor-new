@@ -62,6 +62,7 @@ const RESERVED_NAMES: &[&str] = &[
     "GITHUB_STATE",
     "GITHUB_STEP_SUMMARY",
     "HOME",
+    "MISE_CARGO_HOME",
     "PATH",
     "TMPDIR",
 ];
