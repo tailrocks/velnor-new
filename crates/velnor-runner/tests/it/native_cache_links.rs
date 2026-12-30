@@ -212,6 +212,56 @@ fn a_file_at_an_outer_cached_root_is_replaced_before_a_nested_root_restores() ->
 }
 
 #[test]
+fn a_file_at_the_outermost_cached_root_is_replaced_before_a_deep_nested_root_restores() -> Result<()>
+{
+    const PATHS: &str = "data\ndata/sub\ndata/sub/deep";
+    let store = Store::new()?;
+    let saving = run(
+        "cache-save",
+        &store,
+        &[
+            ("path", PATHS),
+            (
+                "script",
+                "mkdir -p data/sub/deep && printf outer > data/top && printf nested > data/sub/deep/f",
+            ),
+        ],
+    )?;
+    assert!(saving.succeeded(), "{}", saving.ran.stdout);
+    assert!(
+        saving.ran.has_line("Cache saved with key: k-1"),
+        "{}",
+        saving.ran.stdout
+    );
+    let work = Scratch::new()?;
+    fs::create_dir_all(work.workspace())?;
+    fs::write(work.workspace().join("data"), "in the way")?;
+    let restored = run_in(work, "cache-restore-exact", &store, &[("path", PATHS)])?;
+    assert!(restored.succeeded(), "{}", restored.ran.stdout);
+    let data = restored.workspace_file("data");
+    let metadata = fs::symlink_metadata(&data)?;
+    assert!(
+        metadata.is_dir() && !metadata.is_symlink(),
+        "{}: {}",
+        data.display(),
+        restored.ran.stdout
+    );
+    assert_eq!(
+        fs::read_to_string(data.join("top"))?,
+        "outer",
+        "{}",
+        restored.ran.stdout
+    );
+    assert_eq!(
+        fs::read_to_string(data.join("sub/deep/f"))?,
+        "nested",
+        "{}",
+        restored.ran.stdout
+    );
+    Ok(())
+}
+
+#[test]
 fn a_broader_outer_declared_first_does_not_change_nested_restore() -> Result<()> {
     const PATHS: &str = ".\ndata\ndata/sub";
     let store = Store::new()?;

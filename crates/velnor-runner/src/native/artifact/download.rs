@@ -139,7 +139,14 @@ async fn download(
         &search::with_home_prefix(home.as_deref(), declared),
     ));
     let roots = Arc::clone(&ctx.roots);
-    if let Err(error) = roots.directory(&destination, false) {
+    let preflight = {
+        let roots = Arc::clone(&roots);
+        let destination = destination.clone();
+        blocking
+            .run(move |_| roots.directory(&destination, false).map(|_| ()))
+            .await?
+    };
+    if let Err(error) = preflight {
         return Err(ExecError::Invalid(format!(
             "the path input '{declared}' reaches {error}"
         )));
@@ -200,10 +207,14 @@ async fn download(
         "Total of {} artifact(s) downloaded",
         artifacts.len()
     ));
-    ctx.set_output(
-        "download-path",
-        reported_path(&roots, &destination)?.to_string_lossy(),
-    );
+    let reported = {
+        let roots = Arc::clone(&roots);
+        let destination = destination.clone();
+        blocking
+            .run(move |_| reported_path(&roots, &destination))
+            .await?
+    }?;
+    ctx.set_output("download-path", reported.to_string_lossy());
     Ok(StepResult::Succeeded)
 }
 

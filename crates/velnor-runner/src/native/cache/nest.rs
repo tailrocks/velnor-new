@@ -63,13 +63,16 @@ pub(super) fn nested_replaceable(
     index: usize,
     job: &JobRoots,
 ) -> Result<bool, PathError> {
-    let Some(outer) = nested_outer(&declared[index], declared) else {
-        return Ok(false);
-    };
-    Ok(match job.inspect(&declared[outer])? {
-        None => true,
-        Some(entry) => !entry.directory,
-    })
+    let mut inner = &declared[index];
+    while let Some(outer) = nested_outer(inner, declared) {
+        match job.inspect(&declared[outer]) {
+            Ok(None) => return Ok(true),
+            Ok(Some(entry)) => return Ok(!entry.directory),
+            Err(PathError::NotDirectory { .. }) => inner = &declared[outer],
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(false)
 }
 
 pub(super) struct Nesting {
