@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use crate::release_steps::APP_TOKEN_COMMIT;
-use crate::rules::{APP_TOKEN_ACTION, RenderedStep, Rule, Trust, Value};
+use crate::rules::{APP_TOKEN_ACTION, MISE_ACTION, RenderedStep, Rule, Trust, Value};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PinnedAction {
@@ -80,7 +80,7 @@ enum Shape {
     KeyedReferences,
 }
 
-const CREDENTIAL_INPUTS: [(&str, &str, Shape); 7] = [
+const CREDENTIAL_INPUTS: [(&str, &str, Shape); 10] = [
     (DOCKER_LOGIN.action, "password", Shape::Reference),
     (DOCKER_BUILD_PUSH.action, "github-token", Shape::Reference),
     (DOCKER_BUILD_PUSH.action, "secrets", Shape::KeyedReferences),
@@ -92,6 +92,9 @@ const CREDENTIAL_INPUTS: [(&str, &str, Shape); 7] = [
     (GITHUB_SCRIPT.action, "github-token", Shape::Reference),
     (MR_BOXINGTON.action, "github-token", Shape::Reference),
     (MR_BOXINGTON.action, "token", Shape::Reference),
+    (MISE_ACTION, "github_token", Shape::Reference),
+    (MISE_ACTION, "github_server_token", Shape::Reference),
+    (MISE_ACTION, "github_job_token", Shape::Reference),
 ];
 
 pub(crate) fn pin_rules(action: &str, reference: &str, rules: &mut Vec<Rule>) {

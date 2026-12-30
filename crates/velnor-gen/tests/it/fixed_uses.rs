@@ -223,6 +223,24 @@ fn the_other_credential_inputs_refuse_a_literal_too() {
     }
 }
 
+#[test]
+fn mise_action_refuses_a_literal_github_token_input() {
+    let uses = "jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd";
+    for input in ["github_token", "github_server_token", "github_job_token"] {
+        assert_eq!(
+            rules_of(step(uses, vec![(input, Value::Text("ghp_literal".to_owned()))])),
+            [password_literal("jdx/mise-action", input)]
+        );
+        for allowed in ["${{ github.token }}", "${{ secrets.TOKEN }}"] {
+            assert_eq!(
+                rules_of(step(uses, vec![(input, Value::Expr(allowed.to_owned()))])),
+                Vec::<Rule>::new(),
+                "{input}: {allowed}"
+            );
+        }
+    }
+}
+
 fn password_literal(action: &str, input: &str) -> Rule {
     Rule::LiteralCredential {
         action: action.to_owned(),
