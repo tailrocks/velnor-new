@@ -171,3 +171,11 @@ fn name_chars(text: &str) -> bool {
             byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-' || byte == b'.'
         })
 }
+
+pub(crate) fn mr_boxington_locked_off(supported: bool) -> &'static [&'static str] {
+    if supported {
+        velnor_workflows::Action::MrBoxington.locked_off()
+    } else {
+        &[]
+    }
+}

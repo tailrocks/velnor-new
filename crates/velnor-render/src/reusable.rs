@@ -330,9 +330,9 @@ fn values(items: &[(String, Env)]) -> Vec<(String, Value)> {
 
 fn locked_off(body: &Body, helper: &HelperRelease) -> impl Iterator<Item = (String, Value)> {
     let keys = match body {
-        Body::Uses(Action::MrBoxington) if !helper.version().at_least(MBX_REMOTE_ACTION_HELPER) => {
-            &[]
-        }
+        Body::Uses(Action::MrBoxington) => crate::pinned_actions::mr_boxington_locked_off(
+            helper.version().at_least(MBX_REMOTE_ACTION_HELPER),
+        ),
         Body::Uses(action) => action.locked_off(),
         Body::Run(_) | Body::Local(_) | Body::Helper(_) => &[],
     };
