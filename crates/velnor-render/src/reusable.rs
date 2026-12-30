@@ -299,7 +299,7 @@ fn pin(action: Action, helper: &HelperRelease) -> String {
         Action::GithubScript => return pinned(GITHUB_SCRIPT),
         Action::MrBoxington => {
             let pin = if helper.version().at_least(MBX_REMOTE_ACTION_HELPER) {
-                crate::pinned_actions::MR_BOXINGTON_V174
+                crate::pinned_actions::MR_BOXINGTON_V110
             } else {
                 MR_BOXINGTON
             };
@@ -328,8 +328,11 @@ fn values(items: &[(String, Env)]) -> Vec<(String, Value)> {
         .collect()
 }
 
-fn locked_off(body: &Body) -> impl Iterator<Item = (String, Value)> {
+fn locked_off(body: &Body, helper: &HelperRelease) -> impl Iterator<Item = (String, Value)> {
     let keys = match body {
+        Body::Uses(Action::MrBoxington) => crate::pinned_actions::mr_boxington_locked_off(
+            helper.version().at_least(MBX_REMOTE_ACTION_HELPER),
+        ),
         Body::Uses(action) => action.locked_off(),
         Body::Run(_) | Body::Local(_) | Body::Helper(_) => &[],
     };
@@ -359,7 +362,7 @@ fn rendered_step(step: &Step, helper: &HelperRelease) -> RenderedStep {
         uses_comment,
         with: values(&step.with)
             .into_iter()
-            .chain(locked_off(&step.body))
+            .chain(locked_off(&step.body, helper))
             .collect(),
         env: values(&step.env),
         run,
