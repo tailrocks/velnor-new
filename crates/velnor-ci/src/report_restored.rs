@@ -38,7 +38,7 @@ pub(crate) fn workspace(
         .into_iter()
         .collect::<Vec<_>>();
     format!(
-        "{}: cannot verify restored-input reuse for {} v{}: {}; the restore does not show a matching unit",
+        "{}: cannot verify restored-input reuse for {} v{}: {}; the restore does not show a matching unit{}",
         invocation.root,
         event.package,
         event.version,
@@ -46,7 +46,8 @@ pub(crate) fn workspace(
             "no unit identity recorded".to_owned()
         } else {
             seen.join(", ")
-        }
+        },
+        crate::restored_units::cargo_reason(event)
     )
 }
 
