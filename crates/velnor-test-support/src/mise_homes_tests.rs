@@ -18,6 +18,10 @@ fn install_links_into_a_temporary_directory_are_listed() -> Result<(), Box<dyn E
     let data = scratch.path().canonicalize()?.join("data");
     let tool = data.join("installs/rust");
     fs::create_dir_all(tool.join("directory"))?;
+    let alias = scratch.path().join("alias");
+    symlink("/tmp", &alias)?;
+    let dangling_alias = scratch.path().join("dangling-alias");
+    symlink("/tmp/velnor-no-such-dir", &dangling_alias)?;
 
     let empty = scratch.path().join("no-installs");
     assert_eq!(temporary_mise_links(&empty), Vec::new());
@@ -58,6 +62,35 @@ fn install_links_into_a_temporary_directory_are_listed() -> Result<(), Box<dyn E
     symlink(&escape_target, &escape)?;
     temporary.insert((escape, escape_target));
 
+    let through_alias = tool.join("through-alias");
+    let through_alias_target = alias.join("velnor-no-such-target");
+    symlink(&through_alias_target, &through_alias)?;
+    temporary.insert((through_alias, through_alias_target));
+
+    let through_dangling = tool.join("through-dangling");
+    let through_dangling_target = dangling_alias.join("child");
+    symlink(&through_dangling_target, &through_dangling)?;
+    temporary.insert((through_dangling, through_dangling_target));
+
+    let relative_alias = tool.join("relative-alias");
+    let relative_alias_target: PathBuf = "../../../alias/velnor-no-such-target".into();
+    symlink(&relative_alias_target, &relative_alias)?;
+    temporary.insert((relative_alias, relative_alias_target));
+
+    let relative_dangling = tool.join("relative-dangling");
+    let relative_dangling_target: PathBuf = "../../../dangling-alias/child".into();
+    symlink(&relative_dangling_target, &relative_dangling)?;
+    temporary.insert((relative_dangling, relative_dangling_target));
+
+    let alias_parent = tool.join("alias-parent");
+    symlink(alias.join("../velnor-no-such-target"), &alias_parent)?;
+
+    let relative_alias_parent = tool.join("relative-alias-parent");
+    symlink(
+        "../../../alias/../velnor-no-such-target",
+        &relative_alias_parent,
+    )?;
+
     let listed: BTreeSet<_> = temporary_mise_links(&data).into_iter().collect();
     assert_eq!(listed, temporary);
     Ok(())
@@ -77,6 +110,39 @@ fn the_temporary_directory_of_the_run_counts_in_both_of_its_forms() -> Result<()
     for (name, run, target) in [
         ("plain", plain, plain.join("gone")),
         ("resolved", &through_link, "/usr/local/gone".into()),
+    ] {
+        let link = tool.join(name);
+        symlink(&target, &link)?;
+        assert_eq!(
+            links_into_temporary(&data, run),
+            vec![(link.clone(), target)],
+            "{name}"
+        );
+        fs::remove_file(link)?;
+    }
+    let alias = scratch.path().join("alias");
+    symlink("/tmp", &alias)?;
+    let dangling_alias = scratch.path().join("dangling-alias");
+    symlink("/tmp/velnor-no-such-dir", &dangling_alias)?;
+    let through_alias_run = alias.join("velnor-run-gone");
+    let through_dangling_run = dangling_alias.join("run");
+    let through_link_run = through_link.join("velnor-run-gone");
+    for (name, run, target) in [
+        (
+            "ancestor",
+            through_alias_run.as_path(),
+            PathBuf::from("/tmp/velnor-run-gone/gone"),
+        ),
+        (
+            "intermediate",
+            through_dangling_run.as_path(),
+            PathBuf::from("/tmp/velnor-no-such-dir/run/gone"),
+        ),
+        (
+            "resolved-suffix",
+            through_link_run.as_path(),
+            PathBuf::from("/usr/local/velnor-run-gone/gone"),
+        ),
     ] {
         let link = tool.join(name);
         symlink(&target, &link)?;

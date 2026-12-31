@@ -31,39 +31,121 @@ pub fn temporary_mise_links(data: &Path) -> Vec<(PathBuf, PathBuf)> {
     links_into_temporary(data, &std::env::temp_dir())
 }
 
+const MAX_SYMLINK_DEPTH: usize = 40;
+
 fn links_into_temporary(data: &Path, run: &Path) -> Vec<(PathBuf, PathBuf)> {
-    let resolved = std::fs::canonicalize(run).ok();
+    let resolved = resolve_path(run);
     let roots: Vec<PathBuf> = ["/tmp", "/var/folders"]
         .into_iter()
         .map(PathBuf::from)
-        .chain(resolved)
-        .chain([run.to_path_buf()])
+        .chain([resolved, run.to_path_buf()])
         .map(|root| one_spelling(&root))
         .collect();
-    let inside = one_spelling(&std::fs::canonicalize(data).unwrap_or_else(|_| normalize(data)));
+    let inside = one_spelling(&resolve_path(data));
     let tools = entries(&data.join("installs"));
     let versions: Vec<PathBuf> = tools.iter().flat_map(|tool| entries(tool)).collect();
     tools
         .into_iter()
-        .filter(|tool| tool.is_symlink())
         .chain(versions)
         .filter_map(|link| {
-            let target = std::fs::read_link(&link).ok()?;
-            let plain = one_spelling(&resolved_target(&link, &target));
+            let target = symlink_target(&link)?;
+            let plain = one_spelling(&resolve_path(&link_target(&link, &target)));
             (!plain.starts_with(&inside) && roots.iter().any(|root| plain.starts_with(root)))
                 .then_some((link, target))
         })
         .collect()
 }
 
-fn resolved_target(link: &Path, target: &Path) -> PathBuf {
-    let joined = if target.is_absolute() {
+fn symlink_target(path: &Path) -> Option<PathBuf> {
+    let metadata = std::fs::symlink_metadata(path)
+        .unwrap_or_else(|error| unreachable!("cannot inspect {}: {error}", path.display()));
+    if !metadata.file_type().is_symlink() {
+        return None;
+    }
+    Some(
+        std::fs::read_link(path)
+            .unwrap_or_else(|error| unreachable!("cannot read link {}: {error}", path.display())),
+    )
+}
+
+fn link_target(link: &Path, target: &Path) -> PathBuf {
+    if target.is_absolute() {
         target.to_path_buf()
     } else {
         link.parent()
             .map_or_else(|| target.to_path_buf(), |parent| parent.join(target))
+    }
+}
+
+fn resolve_path(path: &Path) -> PathBuf {
+    let mut current = path.to_path_buf();
+    let mut tail: Vec<std::ffi::OsString> = Vec::new();
+    let mut hops = 0usize;
+    loop {
+        match std::fs::canonicalize(&current) {
+            Ok(base) => return rebuild(base, tail),
+            Err(error) if is_absent(&error) => match std::fs::symlink_metadata(&current) {
+                Ok(metadata) if metadata.file_type().is_symlink() => {
+                    hops += 1;
+                    if hops > MAX_SYMLINK_DEPTH {
+                        unreachable!("too many symlinks resolving {}", path.display());
+                    }
+                    let target = std::fs::read_link(&current).unwrap_or_else(|error| {
+                        unreachable!("cannot read link {}: {error}", current.display())
+                    });
+                    current = link_target(&current, &target);
+                }
+                Ok(_) => {
+                    if !peel_into(&mut current, &mut tail) {
+                        return rebuild(current, tail);
+                    }
+                }
+                Err(meta_error) if is_absent(&meta_error) => {
+                    if !peel_into(&mut current, &mut tail) {
+                        return rebuild(current, tail);
+                    }
+                }
+                Err(meta_error) => {
+                    unreachable!("cannot inspect {}: {meta_error}", current.display());
+                }
+            },
+            Err(error) => unreachable!("cannot resolve {}: {error}", path.display()),
+        }
+    }
+}
+
+fn is_absent(error: &std::io::Error) -> bool {
+    matches!(
+        error.kind(),
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+    )
+}
+
+fn peel_into(current: &mut PathBuf, tail: &mut Vec<std::ffi::OsString>) -> bool {
+    let Some((parent, name)) = peel(current) else {
+        return false;
     };
-    std::fs::canonicalize(&joined).unwrap_or_else(|_| normalize(&joined))
+    tail.push(name);
+    *current = parent;
+    true
+}
+
+fn peel(path: &Path) -> Option<(PathBuf, std::ffi::OsString)> {
+    let parent = path.parent()?.to_path_buf();
+    match path.components().next_back()? {
+        Component::Normal(name) => Some((parent, name.to_os_string())),
+        Component::ParentDir => Some((parent, "..".into())),
+        Component::CurDir => Some((parent, ".".into())),
+        Component::RootDir | Component::Prefix(_) => None,
+    }
+}
+
+fn rebuild(base: PathBuf, tail: Vec<std::ffi::OsString>) -> PathBuf {
+    let mut resolved = base;
+    for name in tail.into_iter().rev() {
+        resolved.push(name);
+    }
+    normalize(&resolved)
 }
 
 fn normalize(path: &Path) -> PathBuf {
