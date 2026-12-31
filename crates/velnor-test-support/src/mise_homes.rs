@@ -101,9 +101,10 @@ fn resolve_path(path: &Path) -> PathBuf {
     if path.is_absolute() {
         push_components_front(&mut pending, path);
     } else {
-        let base = std::env::current_dir()
-            .unwrap_or_else(|error| unreachable!("cannot read current directory: {error}"));
-        push_components_front(&mut pending, &base.join(path));
+        let absolute = std::path::absolute(path).unwrap_or_else(|error| {
+            unreachable!("cannot make {} absolute: {error}", path.display())
+        });
+        push_components_front(&mut pending, &absolute);
     }
     let mut resolved = PathBuf::new();
     let mut missing_depth = 0usize;
