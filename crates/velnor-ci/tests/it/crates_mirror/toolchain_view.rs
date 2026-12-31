@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::io::Repo;
+use velnor_test_support::isolate_mise;
 
 use super::fixture::{TestResult, active_toolchain, rustup_binary, setup};
 
@@ -35,7 +36,8 @@ fn a_build_keeps_its_own_rustc_when_a_build_script_selects_another_toolchain() -
         PathBuf::from("/usr/bin"),
         PathBuf::from("/bin"),
     ];
-    let output = Command::new(&wrapper)
+    let mut command = Command::new(&wrapper);
+    command
         .args(["build", "--offline", "--manifest-path"])
         .arg(root.join("consumer/Cargo.toml"))
         .current_dir(root.join("consumer"))
@@ -51,8 +53,10 @@ fn a_build_keeps_its_own_rustc_when_a_build_script_selects_another_toolchain() -
         .env_remove("RUSTC_WORKSPACE_WRAPPER")
         .env_remove("RUSTUP_TOOLCHAIN")
         .env_remove("VELNOR_CARGO_REAL")
-        .env_remove("VELNOR_CARGO_RUSTUP")
-        .output()?;
+        .env_remove("VELNOR_CARGO_RUSTUP");
+    isolate_mise(&mut command, root);
+    let output = command.output()?;
+    velnor_test_support::assert_no_temporary_mise_links();
     assert!(output.status.success(), "{output:?}");
     let expected = Command::new(PathBuf::from(active_toolchain()?).join("bin/rustc"))
         .arg("-vV")

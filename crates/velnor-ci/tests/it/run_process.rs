@@ -130,6 +130,7 @@ mod tests_run {
 
     use super::scratch;
     use crate::run_nextest::without_built;
+    use velnor_test_support::{assert_no_temporary_mise_links, isolate_mise};
 
     const BOLD: &str = "\u{1b}[1m";
     const RESET: &str = "\u{1b}[0m";
@@ -182,7 +183,10 @@ mod tests_run {
         if let Some(grace_ms) = grace_ms {
             child.env("VELNOR_CI_RUN_PUMP_GRACE_MS", grace_ms);
         }
-        let output = child.output().unwrap_or_else(|e| unreachable!("{e}"));
+        let output = isolate_mise(&mut child, &temp)
+            .output()
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        assert_no_temporary_mise_links();
         let returned = SystemTime::now();
         let written = fs::read_to_string(&outputs).unwrap_or_default();
         (output, written, temp, returned)

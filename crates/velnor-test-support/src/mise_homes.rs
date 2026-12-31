@@ -72,6 +72,18 @@ pub fn machine_temporary_mise_links() -> Vec<(PathBuf, PathBuf)> {
     data.map_or_default(|data| temporary_mise_links(&data))
 }
 
+#[expect(
+    clippy::missing_panics_doc,
+    reason = "assertion helper: callers rely on the panic"
+)]
+pub fn assert_no_temporary_mise_links() {
+    assert_eq!(
+        machine_temporary_mise_links(),
+        Vec::new(),
+        "mise installs point into a temporary directory"
+    );
+}
+
 #[cfg(test)]
 #[path = "mise_homes_tests.rs"]
 mod tests;

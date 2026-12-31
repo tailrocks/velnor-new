@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::*;
+use velnor_test_support::{assert_no_temporary_mise_links, isolate_mise};
 
 #[test]
 fn quiet_artifacts_count_once_and_only_nonfresh_units_are_waste()
@@ -304,13 +305,15 @@ fn run_downloaded_cargo(
     )?;
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755))?;
     repo.git(&["add", "."]);
-    let output = Command::new(env!("CARGO_BIN_EXE_velnor-ci"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_velnor-ci"));
+    command
         .args(["run", "--"])
         .arg(&script)
         .current_dir(repo.root())
         .env("RUNNER_TEMP", repo.root())
-        .env("CARGO_HOME", cargo_home)
-        .output()?;
+        .env("CARGO_HOME", cargo_home);
+    let output = isolate_mise(&mut command, repo.root()).output()?;
+    assert_no_temporary_mise_links();
     assert!(output.status.success(), "{output:?}");
     Ok(())
 }

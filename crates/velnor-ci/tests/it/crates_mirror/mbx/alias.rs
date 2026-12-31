@@ -239,6 +239,7 @@ fn a_relative_cargo_home_is_read_from_the_directory_flag_directory() -> TestResu
     .env("VELNOR_CARGO_MBX", "required")
     .args(["-C", "elsewhere", "b"])
     .output()?;
+    velnor_test_support::assert_no_temporary_mise_links();
     assert_refused(&output);
     Ok(())
 }
@@ -328,6 +329,7 @@ fn a_relative_home_is_resolved_from_the_directory_flag() -> TestResult {
         .env("VELNOR_CARGO_MBX", "required")
         .args(["-C", &target.display().to_string(), "x"])
         .output()?;
+    velnor_test_support::assert_no_temporary_mise_links();
     assert_refused(&output);
     Ok(())
 }

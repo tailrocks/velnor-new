@@ -18,10 +18,13 @@ fn helper(repo: &Repo, args: &[&str]) -> Output {
         .env_remove("CARGO_TARGET_DIR")
         .env_remove("RUSTC_WRAPPER")
         .current_dir(repo.root());
+    velnor_test_support::isolate_mise(&mut command, repo.root());
     if args.contains(&"decide") {
         command.env("HOME", repo.root());
     }
-    command.output().unwrap_or_else(|e| unreachable!("{e}"))
+    let output = command.output().unwrap_or_else(|e| unreachable!("{e}"));
+    velnor_test_support::assert_no_temporary_mise_links();
+    output
 }
 
 fn success(output: &Output) {

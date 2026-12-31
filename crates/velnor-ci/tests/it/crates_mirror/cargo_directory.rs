@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::io::Repo;
+use velnor_test_support::isolate_mise;
 
 use super::fixture::{TestResult, active_toolchain, rustup_binary};
 
@@ -60,7 +61,8 @@ fn recorded_build() -> Result<(Repo, PathBuf), Box<dyn Error>> {
     let wrapper = fs::canonicalize(root.join("velnor-cargo/cargo"))?;
     let config = job_config(root)?;
     let toolchain = PathBuf::from(active_toolchain()?).join("bin");
-    let output = Command::new(&wrapper)
+    let mut command = Command::new(&wrapper);
+    command
         .args(["build", "--offline", "--manifest-path"])
         .arg(root.join("consumer/Cargo.toml"))
         .current_dir(root.join("consumer"))
@@ -77,8 +79,10 @@ fn recorded_build() -> Result<(Repo, PathBuf), Box<dyn Error>> {
         .env_remove("RUSTC_WORKSPACE_WRAPPER")
         .env_remove("RUSTUP_TOOLCHAIN")
         .env_remove("VELNOR_CARGO_REAL")
-        .env_remove("VELNOR_CARGO_RUSTUP")
-        .output()?;
+        .env_remove("VELNOR_CARGO_RUSTUP");
+    isolate_mise(&mut command, root);
+    let output = command.output()?;
+    velnor_test_support::assert_no_temporary_mise_links();
     assert!(output.status.success(), "{output:?}");
     assert!(
         !invocation_log.exists(),
@@ -140,7 +144,8 @@ fn a_path_rebuilt_from_the_cargo_directory_still_finds_cargo() -> TestResult {
     let root = repo.root();
     let directory = recorded.parent().ok_or("cargo executable has no parent")?;
     let wrapper = fs::canonicalize(root.join("velnor-cargo/cargo"))?;
-    let output = Command::new(&recorded)
+    let mut command = Command::new(&recorded);
+    command
         .args([
             "metadata",
             "--format-version",
@@ -163,8 +168,10 @@ fn a_path_rebuilt_from_the_cargo_directory_still_finds_cargo() -> TestResult {
         .env("VELNOR_CARGO_WRAPPER", wrapper)
         .env("CARGO_HOME", root.join("home"))
         .env_remove("VELNOR_CARGO_REAL")
-        .env_remove("VELNOR_CARGO_RUSTUP")
-        .output()?;
+        .env_remove("VELNOR_CARGO_RUSTUP");
+    isolate_mise(&mut command, root);
+    let output = command.output()?;
+    velnor_test_support::assert_no_temporary_mise_links();
     assert!(output.status.success(), "{output:?}");
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("\"name\":\"consumer\""), "{stdout}");

@@ -56,7 +56,8 @@ fn fetch(repo: &Repo, config: &Path, index: usize) -> TestResult {
         .join(format!("home-{index}"));
     fs::create_dir_all(&home)?;
     let api = serve(204)?;
-    let output = Command::new(env!("CARGO_BIN_EXE_velnor-ci"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_velnor-ci"));
+    command
         .args(["fetch", "--trusted-dir"])
         .arg(root.join("trusted"))
         .arg("--no-fixed-toolchain")
@@ -70,8 +71,10 @@ fn fetch(repo: &Repo, config: &Path, index: usize) -> TestResult {
         .env("VELNOR_CARGO_CONFIG", config)
         .env("CARGO_HOME", &home)
         .env("HTTPS_PROXY", hang_up())
-        .env("NO_PROXY", "127.0.0.1")
-        .output()?;
+        .env("NO_PROXY", "127.0.0.1");
+    velnor_test_support::isolate_mise(&mut command, root);
+    let output = command.output()?;
+    velnor_test_support::assert_no_temporary_mise_links();
     assert!(output.status.success(), "{output:?}");
     assert!(fs::metadata(home.join("registry/src")).is_ok_and(|meta| meta.is_dir()));
     Ok(())

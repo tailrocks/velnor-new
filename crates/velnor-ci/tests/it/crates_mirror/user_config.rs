@@ -48,7 +48,8 @@ fn fetch_with<const N: usize>(
     let manifest = root.join(&project).join("Cargo.toml");
     let manifest = manifest.to_str().ok_or("manifest path")?;
     let home = root.join(format!("user-config-home-{index}"));
-    let output = Command::new(wrapper)
+    let mut command = Command::new(wrapper);
+    command
         .arg(format!("+{}", active_toolchain()?))
         .args(arguments(manifest))
         .current_dir(root.join(&project))
@@ -63,8 +64,10 @@ fn fetch_with<const N: usize>(
         .env(
             "CARGO_REGISTRIES_CRATES_IO_INDEX",
             format!("sparse+{}/index/", hang_up()),
-        )
-        .output()?;
+        );
+    velnor_test_support::isolate_mise(&mut command, root);
+    let output = command.output()?;
+    velnor_test_support::assert_no_temporary_mise_links();
     assert!(output.status.success(), "{output:?}");
     assert!(fs::metadata(home.join("registry/src")).is_ok_and(|meta| meta.is_dir()));
     Ok(())
