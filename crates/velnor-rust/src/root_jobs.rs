@@ -300,14 +300,8 @@ impl RootJobs<'_> {
         let lint_id = self.id(LINT_JOB);
         let mut steps = self.setup(&lint_id);
         for member in &self.members {
-            steps.extend(
-                self.cargo(
-                    member,
-                    lint(self.facts.preflight)
-                        .into_iter()
-                        .chain([CargoCommand::Doc]),
-                ),
-            );
+            let commands = lint(self.facts.preflight);
+            steps.extend(self.cargo(member, commands.into_iter().chain([CargoCommand::Doc])));
         }
         for member in &self.members {
             steps.extend(self.cargo(member, check_alone(&member.root)));

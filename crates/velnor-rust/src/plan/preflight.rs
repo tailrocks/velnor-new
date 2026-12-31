@@ -1,9 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{
-    HelperCommand, Job, JobId, PreflightCommand, RepoFacts, RepoPath, Step, StepKind,
-};
+use velnor_model::{HelperCommand, Job, JobId, RepoFacts, RepoPath, Step, StepKind};
 
 use crate::plan::{CHECKOUT_DEPTH, head, job, quick, step};
 use crate::plan_tools::{mirror_step_on, tools_restore};
@@ -55,11 +53,11 @@ pub(crate) fn preflight_job(facts: &RepoFacts) -> Job {
             },
             Step {
                 directory: directory.clone(),
-                ..step(StepKind::Preflight(PreflightCommand::Format))
+                ..step(StepKind::Helper(HelperCommand::CheckFormat))
             },
             Step {
                 directory,
-                ..step(StepKind::Preflight(PreflightCommand::Locked))
+                ..step(StepKind::Helper(HelperCommand::CheckLocked))
             },
         ]);
     }

@@ -332,15 +332,13 @@ fn add_outside_sibling(repo: &Repo) -> velnor_test_support::ScratchDir {
         .current_dir(repo.root())
         .env("CARGO_HOME", repo.root().join("cargo-home"));
     velnor_test_support::isolate_mise(&mut command, repo.root());
-    let output = command
-        .output()
-        .unwrap_or_else(|error| unreachable!("cannot generate fixture lockfile: {error}"));
+    let output = command.output();
+    let output = output.unwrap_or_else(|error| unreachable!("lockfile: {error}"));
     velnor_test_support::assert_no_temporary_mise_links();
     super::success(&output);
     repo.git(&["add", "--all"]);
     sibling
 }
-
 fn cargo_command_with_config_change(repo: &Repo) {
     let bin = repo.root().join("wrapper-bin");
     fs::create_dir_all(&bin)
@@ -395,9 +393,8 @@ fn cargo_command_with_config_change(repo: &Repo) {
             command.env(key, value);
         }
     }
-    let output = command
-        .output()
-        .unwrap_or_else(|error| unreachable!("cannot run configured cargo: {error}"));
+    let output = command.output();
+    let output = output.unwrap_or_else(|error| unreachable!("cargo: {error}"));
     velnor_test_support::assert_no_temporary_mise_links();
     super::success(&output);
 }

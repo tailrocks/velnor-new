@@ -5,8 +5,7 @@ use std::collections::BTreeMap;
 
 use velnor_model::{
     BuildRecord, CargoCommand, FilterRef, HelperCommand, Job, JobId, PackageName, Permissions,
-    PrRun, PreflightCommand, ReleaseAssetPart, RepoPath, RunnerLabel, RustRoot, StepKind,
-    TargetName, When,
+    PrRun, ReleaseAssetPart, RepoPath, RunnerLabel, RustRoot, StepKind, TargetName, When,
 };
 
 use super::*;
@@ -101,11 +100,11 @@ fn build_inputs(build: bool) -> Job {
 #[test]
 fn the_preflight_job_keeps_running_with_every_step_skipped_after_a_queue_pass() {
     let mut jobs = [job(
-        crate::preflight::PREFLIGHT_JOB,
+        crate::plan::preflight::PREFLIGHT_JOB,
         vec![
             StepKind::Helper(HelperCommand::CheckMetadata),
-            StepKind::Preflight(PreflightCommand::Format),
-            StepKind::Preflight(PreflightCommand::Locked),
+            StepKind::Helper(HelperCommand::CheckFormat),
+            StepKind::Helper(HelperCommand::CheckLocked),
         ],
     )];
     mark(&mut jobs, false, true, None, &|_| false);

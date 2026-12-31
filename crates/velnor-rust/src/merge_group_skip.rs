@@ -75,7 +75,7 @@ fn mark(
         } else {
             continue;
         };
-        if job.id == crate::preflight::PREFLIGHT_JOB {
+        if job.id == crate::plan::preflight::PREFLIGHT_JOB {
             let lookup = PlanFrom::Job(lookup_id());
             if !job.needs.contains(&lookup_id()) {
                 job.needs.push(lookup_id());

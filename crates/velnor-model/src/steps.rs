@@ -31,14 +31,6 @@ pub enum PrivateVerdict {
 
 pub const BUDGET_JOB: &str = "rust-budget";
 
-/// Stage 0 fail-fast checks run before the work jobs: cargo fmt and the lockfile
-/// check. Metadata checking uses `HelperCommand::CheckMetadata`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PreflightCommand {
-    Format,
-    Locked,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StepKind {
     Checkout {
@@ -125,7 +117,6 @@ pub enum StepKind {
         into: Option<RepoPath>,
     },
     Cargo(CargoCommand),
-    Preflight(PreflightCommand),
     Helper(HelperCommand),
     Prepare(PrepareLocks),
     ToolsComponents,
@@ -259,10 +250,9 @@ impl StepKind {
     #[must_use]
     pub const fn is_check(&self) -> bool {
         match self {
-            Self::TestSetup { .. }
-            | Self::AdvisoryFetch { .. }
-            | Self::ReleaseAssets { .. }
-            | Self::Preflight(_) => true,
+            Self::TestSetup { .. } | Self::AdvisoryFetch { .. } | Self::ReleaseAssets { .. } => {
+                true
+            }
             Self::Cargo(command) => !command.is_target_build(),
             Self::Checkout { .. }
             | Self::InstallTools { .. }

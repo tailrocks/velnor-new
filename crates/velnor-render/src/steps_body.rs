@@ -19,6 +19,8 @@ use crate::rules::Trust;
 use crate::tools_steps::tools_lookup;
 use velnor_model::{Job, WorkflowPlan};
 
+#[path = "preflight_steps.rs"]
+mod preflight_steps;
 #[path = "steps_body_tail.rs"]
 mod steps_body_tail;
 use steps_body_tail::step_body_tail;
@@ -27,7 +29,6 @@ fn runs_repository_commands(kind: &StepKind) -> bool {
     matches!(
         kind,
         StepKind::Cargo(_)
-            | StepKind::Preflight(_)
             | StepKind::Lint(_)
             | StepKind::TestSetup { .. }
             | StepKind::Ansible { .. }
@@ -87,7 +88,6 @@ fn dispatch_body(
         StepKind::InstallMise => install_mise(),
         StepKind::InstallMiseIsolated => crate::install_steps::install_mise_isolated(),
         StepKind::Lint(command) => crate::lint_steps::lint_step(command),
-        StepKind::Preflight(command) => crate::preflight_steps::preflight_step(*command),
         StepKind::UploadArchive { name, file } => upload_step(name, file),
         StepKind::UploadGroupArtifact(upload) => crate::artifact_steps::group_artifact(upload),
         StepKind::InputsReadsExport { root, output } => {
@@ -262,7 +262,6 @@ fn step_body_rest(
         | StepKind::InstallMise
         | StepKind::InstallMiseIsolated
         | StepKind::Lint(_)
-        | StepKind::Preflight(_)
         | StepKind::UploadArchive { .. }
         | StepKind::UploadGroupArtifact(_)
         | StepKind::DownloadArchive { .. }
@@ -278,7 +277,8 @@ fn step_body_rest(
 fn step_body_helper_steps(step: &Step, target_dir_hoisted: bool) -> RenderedStep {
     let directory = step.directory.as_ref();
     match &step.kind {
-        StepKind::Helper(command) => crate::helper_steps::helper_step(*command),
+        StepKind::Helper(command) => preflight_steps::direct(*command)
+            .unwrap_or_else(|| crate::helper_steps::helper_step(*command)),
         StepKind::Prepare(locks) => crate::helper_steps::prepare_step(locks),
         StepKind::ToolsComponents => crate::helper_steps::components_step(),
         StepKind::InputsAuditRoot(directory) => audit_root_step(directory.as_ref()),

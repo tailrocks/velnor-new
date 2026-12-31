@@ -1,22 +1,23 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::PreflightCommand;
+use velnor_model::HelperCommand;
 
 use crate::rules::RenderedStep;
 use crate::steps::RUN;
 
-pub(crate) fn preflight_step(command: PreflightCommand) -> RenderedStep {
+pub(crate) fn direct(command: HelperCommand) -> Option<RenderedStep> {
     let (name, run) = match command {
-        PreflightCommand::Format => ("Format", format!("{RUN} cargo-fmt --all --check")),
-        PreflightCommand::Locked => (
+        HelperCommand::CheckFormat => ("Format", format!("{RUN} cargo-fmt --all --check")),
+        HelperCommand::CheckLocked => (
             "Check the lockfile",
             format!("{RUN} cargo metadata --locked --format-version 1 > /dev/null"),
         ),
+        _ => return None,
     };
-    RenderedStep {
+    Some(RenderedStep {
         name: name.to_owned(),
         run: Some(run),
         ..RenderedStep::configured()
-    }
+    })
 }

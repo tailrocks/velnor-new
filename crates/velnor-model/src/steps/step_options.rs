@@ -84,11 +84,15 @@ pub enum PrepareLocks {
     Only(Vec<RootSlug>),
 }
 
+/// Stage 0 checks run before the work jobs. `CheckFormat` and `CheckLocked` run
+/// the direct cargo checks; `CheckMetadata` runs the repository metadata check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HelperCommand {
     Plan,
     PlanFull,
     CheckMetadata,
+    CheckFormat,
+    CheckLocked,
     Restored(BaseExpiry),
     InputsAudit,
 }

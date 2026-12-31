@@ -54,7 +54,6 @@ mod not_cancelled_gate;
 mod permission_yaml;
 mod pinned_actions;
 mod plan_modes;
-mod preflight_steps;
 mod private_handoff;
 mod private_steps;
 mod release;

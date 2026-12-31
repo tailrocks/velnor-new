@@ -26,6 +26,8 @@ impl StepKind {
                 HelperCommand::Plan => true,
                 HelperCommand::PlanFull
                 | HelperCommand::CheckMetadata
+                | HelperCommand::CheckFormat
+                | HelperCommand::CheckLocked
                 | HelperCommand::Restored(_)
                 | HelperCommand::InputsAudit => false,
             },
@@ -59,7 +61,6 @@ impl StepKind {
             | Self::DownloadInputsReads { .. }
             | Self::DownloadArchive { .. }
             | Self::Cargo(_)
-            | Self::Preflight(_)
             | Self::Prepare(_)
             | Self::ToolsComponents
             | Self::InputsAuditRoot(_)

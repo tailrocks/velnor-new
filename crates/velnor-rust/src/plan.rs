@@ -28,6 +28,7 @@ use crate::shape::{decisions, helper_root, single_job};
 use crate::units::{Unit, units};
 
 mod builder;
+pub(crate) mod preflight;
 
 pub(crate) use self::builder::step;
 
@@ -102,13 +103,13 @@ fn plan_with(facts: &RepoFacts, deltas: bool, fold: Fold) -> WorkflowPlan {
     }
     expose_selection(facts, &mut jobs, single, &units);
     if facts.preflight {
-        jobs.insert(1, crate::preflight::preflight_job(facts));
+        jobs.insert(1, crate::plan::preflight::preflight_job(facts));
     }
     if let Some(root) = helper_root {
         jobs.insert(1, helper_job(facts, root, deltas));
     }
     if facts.preflight {
-        crate::preflight::attach(&mut jobs);
+        crate::plan::preflight::attach(&mut jobs);
     }
     apply_extensions(facts, &mut jobs, single);
     crate::plan_tools::mark_anchor_keys(facts, &mut jobs);
