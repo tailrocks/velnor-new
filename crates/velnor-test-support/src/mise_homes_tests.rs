@@ -155,3 +155,45 @@ fn the_temporary_directory_of_the_run_counts_in_both_of_its_forms() -> Result<()
     }
     Ok(())
 }
+
+#[test]
+fn symlinks_exposed_after_parent_components_are_resolved() -> Result<(), Box<dyn Error>> {
+    let scratch = ScratchDir::new(
+        std::env::temp_dir().join(format!("velnor-mise-parent-steps-{}", std::process::id())),
+    );
+    let data = scratch.path().canonicalize()?.join("data");
+    let tool = data.join("installs/rust");
+    fs::create_dir_all(&tool)?;
+    let run = scratch.path().join("fake-tmp");
+    let holder = data.join("holder");
+    fs::create_dir_all(&holder)?;
+    symlink("/tmp", holder.join("alias"))?;
+    symlink("/tmp/velnor-no-such-dir", holder.join("dangling-to-tmp"))?;
+    let safe_zone = scratch.path().join("safe-zone");
+    fs::create_dir_all(&safe_zone)?;
+    symlink("/opt/velnor-safe", safe_zone.join("safe-alias"))?;
+
+    let mut expected = BTreeSet::new();
+    for (name, target) in [
+        ("missing-parent", holder.join("missing/../alias/child")),
+        (
+            "missing-parents",
+            holder.join("missing1/missing2/../../alias/child"),
+        ),
+        (
+            "dangling-parent",
+            holder.join("dangling-to-tmp/../velnor-other"),
+        ),
+    ] {
+        let link = tool.join(name);
+        symlink(&target, &link)?;
+        expected.insert((link, target));
+    }
+    let safe_link = tool.join("safe-after-missing");
+    let safe_target = safe_zone.join("missing/../safe-alias/child");
+    symlink(&safe_target, &safe_link)?;
+
+    let listed: BTreeSet<_> = links_into_temporary(&data, &run).into_iter().collect();
+    assert_eq!(listed, expected);
+    Ok(())
+}

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::collections::VecDeque;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
@@ -77,41 +78,81 @@ fn link_target(link: &Path, target: &Path) -> PathBuf {
     }
 }
 
+enum Step {
+    Root,
+    CurDir,
+    Parent,
+    Normal(std::ffi::OsString),
+}
+
+fn push_components_front(queue: &mut VecDeque<Step>, path: &Path) {
+    for component in path.components().rev() {
+        queue.push_front(match component {
+            Component::RootDir | Component::Prefix(_) => Step::Root,
+            Component::CurDir => Step::CurDir,
+            Component::ParentDir => Step::Parent,
+            Component::Normal(name) => Step::Normal(name.to_os_string()),
+        });
+    }
+}
+
 fn resolve_path(path: &Path) -> PathBuf {
-    let mut current = path.to_path_buf();
-    let mut tail: Vec<std::ffi::OsString> = Vec::new();
+    let mut pending = VecDeque::new();
+    if path.is_absolute() {
+        push_components_front(&mut pending, path);
+    } else {
+        let base = std::env::current_dir()
+            .unwrap_or_else(|error| unreachable!("cannot read current directory: {error}"));
+        push_components_front(&mut pending, &base.join(path));
+    }
+    let mut resolved = PathBuf::new();
+    let mut missing_depth = 0usize;
     let mut hops = 0usize;
-    loop {
-        match std::fs::canonicalize(&current) {
-            Ok(base) => return rebuild(base, tail),
-            Err(error) if is_absent(&error) => match std::fs::symlink_metadata(&current) {
-                Ok(metadata) if metadata.file_type().is_symlink() => {
-                    hops += 1;
-                    if hops > MAX_SYMLINK_DEPTH {
-                        unreachable!("too many symlinks resolving {}", path.display());
+    while let Some(step) = pending.pop_front() {
+        match step {
+            Step::Root => {
+                resolved = PathBuf::from("/");
+                missing_depth = 0;
+            }
+            Step::CurDir => {}
+            Step::Parent => {
+                if missing_depth > 0 {
+                    resolved.pop();
+                    missing_depth -= 1;
+                } else if resolved != Path::new("/") {
+                    resolved.pop();
+                }
+            }
+            Step::Normal(name) => {
+                resolved.push(&name);
+                if missing_depth > 0 {
+                    missing_depth += 1;
+                } else {
+                    match std::fs::symlink_metadata(&resolved) {
+                        Ok(metadata) if metadata.file_type().is_symlink() => {
+                            hops += 1;
+                            if hops > MAX_SYMLINK_DEPTH {
+                                unreachable!("too many symlinks resolving {}", path.display());
+                            }
+                            let target = std::fs::read_link(&resolved).unwrap_or_else(|error| {
+                                unreachable!("cannot read link {}: {error}", resolved.display())
+                            });
+                            resolved.pop();
+                            push_components_front(&mut pending, &target);
+                        }
+                        Ok(_) => {}
+                        Err(error) if is_absent(&error) => {
+                            missing_depth = 1;
+                        }
+                        Err(error) => {
+                            unreachable!("cannot inspect {}: {error}", resolved.display());
+                        }
                     }
-                    let target = std::fs::read_link(&current).unwrap_or_else(|error| {
-                        unreachable!("cannot read link {}: {error}", current.display())
-                    });
-                    current = link_target(&current, &target);
                 }
-                Ok(_) => {
-                    if !peel_into(&mut current, &mut tail) {
-                        return rebuild(current, tail);
-                    }
-                }
-                Err(meta_error) if is_absent(&meta_error) => {
-                    if !peel_into(&mut current, &mut tail) {
-                        return rebuild(current, tail);
-                    }
-                }
-                Err(meta_error) => {
-                    unreachable!("cannot inspect {}: {meta_error}", current.display());
-                }
-            },
-            Err(error) => unreachable!("cannot resolve {}: {error}", path.display()),
+            }
         }
     }
+    resolved
 }
 
 fn is_absent(error: &std::io::Error) -> bool {
@@ -119,51 +160,6 @@ fn is_absent(error: &std::io::Error) -> bool {
         error.kind(),
         std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
     )
-}
-
-fn peel_into(current: &mut PathBuf, tail: &mut Vec<std::ffi::OsString>) -> bool {
-    let Some((parent, name)) = peel(current) else {
-        return false;
-    };
-    tail.push(name);
-    *current = parent;
-    true
-}
-
-fn peel(path: &Path) -> Option<(PathBuf, std::ffi::OsString)> {
-    let parent = path.parent()?.to_path_buf();
-    match path.components().next_back()? {
-        Component::Normal(name) => Some((parent, name.to_os_string())),
-        Component::ParentDir => Some((parent, "..".into())),
-        Component::CurDir => Some((parent, ".".into())),
-        Component::RootDir | Component::Prefix(_) => None,
-    }
-}
-
-fn rebuild(base: PathBuf, tail: Vec<std::ffi::OsString>) -> PathBuf {
-    let mut resolved = base;
-    for name in tail.into_iter().rev() {
-        resolved.push(name);
-    }
-    normalize(&resolved)
-}
-
-fn normalize(path: &Path) -> PathBuf {
-    let mut normalized = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::CurDir => {}
-            Component::ParentDir => match normalized.components().next_back() {
-                Some(Component::RootDir) => {}
-                None => normalized.push(".."),
-                _ => {
-                    normalized.pop();
-                }
-            },
-            other => normalized.push(other.as_os_str()),
-        }
-    }
-    normalized
 }
 
 fn one_spelling(path: &Path) -> PathBuf {
