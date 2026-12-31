@@ -44,6 +44,7 @@ pub fn wanted_files(tracked: &BTreeSet<RepoPath>) -> Vec<RepoPath> {
         LOCK_PATH,
         INPUTS_LOCK,
         crate::generator_lock::EXTERNALS,
+        crate::plan::preflight::CONFIG_PATH,
         TIMINGS_PATH,
         RepoPath::from_static(".velnor/image-sysroot.lock"),
         MISE_LOCK,
@@ -189,7 +190,11 @@ pub fn detect(view: &RepoView) -> Result<RepoFacts, DetectError> {
     let weakenings = weakenings(&view.files, &rust_roots);
     let private_sources = crate::config_cache::private_sources(view, &rust_roots, &config)?;
     let repository = repository_identity(view, &config)?;
+    let preflight = view
+        .tracked_paths
+        .contains(&crate::plan::preflight::CONFIG_PATH);
     Ok(RepoFacts {
+        preflight,
         generator_unmodelled: crate::generator_sources::unmodelled(view, &rust_roots, &unowned),
         policy,
         deny_configs,

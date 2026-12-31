@@ -70,7 +70,9 @@ fn run_wrapper_with(
     mbx_required: bool,
     extra_env: &[(&str, &str)],
 ) -> Result<Output, Box<dyn std::error::Error>> {
-    Ok(wrapper_command(root, first, mbx_required, extra_env)?.output()?)
+    let output = wrapper_command(root, first, mbx_required, extra_env)?.output()?;
+    velnor_test_support::assert_no_temporary_mise_links();
+    Ok(output)
 }
 
 pub(super) fn wrapper_command(
@@ -94,6 +96,8 @@ pub(super) fn wrapper_command(
         .env("VELNOR_CARGO_WRAPPER", &wrapper)
         .env("CARGO_HOME", root.join("home"))
         .env("MISE_DATA_DIR", root.join("mise-data"))
+        .env("MISE_CACHE_DIR", root.join("mise-cache"))
+        .env("MISE_STATE_DIR", root.join("mise-state"))
         .env("PATH", path_with(first)?)
         .env_remove("VELNOR_CARGO_REAL")
         .env_remove("VELNOR_CARGO_RUSTUP")

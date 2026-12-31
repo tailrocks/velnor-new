@@ -47,7 +47,9 @@ fn successful_locked_check_records_proof_only_when_supported_config_is_stable() 
         if let Ok(home) = std::env::var("RUSTUP_HOME") {
             command.env("RUSTUP_HOME", home);
         }
+        velnor_test_support::isolate_mise(&mut command, repo.root());
         let output = command.output()?;
+        velnor_test_support::assert_no_temporary_mise_links();
         assert!(output.status.success(), "velnor-ci run failed");
         let config = fs::read_to_string(repo.root().join(".cargo/config.toml"))?;
         let opt_level = if mutate {

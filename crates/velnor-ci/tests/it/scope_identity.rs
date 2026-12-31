@@ -54,6 +54,7 @@ fn facts() -> RepoFacts {
         private_sources: None,
         private_base_caches: false,
         private_suggestion: None,
+        preflight: false,
         local_patches: BTreeMap::new(),
         unowned: BTreeMap::new(),
         policy: PolicyTools {

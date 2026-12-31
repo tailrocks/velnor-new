@@ -287,12 +287,14 @@ impl Repo {
 fn copy_tree(from: &Path, to: &Path) {
     for entry in fs::read_dir(from).unwrap_or_else(|e| unreachable!("{e}")) {
         let entry = entry.unwrap_or_else(|e| unreachable!("{e}"));
+        let path = entry.path();
         let target = to.join(entry.file_name());
-        if entry.path().is_dir() {
+        let metadata = fs::metadata(&path).unwrap_or_else(|e| unreachable!("{e}"));
+        if metadata.is_dir() {
             fs::create_dir_all(&target).unwrap_or_else(|e| unreachable!("{e}"));
-            copy_tree(&entry.path(), &target);
-        } else {
-            fs::copy(entry.path(), &target).unwrap_or_else(|e| unreachable!("{e}"));
+            copy_tree(&path, &target);
+        } else if metadata.is_file() {
+            fs::copy(&path, &target).unwrap_or_else(|e| unreachable!("{e}"));
         }
     }
 }

@@ -109,6 +109,7 @@ ${{ (needs.{id}.outputs.cluster-svc == 'true') && (github.event_name != 'push' |
 ${{ (needs.{id}.outputs.multi-bin-svc == 'true') && (github.event_name != 'push' || github.run_attempt != {n} || (steps.{id}.outputs.ready == 'true' && steps.{id}.outputs.ready == 'true')) }}
 ${{ (needs.{id}.outputs.ops-job == 'true') && (github.event_name != 'push' || github.run_attempt != {n} || (steps.{id}.outputs.ready == 'true' && steps.{id}.outputs.ready == 'true')) }}
 ${{ (needs.{id}.result == 'failure') && (github.event_name != 'push' || github.run_attempt != {n} || (steps.{id}.outputs.ready == 'true')) }}
+${{ (runner.environment == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && (needs.{id}.outputs.skip_push != 'true') }}
 ${{ (steps.{id}.outcome == 'success') && (!cancelled() && steps.{id}.outcome == 'success' && (steps.{id}.outcome == 'success' || !((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || steps.{id}.outputs.expired == 'true'))) && steps.{id}.outcome == 'success' && steps.{id}.outcome != 'failure' && github.ref == format('refs/heads/{{n}}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.{id}.outcome == 'success' && (steps.{id}.outputs.rust_root_mode || steps.{id}.outputs.rust_root_mode) != 'none') }}
 ${{ (steps.{id}.outcome == 'success') && (!cancelled() && steps.{id}.outcome == 'success' && (steps.{id}.outcome == 'success' || !((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || steps.{id}.outputs.expired == 'true'))) && steps.{id}.outcome == 'success' && steps.{id}.outcome != 'failure' && github.ref == format('refs/heads/{{n}}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')) }}
 ${{ (steps.{id}.outcome == 'success') && (!cancelled() && steps.{id}.outcome == 'success' && steps.{id}.outcome == 'success' && steps.{id}.outcome != 'failure' && github.ref == format('refs/heads/{{n}}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.{id}.outcome == 'success' && (steps.{id}.outputs.rust_root_mode || steps.{id}.outputs.rust_root_mode) != 'none') }}
@@ -175,6 +176,7 @@ ${{ needs.{id}.outputs.rust_root_mode != 'none' && steps.{id}.outputs.token != '
 ${{ needs.{id}.outputs.rust_root_mode != 'none' }}
 ${{ needs.{id}.outputs.rust_xtask_mode != 'none' && ((github.event_name == 'merge_group' && steps.{id}.outputs.allowed == 'true') || (github.event_name != 'merge_group' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]'))))) && (steps.{id}.outputs.cache-hit != 'true') }}
 ${{ needs.{id}.outputs.rust_xtask_mode != 'none' }}
+${{ needs.{id}.outputs.skip_push != 'true' }}
 ${{ needs.{id}.outputs.sources_key != '' }}
 ${{ needs.{id}.outputs.sources_prefix != '' && (needs.{id}.outputs.sources_saved == 'true' || needs.{id}.outputs.sources_key != '') }}
 ${{ needs.{id}.outputs.target_key != '' }}
@@ -194,6 +196,7 @@ ${{ steps.{id}.outputs.any_changed == 'true' || steps.{id}.outputs.any_changed =
 ${{ steps.{id}.outputs.expired == 'true' && steps.{id}.outcome == 'success' && steps.{id}.outputs.rust_backend_rust_mode != 'none' }}
 ${{ steps.{id}.outputs.expired == 'true' && steps.{id}.outcome == 'success' && steps.{id}.outputs.rust_root_mode != 'none' }}
 ${{ steps.{id}.outputs.expired == 'true' }}
+${{ steps.{id}.outputs.hit != 'true' && runner.environment != 'self-hosted' && needs.{id}.outputs.skip_push != 'true' }}
 ${{ steps.{id}.outputs.hit != 'true' && runner.environment != 'self-hosted' && steps.{id}.outcome == 'success' && steps.{id}.outputs.rust_backend_rust_mode != 'none' }}
 ${{ steps.{id}.outputs.hit != 'true' && runner.environment != 'self-hosted' && steps.{id}.outcome == 'success' && steps.{id}.outputs.rust_root_mode != 'none' }}
 ${{ steps.{id}.outputs.hit != 'true' && runner.environment != 'self-hosted' }}

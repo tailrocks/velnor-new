@@ -133,7 +133,8 @@ pub(crate) fn helper_root(facts: &RepoFacts) -> Option<&RustRoot> {
 
 /// One `rust` job and no plan job: the single-job shape.
 pub(crate) fn single_job(facts: &RepoFacts, units: &[Unit], decisions: &[ShapeDecision]) -> bool {
-    units.len() == 1
+    !facts.preflight
+        && units.len() == 1
         && !units[0].grouped
         && decisions[0].shape == Shape::OneJob
         && helper_root(facts).is_none()

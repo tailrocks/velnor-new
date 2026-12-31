@@ -26,6 +26,8 @@ impl StepKind {
                 HelperCommand::Plan => true,
                 HelperCommand::PlanFull
                 | HelperCommand::CheckMetadata
+                | HelperCommand::CheckFormat
+                | HelperCommand::CheckLocked
                 | HelperCommand::Restored(_)
                 | HelperCommand::InputsAudit => false,
             },

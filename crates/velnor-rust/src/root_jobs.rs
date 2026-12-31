@@ -232,7 +232,7 @@ impl RootJobs<'_> {
         let saves = self.saves(&job_id, None, true);
         let before_tests = self.nextest() && !saves.is_empty();
         for member in &self.members {
-            steps.extend(self.cargo(member, lint()));
+            steps.extend(self.cargo(member, lint(self.facts.preflight)));
         }
         if before_tests {
             for member in &self.members {
@@ -300,7 +300,8 @@ impl RootJobs<'_> {
         let lint_id = self.id(LINT_JOB);
         let mut steps = self.setup(&lint_id);
         for member in &self.members {
-            steps.extend(self.cargo(member, lint().into_iter().chain([CargoCommand::Doc])));
+            let commands = lint(self.facts.preflight);
+            steps.extend(self.cargo(member, commands.into_iter().chain([CargoCommand::Doc])));
         }
         for member in &self.members {
             steps.extend(self.cargo(member, check_alone(&member.root)));

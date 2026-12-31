@@ -5,6 +5,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::io::Repo;
+use velnor_test_support::{assert_no_temporary_mise_links, isolate_mise};
 
 use super::fixture::{TestResult, setup, setup_command};
 
@@ -195,15 +196,18 @@ fn mirror_setup_repeats_from_a_read_only_helper() -> TestResult {
     fs::copy(env!("CARGO_BIN_EXE_velnor-ci"), &helper)?;
     fs::set_permissions(&helper, fs::Permissions::from_mode(0o555))?;
     for _ in 0..2 {
-        let output = std::process::Command::new(&helper)
+        let mut command = std::process::Command::new(&helper);
+        command
             .args(["crates-mirror", "--registry", REGISTRY, "--cainfo"])
             .arg(repo.root().join("ca.pem"))
             .env("CARGO_HOME", repo.root().join("home"))
             .env("RUNNER_TEMP", repo.root())
             .env("GITHUB_ENV", repo.root().join("env"))
-            .env("GITHUB_PATH", repo.root().join("path"))
-            .output()?;
+            .env("GITHUB_PATH", repo.root().join("path"));
+        isolate_mise(&mut command, repo.root());
+        let output = command.output()?;
         assert!(output.status.success(), "{output:?}");
+        assert_no_temporary_mise_links();
     }
     Ok(())
 }

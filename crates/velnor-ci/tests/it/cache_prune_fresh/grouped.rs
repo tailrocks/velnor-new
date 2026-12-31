@@ -7,6 +7,7 @@ use velnor_ci::telemetry::Invocation;
 
 use super::fixture::{binary_fixture, clippy_workspace};
 use super::{Command, fs, success, toolchain_binary};
+use velnor_test_support::{assert_no_temporary_mise_links, isolate_mise};
 
 #[test]
 fn nested_workspace_records_retain_both_binary_units() {
@@ -23,7 +24,8 @@ fn nested_workspace_records_retain_both_binary_units() {
         );
         repo.write(&format!("nested/{package}/src/main.rs"), "fn main() {}\n");
     }
-    let output = Command::new(toolchain_binary("cargo"))
+    let mut command = Command::new(toolchain_binary("cargo"));
+    command
         .args([
             "generate-lockfile",
             "--offline",
@@ -32,9 +34,11 @@ fn nested_workspace_records_retain_both_binary_units() {
         ])
         .current_dir(repo.root())
         .env("CARGO_HOME", repo.root().join("cargo-home"))
-        .env_remove("CARGO_TARGET_DIR")
+        .env_remove("CARGO_TARGET_DIR");
+    let output = isolate_mise(&mut command, repo.root())
         .output()
         .unwrap_or_else(|error| unreachable!("{error}"));
+    assert_no_temporary_mise_links();
     success(&output);
     let locked = |path| fs::read(repo.root().join(path)).unwrap_or_else(|e| unreachable!("{e}"));
     assert_ne!(locked("Cargo.lock"), locked("nested/Cargo.lock"));

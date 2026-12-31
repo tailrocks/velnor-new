@@ -24,6 +24,10 @@ The default shape is one job, `rust`, for each Cargo root. The generator never m
 
 `velnor-ci timings --repo owner/name` writes the timings file from the medians of at least three of the ten most recent first-attempt runs that pushed to the default branch or ran for a pull request into it. The generator writes the reason for the chosen shape into the workflow. A project with one root and one job has no `rust-plan` job; its plan is a step. Any other layout adds `rust-plan` first, and with several roots every job id gets a root suffix.
 
+### Stage 0 pre-flight
+
+When the repository tracks `.velnor/preflight.toml`, the generator adds a `rust-preflight` job that runs before every work job. It checks metadata, runs `cargo fmt --all --check`, and verifies the lockfile with `cargo metadata --locked`. Its steps are skipped after a passed merge queue run while the job stays successful, so the work jobs that need it still run. The work jobs no longer run the format or metadata checks. The inputs audit stays in the work job, where the build's dep-info and fingerprint units exist. See [`generator/CONFIG.md`](../generator/CONFIG.md#stage-0-pre-flight).
+
 ### Test groups
 
 A group is a job for tests that need something the default job does not give: Docker, fewer threads, a longer limit or another machine.

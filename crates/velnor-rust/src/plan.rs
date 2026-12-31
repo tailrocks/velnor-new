@@ -28,6 +28,7 @@ use crate::shape::{decisions, helper_root, single_job};
 use crate::units::{Unit, units};
 
 mod builder;
+pub(crate) mod preflight;
 
 pub(crate) use self::builder::step;
 
@@ -101,8 +102,14 @@ fn plan_with(facts: &RepoFacts, deltas: bool, fold: Fold) -> WorkflowPlan {
         );
     }
     expose_selection(facts, &mut jobs, single, &units);
+    if facts.preflight {
+        jobs.insert(1, crate::plan::preflight::preflight_job(facts));
+    }
     if let Some(root) = helper_root {
         jobs.insert(1, helper_job(facts, root, deltas));
+    }
+    if facts.preflight {
+        crate::plan::preflight::attach(&mut jobs);
     }
     apply_extensions(facts, &mut jobs, single);
     crate::plan_tools::mark_anchor_keys(facts, &mut jobs);
@@ -278,11 +285,13 @@ pub(crate) fn setup_units(
     toolchain.extend(tools_save(facts, plan));
     toolchain.push(step(StepKind::Prepare(PrepareLocks::All)));
     for (index, (unit, family)) in units.iter().zip(families).enumerate() {
-        for member in &unit.roots {
-            toolchain.push(Step {
-                directory: member.manifest.parent(),
-                ..step(StepKind::Helper(HelperCommand::CheckMetadata))
-            });
+        if !facts.preflight {
+            for member in &unit.roots {
+                toolchain.push(Step {
+                    directory: member.manifest.parent(),
+                    ..step(StepKind::Helper(HelperCommand::CheckMetadata))
+                });
+            }
         }
         let cache_root = unit.cache_root(facts);
         if let (0, Some(registry)) = (index, sources_registry(facts, runner)) {

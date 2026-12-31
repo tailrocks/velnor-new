@@ -112,6 +112,10 @@ pub enum TargetKind {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag records an independent property detected from the repository"
+)]
 pub struct RepoFacts {
     pub repository: String,
     pub rust_roots: Vec<RustRoot>,
@@ -129,6 +133,8 @@ pub struct RepoFacts {
     pub private_sources: Option<String>,
     pub private_base_caches: bool,
     pub private_suggestion: Option<String>,
+    /// `.velnor/preflight.toml` is tracked: generate the Stage 0 fail-fast job.
+    pub preflight: bool,
     pub local_patches: BTreeMap<RepoPath, LocalPatches>,
     pub unowned: BTreeMap<RepoPath, UnownedPackage>,
     pub policy: PolicyTools,

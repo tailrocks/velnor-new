@@ -73,11 +73,13 @@ fn command(repo: &Repo, event: &str, run: &str) -> Command {
             process.env(setting, value);
         }
     }
+    velnor_test_support::isolate_mise(&mut process, repo.root());
     process
 }
 
 fn succeed(process: &mut Command) -> Result<Output, Box<dyn std::error::Error>> {
     let output = process.output()?;
+    velnor_test_support::assert_no_temporary_mise_links();
     assert!(output.status.success(), "{output:?}");
     Ok(output)
 }

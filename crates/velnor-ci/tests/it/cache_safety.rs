@@ -5,6 +5,7 @@ use std::fs;
 use std::process::{Command, Output};
 
 use crate::io::Repo;
+use velnor_test_support::{assert_no_temporary_mise_links, isolate_mise};
 
 fn setup() -> Repo {
     let repo = Repo::new("cache-safety");
@@ -15,15 +16,18 @@ fn setup() -> Repo {
 }
 
 fn decide(repo: &Repo) -> (Output, String) {
-    let output = Command::new(env!("CARGO_BIN_EXE_velnor-ci"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_velnor-ci"));
+    command
         .args(["cache", "decide", "--target-dir", "target"])
         .env("RUNNER_TEMP", repo.root().join("temp"))
         .env("GITHUB_OUTPUT", repo.root().join("output"))
         .env("HOME", repo.root())
         .env("CARGO_HOME", repo.root().join("cargo-home"))
-        .current_dir(repo.root())
+        .current_dir(repo.root());
+    let output = isolate_mise(&mut command, repo.root())
         .output()
         .unwrap_or_else(|e| unreachable!("{e}"));
+    assert_no_temporary_mise_links();
     let written = fs::read_to_string(repo.root().join("output")).unwrap_or_default();
     (output, written)
 }

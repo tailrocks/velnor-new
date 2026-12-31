@@ -387,6 +387,7 @@ jdx/mise-action.install_args=jactionlint shellcheck
 jdx/mise-action.install_args=jactionlint shellcheck node
 jdx/mise-action.install_args=minisign python
 jdx/mise-action.install_args=python
+jdx/mise-action.install_args=rust mr-boxington
 jdx/mise-action.install_args=rust mr-boxington aqua:nextest-rs/nextest/cargo-nextest
 jdx/mise-action.sha256=${{ runner.os != 'Windows' && runner.os != 'Linux' && (runner.os == 'macOS' && runner.arch == 'ARM{n}' && '{n}f{n}ba{n}d{n}c{n}f{n}d{n}fd{n}ab{n}e{n}b{n}a{n}fc{n}e{n}d{n}c{n}eb{n}' || runner.os == 'macOS' && runner.arch == 'X{n}' && '{n}eab{n}d{n}b{n}dcbd{n}ff{n}bee{n}d{n}cfdc{n}a{n}ce{n}b{n}' || 'no-mise-digest-for-this-runner') || '' }}
 jdx/mise-action.sha256=b{n}a{n}f{n}fc{n}a{n}d{n}ea{n}cf{n}f{n}ed{n}c{n}cb{n}c{n}fa{n}e{n}a{n}

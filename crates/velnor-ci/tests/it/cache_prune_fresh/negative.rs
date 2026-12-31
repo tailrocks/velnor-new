@@ -326,17 +326,19 @@ fn add_outside_sibling(repo: &Repo) -> velnor_test_support::ScratchDir {
     fs::write(&source, "pub fn leaf() -> u8 { 1 + sibling::value() }\n")
         .unwrap_or_else(|error| unreachable!("cannot write leaf source: {error}"));
     let cargo = super::toolchain_binary("cargo");
-    let output = Command::new(cargo)
+    let mut command = Command::new(cargo);
+    command
         .args(["generate-lockfile", "--offline"])
         .current_dir(repo.root())
-        .env("CARGO_HOME", repo.root().join("cargo-home"))
-        .output()
-        .unwrap_or_else(|error| unreachable!("cannot generate fixture lockfile: {error}"));
+        .env("CARGO_HOME", repo.root().join("cargo-home"));
+    velnor_test_support::isolate_mise(&mut command, repo.root());
+    let output = command.output();
+    let output = output.unwrap_or_else(|error| unreachable!("lockfile: {error}"));
+    velnor_test_support::assert_no_temporary_mise_links();
     super::success(&output);
     repo.git(&["add", "--all"]);
     sibling
 }
-
 fn cargo_command_with_config_change(repo: &Repo) {
     let bin = repo.root().join("wrapper-bin");
     fs::create_dir_all(&bin)
@@ -385,13 +387,14 @@ fn cargo_command_with_config_change(repo: &Repo) {
         .env("REAL_TOOLCHAIN_CARGO", real_cargo)
         .env("CONFIG_ROOT", repo.root());
     super::fixture::job_environment(&mut command);
+    velnor_test_support::isolate_mise(&mut command, repo.root());
     for key in ["RUSTUP_HOME", "RUSTUP_TOOLCHAIN"] {
         if let Some(value) = std::env::var_os(key) {
             command.env(key, value);
         }
     }
-    let output = command
-        .output()
-        .unwrap_or_else(|error| unreachable!("cannot run configured cargo: {error}"));
+    let output = command.output();
+    let output = output.unwrap_or_else(|error| unreachable!("cargo: {error}"));
+    velnor_test_support::assert_no_temporary_mise_links();
     super::success(&output);
 }

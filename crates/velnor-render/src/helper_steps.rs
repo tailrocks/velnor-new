@@ -12,7 +12,6 @@ use crate::pinned_actions::{MR_BOXINGTON, MR_BOXINGTON_V1101, mr_boxington_locke
 use crate::release_steps::shell_word;
 use crate::rules::{MAX_RUN_CHARACTERS, RenderedStep, Value};
 use crate::steps::PREPARE_STEP;
-
 const SCOPE_CACHE: &str = "\"${RUNNER_TEMP}/velnor-input-scopes-${GITHUB_JOB}.json\"";
 
 pub(crate) fn restore_inputs_step(
@@ -206,6 +205,7 @@ pub(crate) fn helper_step(command: HelperCommand) -> RenderedStep {
         HelperCommand::Plan => "plan",
         HelperCommand::PlanFull => "plan --full",
         HelperCommand::CheckMetadata => "check-metadata",
+        HelperCommand::CheckFormat | HelperCommand::CheckLocked => unreachable!(),
         HelperCommand::Restored(..) => "restored",
         HelperCommand::InputsAudit => "inputs audit",
     };

@@ -19,6 +19,8 @@ use crate::rules::Trust;
 use crate::tools_steps::tools_lookup;
 use velnor_model::{Job, WorkflowPlan};
 
+#[path = "preflight_steps.rs"]
+mod preflight_steps;
 #[path = "steps_body_tail.rs"]
 mod steps_body_tail;
 use steps_body_tail::step_body_tail;
@@ -275,7 +277,8 @@ fn step_body_rest(
 fn step_body_helper_steps(step: &Step, target_dir_hoisted: bool) -> RenderedStep {
     let directory = step.directory.as_ref();
     match &step.kind {
-        StepKind::Helper(command) => crate::helper_steps::helper_step(*command),
+        StepKind::Helper(command) => preflight_steps::direct(*command)
+            .unwrap_or_else(|| crate::helper_steps::helper_step(*command)),
         StepKind::Prepare(locks) => crate::helper_steps::prepare_step(locks),
         StepKind::ToolsComponents => crate::helper_steps::components_step(),
         StepKind::InputsAuditRoot(directory) => audit_root_step(directory.as_ref()),

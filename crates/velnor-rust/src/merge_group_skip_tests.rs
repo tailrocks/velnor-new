@@ -4,8 +4,8 @@
 use std::collections::BTreeMap;
 
 use velnor_model::{
-    BuildRecord, CargoCommand, FilterRef, Job, JobId, PackageName, Permissions, PrRun,
-    ReleaseAssetPart, RepoPath, RunnerLabel, RustRoot, StepKind, TargetName, When,
+    BuildRecord, CargoCommand, FilterRef, HelperCommand, Job, JobId, PackageName, Permissions,
+    PrRun, ReleaseAssetPart, RepoPath, RunnerLabel, RustRoot, StepKind, TargetName, When,
 };
 
 use super::*;
@@ -95,6 +95,32 @@ fn build_inputs(build: bool) -> Job {
     }
     kinds.push(StepKind::Cargo(CargoCommand::Clippy { extra: Vec::new() }));
     job(RUST_JOB, kinds)
+}
+
+#[test]
+fn the_preflight_job_keeps_running_with_every_step_skipped_after_a_queue_pass() {
+    let mut jobs = [job(
+        crate::plan::preflight::PREFLIGHT_JOB,
+        vec![
+            StepKind::Helper(HelperCommand::CheckMetadata),
+            StepKind::Helper(HelperCommand::CheckFormat),
+            StepKind::Helper(HelperCommand::CheckLocked),
+        ],
+    )];
+    mark(&mut jobs, false, true, None, &|_| false);
+    assert!(jobs[0].skip_after_merge_group.is_none());
+    assert_eq!(jobs[0].needs, vec![lookup_id()]);
+    let marks: Vec<_> = jobs[0]
+        .steps
+        .iter()
+        .map(|step| step.skip_after_merge_group.clone())
+        .collect();
+    assert!(
+        marks
+            .iter()
+            .all(|mark| *mark == Some(PlanFrom::Job(lookup_id()))),
+        "{marks:?}"
+    );
 }
 
 #[test]
