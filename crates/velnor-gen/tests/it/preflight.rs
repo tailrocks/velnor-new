@@ -36,10 +36,11 @@ fn a_tracked_marker_generates_one_fail_fast_job_that_gates_the_work_jobs() -> Te
     pin_helper(&mut view, "0.1.143")?;
     with_preflight(&mut view)?;
     let text = workflow(&view)?;
+    let rust_header = format!("  {}:\n", "rust");
 
     assert!(text.contains("  rust-plan:\n"), "{text}");
     assert!(text.contains("  rust-preflight:\n"), "{text}");
-    assert!(text.contains("  rust:\n"), "{text}");
+    assert!(text.contains(&rust_header), "{text}");
     let preflight = steps_of(&text, "rust-preflight");
     for expected in [
         "Check out",
@@ -57,7 +58,7 @@ fn a_tracked_marker_generates_one_fail_fast_job_that_gates_the_work_jobs() -> Te
     }
     let jobs_before_steps = text
         .find("  rust-preflight:\n")
-        .zip(text.find("  rust:\n"))
+        .zip(text.find(&rust_header))
         .ok_or("missing jobs")?;
     let job_text = &text[jobs_before_steps.0..jobs_before_steps.1];
     assert!(
@@ -80,7 +81,7 @@ fn a_tracked_marker_generates_one_fail_fast_job_that_gates_the_work_jobs() -> Te
         ),
         "{text}"
     );
-    let rust_job_start = text.find("  rust:\n").ok_or("no rust job")?;
+    let rust_job_start = text.find(&rust_header).ok_or("no rust job")?;
     let rust_job = &text[rust_job_start..];
     assert!(
         rust_job.contains("      - rust-preflight\n"),
