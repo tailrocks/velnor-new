@@ -16,13 +16,24 @@ pub(super) fn lock(repo: &Repo) -> Option<String> {
     fs::read_to_string(repo.root().join(".velnor/rust-inputs.lock")).ok()
 }
 
-fn written(repo: &Repo) -> String {
-    let result = velnor_ci()
+fn isolated_command(repo: &Repo) -> std::process::Command {
+    let mut command = velnor_ci();
+    command
         .current_dir(repo.root())
         .env("CARGO_HOME", format!("{SOMEWHERE}/cargo-home"))
-        .args(["inputs", "audit", "--write"])
-        .output()
-        .unwrap_or_else(|e| unreachable!("{e}"));
+        .args(["inputs", "audit", "--write"]);
+    velnor_test_support::isolate_mise(&mut command, repo.root());
+    command
+}
+
+fn isolated_output(command: &mut std::process::Command) -> std::process::Output {
+    let output = command.output().unwrap_or_else(|e| unreachable!("{e}"));
+    velnor_test_support::assert_no_temporary_mise_links();
+    output
+}
+
+fn written(repo: &Repo) -> String {
+    let result = isolated_output(&mut isolated_command(repo));
     assert!(result.status.success(), "{result:?}");
     lock(repo).unwrap_or_default()
 }
@@ -230,15 +241,12 @@ fn a_sysroot_the_compiler_does_not_print_never_makes_a_read_explained() {
             APP_DEPS,
             &format!("out.d: app/src/lib.rs {SOMEWHERE}/docs/x.md\n"),
         );
-        let refused = velnor_ci()
-            .current_dir(repo.root())
-            .env("CARGO_HOME", format!("{SOMEWHERE}/cargo-home"))
-            .env("RUSTC", &compiler)
-            .env("CARGO", fake_dependency_listing(&repo, NO_PACKAGES))
-            .env_remove("CARGO_PKG_NAME")
-            .args(["inputs", "audit", "--write"])
-            .output()
-            .unwrap_or_else(|e| unreachable!("{e}"));
+        let refused = isolated_output(
+            isolated_command(&repo)
+                .env("RUSTC", &compiler)
+                .env("CARGO", fake_dependency_listing(&repo, NO_PACKAGES))
+                .env_remove("CARGO_PKG_NAME"),
+        );
         let message = String::from_utf8_lossy(&refused.stderr);
         assert_eq!(refused.status.code(), Some(1), "{prints:?} {message}");
         assert!(message.contains("outside the repository"), "{message}");
@@ -277,15 +285,12 @@ fn the_sysroot_is_computed_once_per_audit() {
             ),
         );
     }
-    let result = velnor_ci()
-        .current_dir(repo.root())
-        .env("CARGO_HOME", format!("{SOMEWHERE}/cargo-home"))
-        .env("RUSTC", &compiler)
-        .env("CARGO", fake_dependency_listing(&repo, NO_PACKAGES))
-        .env_remove("CARGO_PKG_NAME")
-        .args(["inputs", "audit", "--write"])
-        .output()
-        .unwrap_or_else(|e| unreachable!("{e}"));
+    let result = isolated_output(
+        isolated_command(&repo)
+            .env("RUSTC", &compiler)
+            .env("CARGO", fake_dependency_listing(&repo, NO_PACKAGES))
+            .env_remove("CARGO_PKG_NAME"),
+    );
     assert!(result.status.success(), "{result:?}");
     let runs = fs::read_to_string(&log).unwrap_or_default();
     assert_eq!(runs.lines().count(), 1, "{runs}");
@@ -304,15 +309,12 @@ fn a_sysroot_naming_a_parent_directory_never_makes_a_read_explained() {
         APP_DEPS,
         &format!("out.d: app/src/lib.rs {}/elsewhere.md\n", parent.display()),
     );
-    let refused = velnor_ci()
-        .current_dir(repo.root())
-        .env("CARGO_HOME", format!("{SOMEWHERE}/cargo-home"))
-        .env("RUSTC", &compiler)
-        .env("CARGO", fake_dependency_listing(&repo, NO_PACKAGES))
-        .env_remove("CARGO_PKG_NAME")
-        .args(["inputs", "audit", "--write"])
-        .output()
-        .unwrap_or_else(|e| unreachable!("{e}"));
+    let refused = isolated_output(
+        isolated_command(&repo)
+            .env("RUSTC", &compiler)
+            .env("CARGO", fake_dependency_listing(&repo, NO_PACKAGES))
+            .env_remove("CARGO_PKG_NAME"),
+    );
     let message = String::from_utf8_lossy(&refused.stderr);
     assert_eq!(refused.status.code(), Some(1), "{message}");
     assert!(message.contains("outside the repository"), "{message}");

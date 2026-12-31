@@ -7,14 +7,17 @@ use super::{unit, velnor_ci};
 use crate::io::Repo;
 
 fn with_cargo(repo: &Repo, cargo: &std::path::Path) -> std::process::Output {
-    velnor_ci()
+    let mut command = velnor_ci();
+    command
         .current_dir(repo.root())
         .env("CARGO_HOME", format!("{SOMEWHERE}/cargo-home"))
         .env("CARGO", cargo)
         .env_remove("CARGO_PKG_NAME")
-        .args(["inputs", "audit", "--write"])
-        .output()
-        .unwrap_or_else(|e| unreachable!("{e}"))
+        .args(["inputs", "audit", "--write"]);
+    velnor_test_support::isolate_mise(&mut command, repo.root());
+    let output = command.output().unwrap_or_else(|e| unreachable!("{e}"));
+    velnor_test_support::assert_no_temporary_mise_links();
+    output
 }
 
 const DEP: &str = "{\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"manifest_path\":\"/velnor-test-elsewhere/cargo-home/registry/src/index/dep-1.0.0/Cargo.toml\"}";

@@ -186,8 +186,8 @@ mod tests_run {
         let output = isolate_mise(&mut child, &temp)
             .output()
             .unwrap_or_else(|e| unreachable!("{e}"));
-        assert_no_temporary_mise_links();
         let returned = SystemTime::now();
+        assert_no_temporary_mise_links();
         let written = fs::read_to_string(&outputs).unwrap_or_default();
         (output, written, temp, returned)
     }

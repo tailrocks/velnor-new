@@ -53,6 +53,10 @@ fn install_links_into_a_temporary_directory_are_listed() -> Result<(), Box<dyn E
     let tool_link = data.join("installs/whole-tool");
     symlink(run.join(gone), &tool_link)?;
     temporary.insert((tool_link, run.join(gone)));
+    let escape = tool.join("relative-escape");
+    let escape_target: PathBuf = "../../../../../../../../../../tmp/velnor-no-such-target".into();
+    symlink(&escape_target, &escape)?;
+    temporary.insert((escape, escape_target));
 
     let listed: BTreeSet<_> = temporary_mise_links(&data).into_iter().collect();
     assert_eq!(listed, temporary);

@@ -45,7 +45,7 @@ pub(crate) fn run(temp: &Path, command: &[&str]) -> Output {
         .unwrap_or_else(|e| unreachable!("{e}"))
 }
 
-fn run_with_grace(temp: &Path, millis: &str, command: &[&str]) -> Output {
+fn run_with_grace(temp: &Path, millis: &str, command: &[&str]) -> (Output, std::time::SystemTime) {
     // The witnesses scan CARGO_HOME after the command exits; an empty one keeps
     // that scan of the developer's cache out of the timing.
     let cargo_home = temp.join("cargo-home");
@@ -61,8 +61,9 @@ fn run_with_grace(temp: &Path, millis: &str, command: &[&str]) -> Output {
     let output = isolate_mise(&mut child, temp)
         .output()
         .unwrap_or_else(|e| unreachable!("{e}"));
+    let returned = std::time::SystemTime::now();
     assert_no_temporary_mise_links();
-    output
+    (output, returned)
 }
 
 fn log(temp: &Path) -> String {
@@ -262,8 +263,7 @@ fn run_returns_when_the_command_exits_although_a_background_process_keeps_its_pi
         "sleep 30 & echo started; touch '{}'; exit 4",
         exited.display()
     );
-    let output = run_with_grace(&temp, "200", &["sh", "-c", &script]);
-    let returned = std::time::SystemTime::now();
+    let (output, returned) = run_with_grace(&temp, "200", &["sh", "-c", &script]);
     let exited_at = fs::metadata(&exited)
         .and_then(|meta| meta.modified())
         .unwrap_or_else(|e| unreachable!("{e}"));
@@ -313,8 +313,8 @@ fn run_waits_for_all_open_pipes_within_one_shared_grace_period() {
     let status = isolate_mise(&mut command, &temp)
         .status()
         .unwrap_or_else(|e| unreachable!("{e}"));
-    assert_no_temporary_mise_links();
     let returned = std::time::SystemTime::now();
+    assert_no_temporary_mise_links();
     assert_eq!(status.code(), Some(5), "{status:?}");
     let exited_at = fs::metadata(&exited)
         .and_then(|meta| meta.modified())
