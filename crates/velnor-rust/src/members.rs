@@ -123,11 +123,13 @@ impl Member {
     }
 }
 
-pub(crate) fn lint() -> Vec<CargoCommand> {
-    vec![
-        CargoCommand::FmtCheck,
-        CargoCommand::Clippy { extra: Vec::new() },
-    ]
+pub(crate) fn lint(preflight: bool) -> Vec<CargoCommand> {
+    let mut commands = Vec::new();
+    if !preflight {
+        commands.push(CargoCommand::FmtCheck);
+    }
+    commands.push(CargoCommand::Clippy { extra: Vec::new() });
+    commands
 }
 
 pub(crate) fn binary_id(package: &PackageName, harness: &CustomHarness) -> String {

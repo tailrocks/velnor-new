@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use crate::io::Repo;
+use velnor_test_support::isolate_mise;
 
 use super::fixture::{TestResult, setup};
 
@@ -28,7 +29,8 @@ fn a_cargo_that_forwards_back_into_the_wrapper_is_refused_instead_of_looping() -
         "#!/bin/sh\nexec \"$VELNOR_TEST_WRAPPER\" \"$@\"\n",
     );
     fs::set_permissions(root.join("shim/cargo"), fs::Permissions::from_mode(0o755))?;
-    let output = Command::new(&wrapper)
+    let mut command = Command::new(&wrapper);
+    command
         .args(["metadata", "--offline"])
         .current_dir(root)
         .env("VELNOR_CARGO_CONFIG", config)
@@ -45,8 +47,10 @@ fn a_cargo_that_forwards_back_into_the_wrapper_is_refused_instead_of_looping() -
         )
         .env_remove("VELNOR_CARGO_REAL")
         .env_remove("VELNOR_CARGO_RUSTUP")
-        .env_remove("VELNOR_CARGO_DEPTH")
-        .output()?;
+        .env_remove("VELNOR_CARGO_DEPTH");
+    isolate_mise(&mut command, root);
+    let output = command.output()?;
+    velnor_test_support::assert_no_temporary_mise_links();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{stderr}");
     assert!(
@@ -77,7 +81,8 @@ fn a_shim_that_unsets_the_depth_counter_is_still_refused() -> TestResult {
         "#!/bin/sh\nunset VELNOR_CARGO_DEPTH\nexec \"$VELNOR_TEST_WRAPPER\" \"$@\"\n",
     );
     fs::set_permissions(root.join("shim/cargo"), fs::Permissions::from_mode(0o755))?;
-    let output = Command::new(&wrapper)
+    let mut command = Command::new(&wrapper);
+    command
         .args(["metadata", "--offline"])
         .current_dir(root)
         .env("VELNOR_CARGO_CONFIG", config)
@@ -94,8 +99,10 @@ fn a_shim_that_unsets_the_depth_counter_is_still_refused() -> TestResult {
         )
         .env_remove("VELNOR_CARGO_REAL")
         .env_remove("VELNOR_CARGO_RUSTUP")
-        .env_remove("VELNOR_CARGO_DEPTH")
-        .output()?;
+        .env_remove("VELNOR_CARGO_DEPTH");
+    isolate_mise(&mut command, root);
+    let output = command.output()?;
+    velnor_test_support::assert_no_temporary_mise_links();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{stderr}");
     assert!(
@@ -122,7 +129,8 @@ fn a_forward_just_below_the_depth_limit_is_not_refused() -> TestResult {
         .parent()
         .ok_or("Cargo directory")?
         .to_path_buf();
-    let output = Command::new(&wrapper)
+    let mut command = Command::new(&wrapper);
+    command
         .args(["metadata", "--offline"])
         .current_dir(root)
         .env("VELNOR_CARGO_CONFIG", config)
@@ -134,8 +142,10 @@ fn a_forward_just_below_the_depth_limit_is_not_refused() -> TestResult {
         )
         .env_remove("VELNOR_CARGO_REAL")
         .env_remove("VELNOR_CARGO_RUSTUP")
-        .env("VELNOR_CARGO_DEPTH", "63")
-        .output()?;
+        .env("VELNOR_CARGO_DEPTH", "63");
+    isolate_mise(&mut command, root);
+    let output = command.output()?;
+    velnor_test_support::assert_no_temporary_mise_links();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
         !stderr.contains("forwards back into the wrapper"),

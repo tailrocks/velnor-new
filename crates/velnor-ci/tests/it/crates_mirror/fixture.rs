@@ -13,6 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::io::Repo;
+use velnor_test_support::{assert_no_temporary_mise_links, isolate_mise};
 
 type Requests = Arc<Mutex<Vec<String>>>;
 
@@ -46,13 +47,16 @@ pub(super) fn setup_command(root: &Path, registry: &str) -> Command {
         .env("RUNNER_TEMP", root)
         .env("GITHUB_ENV", root.join("env"))
         .env("GITHUB_PATH", root.join("path"));
+    isolate_mise(&mut command, root);
     command
 }
 
 pub(super) fn setup(root: &Path, registry: &str) -> std::process::Output {
-    setup_command(root, registry)
+    let output = setup_command(root, registry)
         .output()
-        .unwrap_or_else(|e| unreachable!("{e}"))
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    assert_no_temporary_mise_links();
+    output
 }
 
 pub(super) fn mirror_fixture(

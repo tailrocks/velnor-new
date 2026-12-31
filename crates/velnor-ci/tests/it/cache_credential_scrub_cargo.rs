@@ -52,7 +52,9 @@ fn cargo(directory: &Path, home: &Path, target: &Path, offline: bool, args: &[&s
             command.env(name, value);
         }
     }
+    velnor_test_support::isolate_mise(&mut command, home);
     let output = command.output().unwrap_or_else(|e| unreachable!("{e}"));
+    velnor_test_support::assert_no_temporary_mise_links();
     assert!(output.status.success(), "cargo {args:?}: {output:?}");
     output
 }

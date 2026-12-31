@@ -6,6 +6,8 @@ use std::os::unix::fs::PermissionsExt;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use velnor_test_support::{assert_no_temporary_mise_links, isolate_mise};
+
 const HANG_GUARD: Duration = Duration::from_secs(50);
 const TEST_OUTPUT: &str = "tests_run=17\n";
 
@@ -18,7 +20,8 @@ fn completed_observations_survive_a_descendant_holding_the_stream_open() {
     ] {
         let temp = crate::scratch_path("velnor-capture", name);
         let program = fixture(&temp, active, held).expect("fixture");
-        let mut child = crate::run::velnor_ci_run()
+        let mut command = crate::run::velnor_ci_run();
+        command
             .args([
                 "run",
                 "--",
@@ -32,7 +35,8 @@ fn completed_observations_survive_a_descendant_holding_the_stream_open() {
             .env("GITHUB_OUTPUT", temp.join("outputs"))
             .env("VELNOR_CI_RUN_PUMP_GRACE_MS", "20")
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(Stdio::null());
+        let mut child = isolate_mise(&mut command, &temp)
             .spawn()
             .expect("run helper");
         let started = Instant::now();
@@ -51,6 +55,7 @@ fn completed_observations_survive_a_descendant_holding_the_stream_open() {
             status.success(),
             "{name}: velnor-ci run exited with {status}"
         );
+        assert_no_temporary_mise_links();
         let text = fs::read_to_string(temp.join("velnor-invocations.jsonl")).expect("sidecar");
         let invocation: serde_json::Value = serde_json::from_str(text.trim()).expect("record");
         assert_eq!(

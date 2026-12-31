@@ -101,9 +101,12 @@ impl Fixture {
         arguments: &[&str],
         extra: &[(&str, &str)],
     ) -> Output {
-        self.command(api, token, home, arguments, extra)
+        let output = self
+            .command(api, token, home, arguments, extra)
             .output()
-            .unwrap_or_else(|e| unreachable!("{e}"))
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        velnor_test_support::assert_no_temporary_mise_links();
+        output
     }
 
     pub(crate) fn command(
@@ -145,6 +148,7 @@ impl Fixture {
         if let Some(home) = home {
             command.env("CARGO_HOME", home);
         }
+        velnor_test_support::isolate_mise(&mut command, root);
         command
     }
 

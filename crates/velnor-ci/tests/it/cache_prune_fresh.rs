@@ -37,16 +37,20 @@ fn helper_with_target(repo: &Repo, args: &[&str], target: Option<&str>) -> Outpu
         .env_remove("CARGO_TARGET_DIR")
         .env_remove("RUSTC_WRAPPER")
         .current_dir(repo.root());
+    velnor_test_support::isolate_mise(&mut command, repo.root());
     if let Some(target) = target {
         command.env("CARGO_TARGET_DIR", repo.root().join(target));
     }
     if args.contains(&"decide") {
         command.env("HOME", repo.root());
     }
-    command.output().unwrap_or_else(|e| unreachable!("{e}"))
+    let output = command.output().unwrap_or_else(|e| unreachable!("{e}"));
+    velnor_test_support::assert_no_temporary_mise_links();
+    output
 }
 
 fn success(output: &Output) {
+    velnor_test_support::assert_no_temporary_mise_links();
     assert!(
         output.status.success(),
         "command failed with exit code {:?}",
@@ -67,10 +71,10 @@ fn cargo_command(repo: &Repo, args: &[&str]) {
     }
     let cargo = toolchain_binary("cargo");
     let rustc = toolchain_binary("rustc");
-    let mut command = vec!["run", "--", cargo.as_str()];
-    command.extend_from_slice(args);
+    let mut arguments = vec!["run", "--", cargo.as_str()];
+    arguments.extend_from_slice(args);
     let vendor_config = format!("source.vendored.directory='{}'", vendor.display());
-    command.extend_from_slice(&[
+    arguments.extend_from_slice(&[
         "--offline",
         "--config",
         "source.crates-io.replace-with='vendored'",
@@ -78,8 +82,9 @@ fn cargo_command(repo: &Repo, args: &[&str]) {
         &vendor_config,
         "--message-format=json-render-diagnostics",
     ]);
-    let output = Command::new(env!("CARGO_BIN_EXE_velnor-ci"))
-        .args(&command)
+    let mut command = Command::new(env!("CARGO_BIN_EXE_velnor-ci"));
+    command
+        .args(&arguments)
         .current_dir(repo.root())
         .env("RUNNER_TEMP", repo.root().join("temp"))
         .env("CARGO_TERM_COLOR", "never")
@@ -87,7 +92,9 @@ fn cargo_command(repo: &Repo, args: &[&str]) {
         .env("CARGO_HOME", repo.root().join("cargo-home"))
         .env("RUSTC", rustc)
         .env_remove("CARGO_TARGET_DIR")
-        .env_remove("RUSTC_WRAPPER")
+        .env_remove("RUSTC_WRAPPER");
+    velnor_test_support::isolate_mise(&mut command, repo.root());
+    let output = command
         .output()
         .unwrap_or_else(|error| unreachable!("{error}"));
     success(&output);

@@ -59,6 +59,7 @@ impl StepKind {
             | Self::DownloadInputsReads { .. }
             | Self::DownloadArchive { .. }
             | Self::Cargo(_)
+            | Self::Preflight(_)
             | Self::Prepare(_)
             | Self::ToolsComponents
             | Self::InputsAuditRoot(_)

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::*;
+use velnor_test_support::{assert_no_temporary_mise_links, isolate_mise};
 
 #[test]
 fn quiet_archive_changes_count_on_cold_and_exact_source_hits() -> super::super::ResultTest {
@@ -14,13 +15,15 @@ fn quiet_archive_changes_count_on_cold_and_exact_source_hits() -> super::super::
         "#!/bin/sh\nmkdir -p \"$CARGO_HOME/registry/cache/index\"\nprintf archive > \"$CARGO_HOME/registry/cache/index/demo-0.1.0.crate\"\n",
     )?;
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755))?;
-    let output = Command::new(env!("CARGO_BIN_EXE_velnor-ci"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_velnor-ci"));
+    command
         .args(["run", "--"])
         .arg(script)
         .current_dir(repo.root())
         .env("RUNNER_TEMP", repo.root())
-        .env("CARGO_HOME", home)
-        .output()?;
+        .env("CARGO_HOME", home);
+    let output = isolate_mise(&mut command, repo.root()).output()?;
+    assert_no_temporary_mise_links();
     assert!(output.status.success(), "{output:?}");
     for exact in [false, true] {
         let metrics = source_report(&repo, exact)?;
@@ -135,15 +138,17 @@ fn run_git(repo: &Repo, body: &str, source: &std::path::Path) -> super::super::R
     let script = repo.root().join("cargo-fixture");
     fs::write(&script, body)?;
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755))?;
-    let output = Command::new(env!("CARGO_BIN_EXE_velnor-ci"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_velnor-ci"));
+    command
         .args(["run", "--"])
         .arg(script)
         .arg(source)
         .current_dir(repo.root())
         .env("RUNNER_TEMP", repo.root())
         .env("CARGO_HOME", repo.root().join("cargo-home"))
-        .env_remove("CARGO_TARGET_DIR")
-        .output()?;
+        .env_remove("CARGO_TARGET_DIR");
+    let output = isolate_mise(&mut command, repo.root()).output()?;
+    assert_no_temporary_mise_links();
     assert!(output.status.success(), "{output:?}");
     Ok(())
 }

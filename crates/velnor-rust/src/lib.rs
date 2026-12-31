@@ -110,6 +110,7 @@ mod plan_check;
 mod plan_tools;
 mod plan_tools_key;
 mod policy;
+mod preflight;
 mod private_fetch;
 mod private_lock;
 mod private_sources;

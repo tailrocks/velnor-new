@@ -266,3 +266,4 @@ mod per_root_audit;
 mod pipeline;
 mod pinned_helper_commands;
 mod plan_gated;
+mod preflight;

@@ -6,6 +6,7 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::process::Command;
 
 use crate::io::Repo;
+use velnor_test_support::isolate_mise;
 
 use super::fixture::{TestResult, setup};
 
@@ -31,7 +32,8 @@ fn the_forward_wrapper_exports_and_records_the_real_cargo_it_launches() -> TestR
     fs::set_permissions(root.join("real/cargo"), fs::Permissions::from_mode(0o755))?;
     let real = fs::canonicalize(root.join("real/cargo"))?;
 
-    let output = Command::new(&wrapper)
+    let mut command = Command::new(&wrapper);
+    command
         .arg("probe")
         .current_dir(root)
         .env("PROBE_OUT", root.join("probe.txt"))
@@ -45,8 +47,10 @@ fn the_forward_wrapper_exports_and_records_the_real_cargo_it_launches() -> TestR
         .env_remove("VELNOR_CARGO_REAL")
         .env_remove("VELNOR_CARGO_RUSTUP")
         .env_remove("VELNOR_CARGO_DEPTH")
-        .env_remove("__MISE_ACTIVE_WRAPPERS")
-        .output()?;
+        .env_remove("__MISE_ACTIVE_WRAPPERS");
+    isolate_mise(&mut command, root);
+    let output = command.output()?;
+    velnor_test_support::assert_no_temporary_mise_links();
     assert!(output.status.success(), "{output:?}");
 
     let seen = fs::read_to_string(root.join("probe.txt"))?;

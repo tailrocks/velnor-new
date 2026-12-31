@@ -8,6 +8,7 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 use crate::io::Repo;
+use velnor_test_support::{assert_no_temporary_mise_links, isolate_mise};
 
 const ARTIFACT: &str = "debug/deps/libapp.rlib";
 
@@ -166,15 +167,18 @@ fn saving_skips_a_target_link_with_a_notice_and_leaves_the_linked_directory_alon
     fs::create_dir_all(dir.join("debug/incremental/app")).unwrap_or_else(|e| unreachable!("{e}"));
     symlink("cache-real", repo.root().join("target")).unwrap_or_else(|e| unreachable!("{e}"));
     repo.write_unstaged("temp/velnor-run.log", "   Compiling app v0.1.0 (/app)\n");
-    let output = Command::new(env!("CARGO_BIN_EXE_velnor-ci"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_velnor-ci"));
+    command
         .args(["cache", "decide", "--target-dir", "target"])
         .env("PATH", stub_path(&stub))
         .env("RUNNER_TEMP", repo.root().join("temp"))
         .env("GITHUB_OUTPUT", repo.root().join("output"))
         .env("CARGO_HOME", repo.root().join("cargo-home"))
-        .current_dir(repo.root())
+        .current_dir(repo.root());
+    let output = isolate_mise(&mut command, repo.root())
         .output()
         .unwrap_or_else(|e| unreachable!("{e}"));
+    assert_no_temporary_mise_links();
     assert!(output.status.success(), "{output:?}");
     let written = fs::read_to_string(repo.root().join("output")).unwrap_or_default();
     assert!(written.contains("save=false\n"), "{written}");

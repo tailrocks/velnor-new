@@ -5,6 +5,8 @@ use serde_json::{Value, json};
 use std::fs;
 use std::process::{Command, ExitStatus};
 
+use velnor_test_support::{assert_no_temporary_mise_links, isolate_mise};
+
 #[test]
 fn archive_witness_records_only_created_or_changed_archives_in_the_resolved_cargo_home() {
     for (name, home, initial, action, expected) in [
@@ -201,7 +203,8 @@ fn recording(
         }
         _ => {}
     }
-    let output = command.output()?;
+    let output = isolate_mise(&mut command, &temp).output()?;
+    assert_no_temporary_mise_links();
     let text = fs::read_to_string(temp.join("velnor-invocations.jsonl"))?;
     let invocation = serde_json::from_str(text.trim())?;
     Ok((output.status, invocation))

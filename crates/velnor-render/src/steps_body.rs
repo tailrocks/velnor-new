@@ -27,6 +27,7 @@ fn runs_repository_commands(kind: &StepKind) -> bool {
     matches!(
         kind,
         StepKind::Cargo(_)
+            | StepKind::Preflight(_)
             | StepKind::Lint(_)
             | StepKind::TestSetup { .. }
             | StepKind::Ansible { .. }
@@ -86,6 +87,7 @@ fn dispatch_body(
         StepKind::InstallMise => install_mise(),
         StepKind::InstallMiseIsolated => crate::install_steps::install_mise_isolated(),
         StepKind::Lint(command) => crate::lint_steps::lint_step(command),
+        StepKind::Preflight(command) => crate::preflight_steps::preflight_step(*command),
         StepKind::UploadArchive { name, file } => upload_step(name, file),
         StepKind::UploadGroupArtifact(upload) => crate::artifact_steps::group_artifact(upload),
         StepKind::InputsReadsExport { root, output } => {
@@ -260,6 +262,7 @@ fn step_body_rest(
         | StepKind::InstallMise
         | StepKind::InstallMiseIsolated
         | StepKind::Lint(_)
+        | StepKind::Preflight(_)
         | StepKind::UploadArchive { .. }
         | StepKind::UploadGroupArtifact(_)
         | StepKind::DownloadArchive { .. }

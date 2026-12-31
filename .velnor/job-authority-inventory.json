@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
   "generator_source_sha": "f173ff1e1380fa61e766c863b2d577ce36fe1477",
-  "inventory_sha256": "9a3807b7e29ce14d9dbb154aa5ac0dd4b127dea7f768776fb149510ed4ec2c5f",
+  "inventory_sha256": "3d3fab6ac2f031ffec86eb60024c06a85deab614a19ad86c6df7f68b9d4d1667",
   "workflows": [
     {
       "path": ".github/workflows/ci.yml",
-      "content_sha256": "1140ba576f8f49f958e29fb55d355d9cc026f7c1dc6d5ff64a1dfe52a6358f7a",
+      "content_sha256": "80ad5d31c7d8a8c95e8b37bda33f31a1a681e3baa1c92c64ffd3863a89f863c0",
       "calls": [],
       "jobs": [
         {
@@ -92,7 +92,8 @@
           "condition_sha256": null,
           "concurrency": null,
           "needs": [
-            "rust-plan"
+            "rust-plan",
+            "rust-preflight"
           ]
         },
         {
@@ -133,7 +134,8 @@
           "condition_sha256": null,
           "concurrency": null,
           "needs": [
-            "rust-plan"
+            "rust-plan",
+            "rust-preflight"
           ]
         },
         {
@@ -174,7 +176,8 @@
           "condition_sha256": null,
           "concurrency": null,
           "needs": [
-            "rust-plan"
+            "rust-plan",
+            "rust-preflight"
           ]
         },
         {
@@ -215,7 +218,8 @@
           "condition_sha256": null,
           "concurrency": null,
           "needs": [
-            "rust-plan"
+            "rust-plan",
+            "rust-preflight"
           ]
         },
         {
@@ -256,7 +260,8 @@
           "condition_sha256": null,
           "concurrency": null,
           "needs": [
-            "rust-plan"
+            "rust-plan",
+            "rust-preflight"
           ]
         },
         {
@@ -297,7 +302,8 @@
           "condition_sha256": null,
           "concurrency": null,
           "needs": [
-            "rust-plan"
+            "rust-plan",
+            "rust-preflight"
           ]
         },
         {
@@ -338,7 +344,8 @@
           "condition_sha256": null,
           "concurrency": null,
           "needs": [
-            "rust-plan"
+            "rust-plan",
+            "rust-preflight"
           ]
         },
         {
@@ -379,7 +386,8 @@
           "condition_sha256": null,
           "concurrency": null,
           "needs": [
-            "rust-plan"
+            "rust-plan",
+            "rust-preflight"
           ]
         },
         {
@@ -420,7 +428,8 @@
           "condition_sha256": null,
           "concurrency": null,
           "needs": [
-            "rust-plan"
+            "rust-plan",
+            "rust-preflight"
           ]
         },
         {
@@ -461,7 +470,8 @@
           "condition_sha256": null,
           "concurrency": null,
           "needs": [
-            "rust-plan"
+            "rust-plan",
+            "rust-preflight"
           ]
         },
         {
@@ -516,7 +526,8 @@
             "rust",
             "rust-lane-local-mode",
             "rust-merge-group",
-            "rust-plan"
+            "rust-plan",
+            "rust-preflight"
           ]
         },
         {
@@ -557,7 +568,8 @@
           "condition_sha256": null,
           "concurrency": null,
           "needs": [
-            "rust-plan"
+            "rust-plan",
+            "rust-preflight"
           ]
         },
         {
@@ -641,7 +653,8 @@
           "condition_sha256": null,
           "concurrency": null,
           "needs": [
-            "rust-plan"
+            "rust-plan",
+            "rust-preflight"
           ]
         },
         {
@@ -688,6 +701,48 @@
           "root_path": ".github/workflows/ci.yml",
           "workflow_path": ".github/workflows/ci.yml",
           "job_key": "rust-plan",
+          "role": "verification",
+          "contexts": [
+            {
+              "event": "pull_request",
+              "branch_filters": [],
+              "tag_filters": [],
+              "pull_request_base_branches": []
+            },
+            {
+              "event": "push",
+              "branch_filters": [
+                "main"
+              ],
+              "tag_filters": [],
+              "pull_request_base_branches": []
+            },
+            {
+              "event": "merge_group",
+              "branch_filters": [
+                "main"
+              ],
+              "tag_filters": [],
+              "pull_request_base_branches": []
+            }
+          ],
+          "permissions_declared": true,
+          "permissions": {
+            "contents": "read"
+          },
+          "secrets": [],
+          "environments": [],
+          "condition_sha256": null,
+          "concurrency": null,
+          "needs": [
+            "rust-merge-group",
+            "rust-preflight"
+          ]
+        },
+        {
+          "root_path": ".github/workflows/ci.yml",
+          "workflow_path": ".github/workflows/ci.yml",
+          "job_key": "rust-preflight",
           "role": "verification",
           "contexts": [
             {

@@ -133,8 +133,8 @@ pub use setup_phase::SetupOrder;
 pub use shape::{Shape, ShapeDecision};
 pub use steps::{
     BUDGET_JOB, BaseExpiry, CACHE_CHECK, CacheVerdict, GroupFilter, GroupUpload, HelperCommand,
-    InputsCli, PrepareLocks, PrivateVerdict, StepKind, SweepScope, ToolsLocalVerb, ToolsTelemetry,
-    TrimFamily, VerifiedSave,
+    InputsCli, PreflightCommand, PrepareLocks, PrivateVerdict, StepKind, SweepScope,
+    ToolsLocalVerb, ToolsTelemetry, TrimFamily, VerifiedSave,
 };
 pub use test_group::{
     ARTIFACT_RETENTION_DEFAULT, ArtifactWhen, GroupArtifact, GroupEvent, GroupRoot, NoTests,

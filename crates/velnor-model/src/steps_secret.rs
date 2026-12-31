@@ -12,6 +12,7 @@ impl StepKind {
             Self::TestSetup { .. }
             | Self::AdvisoryFetch { .. }
             | Self::Cargo(_)
+            | Self::Preflight(_)
             | Self::Checkout { .. }
             | Self::InstallTools { .. }
             | Self::InstallMise { .. }
