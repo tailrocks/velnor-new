@@ -1,6 +1,6 @@
 # Proposed implementation: Velnor V1
 
-**Status:** Implemented specifications and contracts.
+**Status:** Implemented V1 specifications and contracts, plus one forward-looking proposal tracked by Epic [#4039](https://github.com/tailrocks/velnor-new/issues/4039).
 
 Velnor Actions is a stack-generic GitHub Actions workflow generator. The CLI
 auto-detects every registered project stack. V1 registers Rust/Cargo and
@@ -9,6 +9,11 @@ TypeScript and Bun detectors add coverage under the same command tree.
 Configuration is in `.velnor/config.toml`: `[stacks].ignore` disables exact
 registered stack IDs, `[stacks.<name>]` holds stack-specific settings, and
 `[discovery].exclude` holds repository path globs. These are not CLI flags.
+
+The [10× pure-Rust rearchitecture](velnor-10x-rearchitecture.md) proposal covers
+`velnor-runner` and `velnor-gen`, with work packages `WP-1`..`WP-6`. It is not
+implemented and does not change the V1 scope, contracts, or constraints on this
+page until its work packages land; `WP-1` and `WP-5` are in flight.
 
 ## Responsibility boundaries
 
@@ -88,5 +93,6 @@ The generator crates MUST NOT implement a runner, a Scale Set client, or an Acti
 31. [Ansible contract](ansible-contract.md) defines the Ansible stack: `[stacks.ansible]`, hash-pinned Python requirements, offline collection pins, playbook discovery, vault refusal and affected-root claims; host deployment stays operator-run (HD-9).
 32. [Workflow lint contract](workflow-lint-contract.md) defines jactionlint as the only workflow linter (hard decision 10): `[workflow.lint] profile`, the generated `.github/jactionlint.yaml`, the shared `hk` file set and flags, executable digest verification and the check-only `hk` step.
 33. [Bun browser suites](bun-browser-suites.md) amends hard decision 6: declared suites run groups of a member's scripts in their own jobs, optionally as a Playwright project and shard matrix with leg blob verification and one merged report.
+34. [10× pure-Rust rearchitecture](velnor-10x-rearchitecture.md) proposes the 10× pure-Rust `velnor-runner` and intuitive `velnor-gen` architecture, its empirical GitHub Actions subset inventory, benchmark plan, and work packages `WP-1`..`WP-6` tracked by Epic [#4039](https://github.com/tailrocks/velnor-new/issues/4039). Not implemented; `WP-1` and `WP-5` are in flight.
 
 The listed documents are intended to be implementable without inventing behavior. If a behavior is not specified, fail with a clear error and add a decision to the spec before implementing it. Do not silently broaden V1.
