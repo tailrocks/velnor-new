@@ -145,6 +145,7 @@
       },
       {
         "continue-on-error": true,
+        "if": "${{ steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none' }}",
         "name": "Prefetch the mbx cache",
         "run": "mbx prefetch check --workspace"
       },

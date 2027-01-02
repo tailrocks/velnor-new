@@ -140,9 +140,20 @@ fn gitleaks_ignore_allow(flags: &[&str]) -> bool {
     enabled
 }
 
+fn pflag_bool_enabled(value: &str) -> bool {
+    !matches!(value.to_ascii_lowercase().as_str(), "0" | "f" | "false")
+}
+
 fn gitleaks_diff_only(flags: &[&str]) -> bool {
     flags.iter().any(|flag| {
-        matches!(*flag, "--diff" | "--staged" | "--pre-commit") || flag.starts_with("--diff=")
+        matches!(*flag, "--diff" | "--staged" | "--pre-commit")
+            || flag.starts_with("--diff=")
+            || flag
+                .strip_prefix("--staged=")
+                .is_some_and(pflag_bool_enabled)
+            || flag
+                .strip_prefix("--pre-commit=")
+                .is_some_and(pflag_bool_enabled)
     })
 }
 

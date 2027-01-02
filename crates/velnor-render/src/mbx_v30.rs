@@ -84,7 +84,7 @@ pub(crate) fn prefetch_step(job: &Job, plan: &WorkflowPlan) -> Option<RenderedSt
 }
 
 pub(crate) fn insert_prefetch(steps: &mut Vec<RenderedStep>, prefetch: Option<RenderedStep>) {
-    let Some(prefetch) = prefetch else {
+    let Some(mut prefetch) = prefetch else {
         return;
     };
     let Some(at) = steps.iter().rposition(|step| {
@@ -94,6 +94,7 @@ pub(crate) fn insert_prefetch(steps: &mut Vec<RenderedStep>, prefetch: Option<Re
     }) else {
         return;
     };
+    prefetch.condition.clone_from(&steps[at].condition);
     steps.insert(at + 1, prefetch);
 }
 

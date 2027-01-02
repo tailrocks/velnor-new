@@ -10,7 +10,10 @@ mod gitleaks_redirect;
 mod gitleaks_subst;
 mod segment;
 
-pub use checks::{mentions_prettier, mentions_word, oxc_threads_over_cap, runs_oxc};
+pub use checks::{
+    argv_oxc_threads_over_cap, argv_runs_oxc, mentions_prettier, mentions_word,
+    oxc_threads_over_cap, runs_oxc,
+};
 pub use gitleaks::{gitleaks_argv_unhardened, gitleaks_unhardened};
 
 #[derive(Debug, Clone, PartialEq, Eq)]

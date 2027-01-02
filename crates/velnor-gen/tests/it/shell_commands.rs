@@ -66,6 +66,29 @@ fn comments_and_single_ampersands_split_commands() {
 }
 
 #[test]
+fn comments_are_discarded_only_at_unquoted_word_boundaries() {
+    assert_eq!(
+        shell_commands("scan target . # --ignore-gitleaks-allow"),
+        vec![command(&[], &["scan", "target", "."], false)]
+    );
+    assert_eq!(
+        shell_commands("echo foo#bar 'baz # qux' \"a # b\""),
+        vec![command(&[], &["echo", "foo#bar", "baz # qux", "a # b"], false)]
+    );
+    assert_eq!(
+        shell_commands("# oxlint is installed separately\ntrue"),
+        vec![command(&[], &["true"], false)]
+    );
+    assert_eq!(
+        shell_commands("echo 'gitleaks git .' | # comment\ncat"),
+        vec![
+            command(&[], &["echo", "gitleaks git ."], false),
+            command(&[], &["cat"], false),
+        ]
+    );
+}
+
+#[test]
 fn env_split_string_expands_assignments_and_commands() {
     for (input, expected) in [
         (

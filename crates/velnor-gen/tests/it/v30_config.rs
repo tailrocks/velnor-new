@@ -212,6 +212,20 @@ fn mbx_jobs_export_the_v30_scheduler_and_prefetch_step() -> TestResult {
             .iter()
             .position(|step| step["name"].as_str() == Some("Set up the mbx cache"));
         assert!(prefetch.is_some(), "{id}: no prefetch step");
+        let prefetch_step = prefetch.and_then(|index| steps.get(index));
+        assert_eq!(
+            prefetch_step.and_then(|step| step["if"].as_str()),
+            tools.and_then(|index| steps.get(index)).and_then(|step| step["if"].as_str()),
+            "{id}: prefetch is not gated like tools"
+        );
+        assert!(
+            prefetch_step
+                .and_then(|step| step["if"].as_str())
+                .is_some_and(|condition| {
+                    condition.contains("steps.plan.outputs.rust_root_mode != 'none'")
+                }),
+            "{id}: prefetch has no Rust selection predicate"
+        );
         assert!(
             tools.is_some_and(|tools| prefetch.is_some_and(|prefetch| tools < prefetch)),
             "{id}: prefetch runs before tools"

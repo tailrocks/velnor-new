@@ -206,7 +206,9 @@ fn pkl_string_literals(content: &str) -> Vec<(usize, String)> {
         while index < characters.len() {
             let current = characters[index];
             let closes = if triple {
-                characters.get(index + 1) == Some(&'"') && characters.get(index + 2) == Some(&'"')
+                current == '"'
+                    && characters.get(index + 1) == Some(&'"')
+                    && characters.get(index + 2) == Some(&'"')
             } else {
                 current == '"'
             };

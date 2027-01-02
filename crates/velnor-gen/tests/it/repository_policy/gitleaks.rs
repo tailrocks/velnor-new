@@ -10,7 +10,7 @@ use super::{accepted, refused, refused_in, scratch, verdict};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-fn hk_refusal(name: &str, content: &str) -> Result<String, Box<dyn Error>> {
+pub(super) fn hk_refusal(name: &str, content: &str) -> Result<String, Box<dyn Error>> {
     let root = scratch(name);
     let mut repo = RepoView::default();
     repo.tracked_paths.insert(RepoPath::new("hk.pkl")?);
@@ -18,7 +18,7 @@ fn hk_refusal(name: &str, content: &str) -> Result<String, Box<dyn Error>> {
     refused_in(root.path(), &repo)
 }
 
-fn hk_accepted(name: &str, content: &str) -> TestResult {
+pub(super) fn hk_accepted(name: &str, content: &str) -> TestResult {
     let root = scratch(name);
     let mut repo = RepoView::default();
     repo.tracked_paths.insert(RepoPath::new("hk.pkl")?);
@@ -29,7 +29,7 @@ fn hk_accepted(name: &str, content: &str) -> TestResult {
     Ok(())
 }
 
-fn declaration(command: &str) -> String {
+pub(super) fn declaration(command: &str) -> String {
     format!(
         "hooks {{\n  [\"security-audit\"] {{\n    steps {{\n      [\"gitleaks-history\"] {{ check = \"{command}\" }}\n    }}\n  }}\n}}\n"
     )

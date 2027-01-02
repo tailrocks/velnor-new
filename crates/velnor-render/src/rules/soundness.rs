@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use crate::command::{
-    argv_sets_sccache, env_get, env_sets_sccache, gitleaks_unhardened, mentions_prettier,
-    merge_env, oxc_threads_over_cap, runs_oxc, shell_commands, truthy_value,
+    argv_oxc_threads_over_cap, argv_runs_oxc, argv_sets_sccache, env_get, env_sets_sccache,
+    gitleaks_unhardened, mentions_prettier, merge_env, runs_oxc, shell_commands, truthy_value,
 };
 use crate::rules::{RenderedJob, Rule, RuleViolation, Value};
 
@@ -93,7 +93,7 @@ pub(super) fn soundness_violations(
             if mentions_prettier(&line) {
                 prettier = true;
             }
-            if job_runs_oxc && runs_oxc(&line) {
+            if job_runs_oxc && argv_runs_oxc(&command.argv) {
                 let effective = merge_env(&base, &inline);
                 for (key, wanted) in &expected {
                     if env_get(&effective, key) != Some(wanted.as_str()) {
@@ -106,7 +106,7 @@ pub(super) fn soundness_violations(
                         );
                     }
                 }
-                if let Some(threads) = oxc_threads_over_cap(&line, cap) {
+                if let Some(threads) = argv_oxc_threads_over_cap(&command.argv, cap) {
                     push(
                         index,
                         Rule::OxcThreadsExceedCap {
@@ -313,6 +313,25 @@ mod soundness_tests {
             ("RAYON_NUM_THREADS", "4"),
         ];
         assert_eq!(rules_of(job("j", env, running)), Vec::new());
+        for inert in [
+            "# oxlint is installed separately",
+            "echo 'oxlint --threads=64 .'",
+            "true # oxlint --threads=64 .",
+            "bash -c 'echo oxlint .'",
+        ] {
+            assert_eq!(rules_of(job("j", vec![], inert)), Vec::new(), "{inert}");
+        }
+        for wrapped in [
+            "bash -c 'oxlint --threads=4 .'",
+            "sudo oxlint --threads=4 .",
+            "python -c 'os.system(\"oxlint .\")'",
+        ] {
+            assert_eq!(
+                rules_of(job("j", vec![], wrapped)),
+                missing_rules,
+                "{wrapped}"
+            );
+        }
     }
 
     #[test]

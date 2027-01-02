@@ -4,8 +4,8 @@
 use serde_json::Value;
 use velnor_model::RepoPath;
 use velnor_render::{
-    argv_sets_sccache, gitleaks_unhardened, mentions_prettier, merge_env, oxc_threads_over_cap,
-    runs_oxc, shell_commands,
+    argv_oxc_threads_over_cap, argv_runs_oxc, argv_sets_sccache, gitleaks_unhardened,
+    mentions_prettier, merge_env, runs_oxc, shell_commands,
 };
 
 use super::{Error, check_env_entries, check_oxc_env, refuse};
@@ -113,9 +113,9 @@ fn check_step(
                 "{context} runs gitleaks without --ignore-gitleaks-allow or as a diff-only scan"
             )));
         }
-        if job_runs_oxc && runs_oxc(&line) {
+        if job_runs_oxc && argv_runs_oxc(&command.argv) {
             check_oxc_env(&context, &effective, threads)?;
-            if let Some(value) = oxc_threads_over_cap(&line, threads) {
+            if let Some(value) = argv_oxc_threads_over_cap(&command.argv, threads) {
                 return Err(refuse(format!(
                     "{context} requests {value} oxlint/tsrs threads, above the configured cap of {threads}"
                 )));
