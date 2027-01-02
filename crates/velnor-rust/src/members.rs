@@ -96,7 +96,6 @@ impl Member {
         self.nextest.then(|| CargoCommand::NextestRun {
             filter: self.filter(facts),
             ci_profile: self.root.nextest_ci_profile,
-            ci_default_filter: self.root.nextest_ci_default_filter,
         })
     }
 

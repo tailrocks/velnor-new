@@ -1,53 +1,39 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-//! The linker selector `mbx` 2.7.1 accepts in `MBX_LINKER` and
-//! `linker.default`. The selector is validated at the configuration boundary so
-//! generated workflows never emit a value the helper rejects at run time.
+use std::path::{Component, Path};
 
-use std::path::Path;
-
-/// A validated `MBX_LINKER` selector.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Linker(String);
 
 impl Linker {
-    /// The canonical selector used on Linux self-hosted pools when `linker` is
-    /// not configured.
     pub const DEFAULT_SELECTOR: &str = "rust-lld";
 
-    /// The valid mbx 2.7.1 selector syntax named by every validation error.
     pub const SYNTAX: &str = "use \"rust-lld\", \"system\", \"mold@<version>\", \"wild@<version>\", or \"path:<absolute-path>\"";
 
-    /// Parses a canonical mbx 2.7.1 linker selector.
-    ///
-    /// `mold` and `wild` must name an exact version, and `path:` must name an
-    /// absolute executable path.
     #[must_use]
     pub fn parse(text: &str) -> Option<Self> {
+        if text.chars().any(char::is_control) {
+            return None;
+        }
         let selector = text.trim();
         if matches!(selector, "rust-lld" | "lld" | "system") {
             return Some(Self(selector.to_owned()));
         }
         if let Some(path) = selector.strip_prefix("path:") {
-            return (!path.is_empty() && Path::new(path).is_absolute())
-                .then(|| Self(selector.to_owned()));
+            let usable = !path.is_empty()
+                && Path::new(path).is_absolute()
+                && !path.chars().any(char::is_control)
+                && !Path::new(path)
+                    .components()
+                    .any(|component| matches!(component, Component::ParentDir));
+            return usable.then(|| Self(selector.to_owned()));
         }
         let (name, version) = selector.split_once('@')?;
         if !matches!(name, "mold" | "wild") {
             return None;
         }
-        let version = version.trim_start_matches('v');
-        if version.is_empty() || matches!(version, "." | ".." | "latest") {
-            return None;
-        }
-        if !version
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_' | b'+'))
-        {
-            return None;
-        }
-        Some(Self(selector.to_owned()))
+        super::v30::SemanticVersion::parse(version).map(|_| Self(selector.to_owned()))
     }
 
     #[must_use]
@@ -88,6 +74,9 @@ mod tests {
             "ld",
             "mold@",
             "mold@latest",
+            "mold@abc",
+            "mold@-x",
+            "mold@LATEST",
             "wild@..",
             "mold@../../escape",
             "mold@2.42.0/../x",
@@ -95,6 +84,9 @@ mod tests {
             "path:tools/mold",
             "path:./mold",
             "path:~/.local/bin/mold",
+            "path:/opt/../bin/mold",
+            "path:/opt/bin/mold\n",
+            "path:/opt/bin/mold\0",
             "unknown@1.0.0",
             "",
         ] {

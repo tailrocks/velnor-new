@@ -13,7 +13,7 @@ const ZIG: &str = "zig = \"0.17.1\"\n";
 const CARGO_ZIG: &str = "\"aqua:rust-cross/cargo-zigbuild\" = \"0.24.1\"\n";
 const BOTH: &str =
     "[[binaries]]\npackage = \"app\"\nplatforms = [\"linux-x64\", \"linux-arm64\"]\n";
-const ZIGBUILD_TOOLS_HELPER: &str = "0.1.143";
+const ZIGBUILD_TOOLS_HELPER: &str = "0.1.144";
 const ARM_UBUNTU_2604: &str = "ubuntu-26.04-arm";
 
 fn change(view: &mut RepoView, path: &str, from: &str, to: &str) -> TestResult {
@@ -41,9 +41,9 @@ fn fixture(config: &str) -> Result<RepoView, Box<dyn Error>> {
     )?;
     view.files.insert(
         RepoPath::new(".velnor/rust-ci.toml")?,
-        b"full_run = \"off\"\n[cache]\nmbx = false\n".to_vec(),
+        b"full_run = \"off\"\nmbx = \"off\"\n".to_vec(),
     );
-    crate::pipeline::pin_helper(&mut view, crate::release_fixture::RELEASE_HELPER_FLOOR)?;
+    crate::pipeline::pin_helper(&mut view, "0.1.144")?;
     Ok(view)
 }
 
@@ -295,6 +295,7 @@ const MACOS: &str = "[[binaries]]\npackage = \"app\"\nplatforms = [\"macos-arm64
 fn macos_fixture(config: &str) -> Result<RepoView, Box<dyn Error>> {
     let mut view = fixture(config)?;
     crate::pipeline::pin_helper(&mut view, &crate::release_fixture::macho_pin())?;
+    crate::release_fixture::pin_at_least(&mut view, "0.1.144")?;
     Ok(view)
 }
 

@@ -11,9 +11,6 @@ pub struct HostedRunners {
 }
 
 impl HostedRunners {
-    /// True for an ARC or Actions Runner Controller scale-set label
-    /// (`*-scale-set`, `*-scale-set-*`): those pools are self-hosted and a job
-    /// on one must never be declared open to fork pull requests.
     #[must_use]
     pub fn is_self_hosted_scale_set(label: &str) -> bool {
         let lower = label.to_ascii_lowercase();

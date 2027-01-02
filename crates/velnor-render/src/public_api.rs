@@ -1,10 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-//! Public API re-exports of the renderer crate.
-
 pub use crate::base_steps::SOURCES_LOCKS_RUN;
 pub use crate::cache::{RenderedKey, render_key, render_key_with_mise};
+pub use crate::command::{
+    ShellCommand, argv_sets_sccache, env_get, env_sets_sccache, gitleaks_unhardened,
+    is_rustc_wrapper_key, is_sccache_program, mentions_prettier, mentions_word, merge_env,
+    oxc_threads_over_cap, runs_oxc, shell_commands, shell_spans, truthy_value,
+};
 pub use crate::delta_cleanup::{DELTA_CLEANUP_PATH, delta_cleanup};
 pub use crate::document::{
     render, render_with_mise, render_workflow, rendered_workflow, trusted_workflow_steps,

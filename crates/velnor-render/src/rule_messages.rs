@@ -57,8 +57,11 @@ pub(crate) fn v30(rule: &Rule) -> Option<String> {
         Rule::PrettierFormatter => {
             Some("a step runs prettier; the formatter is oxfmt".to_owned())
         }
-        Rule::MissingTsrsSoundness(key) => Some(format!(
-            "a job that runs oxlint/tsrs must set {key} to its required value (TSRS_FAST=0, OXLINT_THREADS=4, RAYON_NUM_THREADS=4)"
+        Rule::MissingTsrsSoundness { key, expected } => Some(format!(
+            "a job that runs oxlint/tsrs must set {key}={expected}"
+        )),
+        Rule::OxcThreadsExceedCap { value, cap } => Some(format!(
+            "an oxlint/tsrs command requests {value} threads, above the configured cap of {cap}"
         )),
         Rule::GitleaksWithoutIgnoreAllow => Some(
             "a gitleaks step must scan the tree with --ignore-gitleaks-allow and must not rely on a diff-only scan".to_owned(),

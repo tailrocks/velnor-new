@@ -43,7 +43,7 @@ impl Split {
         let Self { key, first, second } = self;
         write!(
             f,
-            "{second}: `{key}` is set in {second}, but {first} already carries mbx settings; mise resolves several config files by its own precedence, which the generator does not replicate, so it cannot tell which entry decides whether cargo runs through mbx. Keep every mbx setting (the rust tool with `mr_boxington = true`, the `mr-boxington` pin and `[wrappers.cargo]`) in one file, or set `mbx = false` in the [cache] table of .velnor/rust-ci.toml to run cargo without mbx"
+            "{second}: `{key}` is set in {second}, but {first} already carries mbx settings; mise resolves several config files by its own precedence, which the generator does not replicate, so it cannot tell which entry decides whether cargo runs through mbx. Keep every mbx setting (the rust tool with `mr_boxington = true`, the `mr-boxington` pin and `[wrappers.cargo]`) in one file, or set `mbx = \"off\"` in .velnor/rust-ci.toml to run cargo without mbx"
         )
     }
 }
@@ -98,7 +98,7 @@ impl Provider {
         let Self { key, path } = self;
         write!(
             f,
-            "{path}: `{key}` names a second provider of {MBX_TOOL}, next to the `{MBX_TOOL}` pin; two tools could then provide `mbx`, and the generator checks only the exact `{MBX_TOOL}` pin. Remove `{key}`, or set `mbx = false` in the [cache] table of .velnor/rust-ci.toml to run cargo without mbx"
+            "{path}: `{key}` names a second provider of {MBX_TOOL}, next to the `{MBX_TOOL}` pin; two tools could then provide `mbx`, and the generator checks only the exact `{MBX_TOOL}` pin. Remove `{key}`, or set `mbx = \"off\"` in .velnor/rust-ci.toml to run cargo without mbx"
         )
     }
 }
@@ -123,7 +123,7 @@ fn second_provider(paths: &[&RepoPath], parsed: &[toml::Table]) -> Option<Provid
 pub(crate) fn pin_required(path: &RepoPath, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     write!(
         f,
-        "generated jobs run cargo through mbx, which needs one unfiltered pin of {MBX_TOOL} in {path}, spelled exactly `{MBX_TOOL}` (an `aqua:` or `github:` spelling is not recognised); add `{MBX_TOOL} = {{ version = \"v1.30.0\", workflow = \"release.yml@refs/heads/main\" }}` under [tools] and run `mise lock`, or set `mbx = false` in the [cache] table of .velnor/rust-ci.toml to run cargo without mbx"
+        "generated jobs run cargo through mbx, which needs one unfiltered pin of {MBX_TOOL} in {path}, spelled exactly `{MBX_TOOL}` (an `aqua:` or `github:` spelling is not recognised); add `{MBX_TOOL} = {{ version = \"v2.7.1\", workflow = \"release.yml@refs/heads/main\" }}` under [tools] and run `mise lock`, or set `mbx = \"off\"` in .velnor/rust-ci.toml to run cargo without mbx"
     )
 }
 
@@ -153,7 +153,7 @@ impl Layout {
             );
         }
         text.push_str(
-            "Then run `mise lock`. Or set `mbx = false` in the [cache] table of .velnor/rust-ci.toml to run cargo without mbx",
+            "Then run `mise lock`. Or set `mbx = \"off\"` in .velnor/rust-ci.toml to run cargo without mbx",
         );
         f.write_str(&text)
     }

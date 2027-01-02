@@ -49,7 +49,6 @@ fn the_checks_and_only_the_checks_are_classified_as_checks() {
         CargoCommand::NextestRun {
             filter: FilterRef::All,
             ci_profile: true,
-            ci_default_filter: false,
         },
     ];
     let builds = [
@@ -123,7 +122,6 @@ fn root(manifest: &'static str, target: &'static str) -> RustRoot {
         manifest: RepoPath::from_static(manifest),
         target_dir: RepoPath::from_static(target),
         nextest_ci_profile: false,
-        nextest_ci_default_filter: false,
         members: Vec::new(),
         depends_on: Vec::new(),
         external_dependencies: Vec::new(),

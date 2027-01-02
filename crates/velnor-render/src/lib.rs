@@ -14,6 +14,7 @@ mod cargo_target;
 mod carry_steps;
 mod checkout_step;
 mod combined_cache;
+mod command;
 mod delta_cleanup;
 mod delta_steps;
 mod document;

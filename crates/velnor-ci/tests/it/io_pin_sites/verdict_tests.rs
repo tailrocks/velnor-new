@@ -20,8 +20,6 @@ pub(super) fn expected() -> Expected {
         mbx: "9.2.0".to_owned(),
         owned_rust: "8.1.0".to_owned(),
         owned_mbx: "8.2.0".to_owned(),
-        exempt_mbx: "7.2.0".to_owned(),
-        exempt_samples: BTreeSet::new(),
         samples: BTreeSet::from(["alpha".to_owned()]),
     }
 }

@@ -69,6 +69,13 @@ pub(super) const ENTRIES: &[Entry] = &[
         64,
         SNAPSHOT,
     ),
+    exact(
+        "generator/samples/mbx-remote-cache/expected/",
+        Some("steps.mbx-pin.outputs.version"),
+        &["${{ steps.mbx-pin.outputs.version }}"],
+        1,
+        "reads the mr-boxington release that the sample's mise.toml pins",
+    ),
     recorded(
         "crates/velnor-ci/tests/it/data/",
         &["1.99.1", "<unclassified>"],
@@ -320,7 +327,7 @@ pub(super) const ENTRIES: &[Entry] = &[
             "stable",
             "x",
         ],
-        89,
+        84,
         SOURCE,
     ),
     exact(

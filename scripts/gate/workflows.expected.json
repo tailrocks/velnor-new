@@ -598,7 +598,7 @@
   {
     "job": "rust",
     "step": "Test",
-    "command": "target/debug/velnor-ci inputs build -- cargo nextest run --workspace --locked --features 'local-mode,test-support' --profile ci --no-fail-fast --status-level pass -E \"($TEST_FILTER) and not (((package(velnor-runner-host) and (test(~local::) or binary(local_host_public) or binary(local_pair_public))) or (package(velnor-local) and binary(it) and test(removal_audit::))) and (package(=velnor-runner-host) or package(=velnor-local)))\" --no-tests=pass",
+    "command": "target/debug/velnor-ci inputs build -- cargo nextest run --workspace --locked --features 'local-mode,test-support' --profile ci --no-fail-fast --ignore-default-filter --status-level pass -E \"($TEST_FILTER) and not (((package(velnor-runner-host) and (test(~local::) or binary(local_host_public) or binary(local_pair_public))) or (package(velnor-local) and binary(it) and test(removal_audit::))) and (package(=velnor-runner-host) or package(=velnor-local)))\" --no-tests=pass",
     "needsMode": true,
     "env": {
       "TEST_FILTER": "${{ steps.replan.outputs.rust_root_test_filter || needs.rust-plan.outputs.rust_root_test_filter }}"
@@ -933,7 +933,7 @@
   {
     "job": "rust-lane-local-mode",
     "step": "Test (features: local-mode)",
-    "command": "target/debug/velnor-ci inputs build -- cargo nextest run --workspace --locked --features 'local-mode' --profile ci --no-fail-fast --status-level pass -E \"($TEST_FILTER) and (((package(velnor-runner-host) and (test(~local::) or binary(local_host_public) or binary(local_pair_public))) or (package(velnor-local) and binary(it) and test(removal_audit::))) and (package(=velnor-runner-host) or package(=velnor-local)))\" --no-tests=fail",
+    "command": "target/debug/velnor-ci inputs build -- cargo nextest run --workspace --locked --features 'local-mode' --profile ci --no-fail-fast --ignore-default-filter --status-level pass -E \"($TEST_FILTER) and (((package(velnor-runner-host) and (test(~local::) or binary(local_host_public) or binary(local_pair_public))) or (package(velnor-local) and binary(it) and test(removal_audit::))) and (package(=velnor-runner-host) or package(=velnor-local)))\" --no-tests=fail",
     "guard": {
       "kind": "any",
       "tokens": [

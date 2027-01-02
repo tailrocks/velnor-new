@@ -17,7 +17,6 @@ pub enum HostingError {
     Undeclared(String),
     /// One label declared hosted in one place and self-hosted in another.
     Conflict(String),
-    /// `hosted = true` on a self-hosted scale-set label.
     ScaleSetHosted(String),
     /// A test group with `hosted` but no `runner`.
     NoRunner(String),

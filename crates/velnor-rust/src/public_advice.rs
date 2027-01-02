@@ -72,7 +72,7 @@ pub(crate) fn notes(view: &RepoView, config: &RustCiConfig, roots: &[RustRoot]) 
     }) {
         let (owner, name) = (&git.owner, &git.name);
         notes.push(format!(
-            "{lock} locks {package} from github.com/{owner}/{name} at a full commit; if that repository is public, add [public_sources] git = ['https://github.com/{owner}/{name}'] to .velnor/rust-ci.toml so the base caches, the pull-request deltas and cache.mbx_remote work (velnor-ci checks on every saving run that it is public); if it is private, add a [private_sources] table instead (see CONFIG.md)"
+            "{lock} locks {package} from github.com/{owner}/{name} at a full commit; if that repository is public, add [public_sources] git = ['https://github.com/{owner}/{name}'] to .velnor/rust-ci.toml so the base caches, the pull-request deltas and mbx_remote work (velnor-ci checks on every saving run that it is public); if it is private, add a [private_sources] table instead (see CONFIG.md)"
         ));
     }
     notes

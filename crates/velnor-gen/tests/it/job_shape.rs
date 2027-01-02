@@ -161,7 +161,6 @@ fn the_single_job_runs_each_check_once_in_order_then_each_crate_with_a_library_o
             CargoCommand::NextestRun {
                 filter: FilterRef::All,
                 ci_profile: false,
-                ci_default_filter: false,
             },
             CargoCommand::Doctest,
             CargoCommand::Doc,

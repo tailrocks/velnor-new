@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-//! Private and mirror source declarations of `.velnor/rust-ci.toml`.
-
 use crate::ids::RunnerLabel;
 use crate::runner_refusal::RUNNER_X64;
 

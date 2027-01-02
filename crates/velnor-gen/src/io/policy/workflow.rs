@@ -1,125 +1,187 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-//! Policy checks on generated and hand-written workflow files.
-
 use serde_json::Value;
 use velnor_model::RepoPath;
+use velnor_render::{
+    argv_sets_sccache, gitleaks_unhardened, mentions_prettier, merge_env, oxc_threads_over_cap,
+    runs_oxc, shell_commands,
+};
 
-use super::Error;
-use super::files::{is_truthy, mentions_word};
-use super::gitleaks::{diff_only_gitleaks, gitleaks_scan};
-use super::refuse;
+use super::{Error, check_env_entries, check_oxc_env, refuse};
 
-pub(super) fn check_workflow(path: &RepoPath, content: &str) -> Result<(), Error> {
-    check_workflow_text(path, content)?;
-    let Some(document) = crate::workflow_triggers::parse_workflow(content) else {
-        return Ok(());
-    };
-    check_workflow_jobs(path, &document)
+const MAX_TIMEOUT_MINUTES: u64 = 1440;
+
+fn value_text(value: &Value) -> Option<String> {
+    match value {
+        Value::String(text) => Some(text.clone()),
+        Value::Number(number) => Some(number.to_string()),
+        Value::Bool(flag) => Some(flag.to_string()),
+        _ => None,
+    }
 }
 
-pub(super) fn check_workflow_text(path: &RepoPath, content: &str) -> Result<(), Error> {
+fn env_entries(env: Option<&Value>) -> Vec<(String, String)> {
+    let Some(entries) = env.and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    entries
+        .iter()
+        .filter_map(|(key, value)| value_text(value).map(|text| (key.clone(), text)))
+        .collect()
+}
+
+fn check_timeout(path: &RepoPath, job_id: &str, job: &Value) -> Result<(), Error> {
+    let Some(minutes) = job.get("timeout-minutes") else {
+        return Err(refuse(format!(
+            "{path} job {job_id} has no timeout-minutes; set an explicit timeout between 1 and {MAX_TIMEOUT_MINUTES}"
+        )));
+    };
+    let valid = minutes
+        .as_u64()
+        .is_some_and(|minutes| (1..=MAX_TIMEOUT_MINUTES).contains(&minutes));
+    if !valid {
+        return Err(refuse(format!(
+            "{path} job {job_id} timeout-minutes is {minutes}; set an explicit timeout between 1 and {MAX_TIMEOUT_MINUTES}"
+        )));
+    }
+    Ok(())
+}
+
+fn check_step_timeout(path: &RepoPath, job_id: &str, step: &Value) -> Result<(), Error> {
+    let Some(minutes) = step.get("timeout-minutes") else {
+        return Ok(());
+    };
+    let valid = minutes
+        .as_u64()
+        .is_some_and(|minutes| (1..=MAX_TIMEOUT_MINUTES).contains(&minutes));
+    if !valid {
+        return Err(refuse(format!(
+            "{path} job {job_id} step timeout-minutes is {minutes}; set a timeout between 1 and {MAX_TIMEOUT_MINUTES}"
+        )));
+    }
+    Ok(())
+}
+
+fn check_step(
+    path: &RepoPath,
+    job_id: &str,
+    step: &Value,
+    base: &[(String, String)],
+    job_runs_oxc: bool,
+    threads: u16,
+) -> Result<(), Error> {
+    check_step_timeout(path, job_id, step)?;
+    let step_env = env_entries(step.get("env"));
+    check_env_entries(&format!("{path} job {job_id} step env"), &step_env, threads)?;
+    let Some(run) = step.get("run").and_then(Value::as_str) else {
+        return Ok(());
+    };
+    let step_base = merge_env(base, &step_env);
+    let mut exported: Vec<(String, String)> = Vec::new();
+    for command in shell_commands(run) {
+        check_env_entries(
+            &format!("{path} job {job_id} step env"),
+            &command.env,
+            threads,
+        )?;
+        let inline = merge_env(&exported, &command.env);
+        let effective = merge_env(&step_base, &inline);
+        let line = command.argv.join(" ");
+        let context = format!("{path} job {job_id}");
+        if command.argv.iter().any(|argument| {
+            argument.to_ascii_lowercase().contains("rustc_wrapper")
+                && argument.to_ascii_lowercase().contains("sccache")
+        }) || argv_sets_sccache(&command.argv)
+        {
+            return Err(refuse(format!(
+                "{context} sets RUSTC_WRAPPER=sccache; RUSTC_WRAPPER=sccache is forbidden because mbx defers to an external wrapper and bypasses its cache"
+            )));
+        }
+        if mentions_prettier(&line) {
+            return Err(refuse(format!(
+                "{context} runs prettier; the formatter is oxfmt"
+            )));
+        }
+        if gitleaks_unhardened(&line) {
+            return Err(refuse(format!(
+                "{context} runs gitleaks without --ignore-gitleaks-allow or as a diff-only scan"
+            )));
+        }
+        if job_runs_oxc && runs_oxc(&line) {
+            check_oxc_env(&context, &effective, threads)?;
+            if let Some(value) = oxc_threads_over_cap(&line, threads) {
+                return Err(refuse(format!(
+                    "{context} requests {value} oxlint/tsrs threads, above the configured cap of {threads}"
+                )));
+            }
+        }
+        if command.exported {
+            exported = merge_env(&exported, &command.env);
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn check_workflow(path: &RepoPath, content: &str, threads: u16) -> Result<(), Error> {
+    let Some(document) = crate::workflow_triggers::parse_workflow(content) else {
+        return check_unparsed(path, content);
+    };
+    let workflow_env = env_entries(document.get("env"));
+    check_env_entries(&format!("{path} env"), &workflow_env, threads)?;
+    let Some(jobs) = document.get("jobs").and_then(Value::as_object) else {
+        return Ok(());
+    };
+    for (job_id, job) in jobs {
+        check_timeout(path, job_id, job)?;
+        let job_env = env_entries(job.get("env"));
+        check_env_entries(&format!("{path} job {job_id} env"), &job_env, threads)?;
+        let base = merge_env(&workflow_env, &job_env);
+        let steps: Vec<&Value> = job
+            .get("steps")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .collect();
+        let job_runs_oxc = steps.iter().any(|step| {
+            step.get("run")
+                .and_then(Value::as_str)
+                .is_some_and(runs_oxc)
+        });
+        for step in steps {
+            check_step(path, job_id, step, &base, job_runs_oxc, threads)?;
+        }
+    }
+    Ok(())
+}
+
+fn check_unparsed(path: &RepoPath, content: &str) -> Result<(), Error> {
     for (number, line) in content.lines().enumerate() {
-        let code = line.split('#').next().unwrap_or_default();
-        if code.contains("RUSTC_WRAPPER") && code.to_ascii_lowercase().contains("sccache") {
+        let lower = line.to_ascii_lowercase();
+        if lower.contains("rustc_wrapper") && lower.contains("sccache") {
             return Err(refuse(format!(
                 "{path}:{} sets RUSTC_WRAPPER=sccache; RUSTC_WRAPPER=sccache is forbidden because mbx defers to an external wrapper and bypasses its cache",
                 number + 1
             )));
         }
-        if code.contains("MBX_LINKER_DEFAULT") && !code.trim_start().starts_with('#') {
+        if line.contains("MBX_LINKER_DEFAULT") {
             return Err(refuse(format!(
                 "{path}:{} sets MBX_LINKER_DEFAULT; mbx 2.7.1 ignores it, use MBX_LINKER",
                 number + 1
             )));
         }
-        if code.contains("TSRS_FAST") && line_sets_truthy(code, "TSRS_FAST") {
-            return Err(refuse(format!(
-                "{path}:{} sets TSRS_FAST=1; a blocking CI gate exports TSRS_FAST=0 (oxc-project/tsrs#1481)",
-                number + 1
-            )));
-        }
-        if mentions_word(code, "prettier")
-            && !code.trim_start().starts_with("name:")
-            && !code.trim_start().starts_with('#')
-        {
+        if mentions_prettier(line) {
             return Err(refuse(format!(
                 "{path}:{} runs prettier; the formatter is oxfmt",
                 number + 1
             )));
         }
-    }
-    Ok(())
-}
-
-fn line_sets_truthy(line: &str, key: &str) -> bool {
-    let Some((_, rest)) = line.split_once(key) else {
-        return false;
-    };
-    let value = rest
-        .trim_start_matches([' ', ':', '=', '"', '\''])
-        .split([' ', '"', '\'', ',', '}'])
-        .next()
-        .unwrap_or_default();
-    is_truthy(value)
-}
-
-pub(super) fn check_workflow_jobs(path: &RepoPath, document: &Value) -> Result<(), Error> {
-    let workflow_env = document.get("env");
-    let Some(jobs) = document.get("jobs").and_then(Value::as_object) else {
-        return Ok(());
-    };
-    for (job_id, job) in jobs {
-        let job_env = job.get("env");
-        let mut commands = Vec::new();
-        for step in job
-            .get("steps")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-        {
-            if let Some(run) = step.get("run").and_then(Value::as_str) {
-                commands.push(run);
-            }
-        }
-        for command in &commands {
-            if gitleaks_scan(command)
-                && (!command.contains("--ignore-gitleaks-allow") || diff_only_gitleaks(command))
-            {
-                return Err(refuse(format!(
-                    "{path} job {job_id}: a gitleaks scan must scan the tree with --ignore-gitleaks-allow, not a diff-only scan"
-                )));
-            }
-            if mentions_word(command, "tsrs")
-                || mentions_word(command, "oxlint")
-                || mentions_word(command, "oxlint-tsgolint")
-            {
-                for (key, expected) in [
-                    ("TSRS_FAST", "0"),
-                    ("OXLINT_THREADS", "4"),
-                    ("RAYON_NUM_THREADS", "4"),
-                ] {
-                    let value = env_value(job_env, key).or_else(|| env_value(workflow_env, key));
-                    if value.as_deref() != Some(expected) {
-                        return Err(refuse(format!(
-                            "{path} job {job_id} runs oxlint/tsrs without {key}={expected}; a blocking CI gate exports TSRS_FAST=0, OXLINT_THREADS=4 and RAYON_NUM_THREADS=4"
-                        )));
-                    }
-                }
-            }
+        if gitleaks_unhardened(line) {
+            return Err(refuse(format!(
+                "{path}:{} runs gitleaks without --ignore-gitleaks-allow or as a diff-only scan",
+                number + 1
+            )));
         }
     }
     Ok(())
-}
-
-fn env_value(env: Option<&Value>, key: &str) -> Option<String> {
-    let entries = env?.as_object()?;
-    let entry = entries.get(key)?;
-    match entry {
-        Value::String(value) => Some(value.clone()),
-        Value::Number(number) => Some(number.to_string()),
-        Value::Bool(flag) => Some(flag.to_string()),
-        _ => None,
-    }
 }

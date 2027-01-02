@@ -149,7 +149,6 @@ fn test_step() -> Result<Step, Box<dyn std::error::Error>> {
         kind: StepKind::Cargo(CargoCommand::NextestRun {
             filter: FilterRef::All,
             ci_profile: false,
-            ci_default_filter: false,
         }),
         directory: None,
         manifest: None,

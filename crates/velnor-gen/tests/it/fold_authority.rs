@@ -48,9 +48,6 @@ fn the_rust_job_that_runs_the_folded_steps_holds_no_secret_and_no_job_environmen
     let rust = &jobs["rust"];
     assert!(steps(rust).iter().any(is_folded), "{text}");
     assert!(!rust.to_string().contains("secrets."), "{rust}");
-    // The v30 runtime environment (mbx shim/scheduler and Bun/Oxc caps) is
-    // the only job-level env the folded job may hold; folded lints bring their
-    // own step env and must not contribute any.
     let allowed = [
         "MBX_CARGO_SHIM_MODE",
         "MBX_SCHEDULER",

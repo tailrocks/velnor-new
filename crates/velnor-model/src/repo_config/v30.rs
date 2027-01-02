@@ -6,16 +6,10 @@
     reason = "the types stay behind RustCiConfig fields and methods"
 )]
 
-//! The `v30.0` declarative defaults: Bun/Oxc soundness, the native linker and
-//! the `mbx` floor. The types stay behind `RustCiConfig` fields; the parser in
-//! `velnor-rust` validates them through the constructors here.
-
 use std::fmt;
 
 use super::{Linker, RustCiConfig};
 
-/// A `MAJOR.MINOR.PATCH` tool version, with an optional leading `v` and
-/// pre-release or build suffix.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct SemanticVersion {
     major: u64,
@@ -67,24 +61,16 @@ impl fmt::Display for SemanticVersion {
     }
 }
 
-/// `mr-boxington` floor: `2.7.0` fixes `GHSA-wv47-h4rq-3qh3` in `build-server`
-/// and `#1417`; `2.7.1` is the release the fleet pins.
 pub const MBX_MINIMUM_VERSION: SemanticVersion = SemanticVersion::new(2, 7, 0);
-/// `tsrs` floor for `oxc-project/tsrs#1481`.
 pub const TSRS_MINIMUM_VERSION: SemanticVersion = SemanticVersion::new(7, 1, 2);
-/// `oxlint-tsgolint` floor paired with the `tsrs` floor.
 pub const OXLINT_TSGOLINT_MINIMUM_VERSION: SemanticVersion = SemanticVersion::new(7, 1, 2000);
 
-/// Threads of the `oxlint` front end and of the `tsrs-lint` Rayon pool behind
-/// it (`--threads=4` alone leaves the pool sized by the host).
 pub const OXLINT_THREADS: u16 = 4;
 pub const RAYON_NUM_THREADS: u16 = 4;
-/// Parallel files and concurrent tests of `bun test`.
 pub const BUN_TEST_CONCURRENCY: u16 = 4;
 pub const BUN_PLAYWRIGHT_MAX_SHARDS: u16 = 16;
 pub const BUN_MAX_THREADS: u16 = 64;
 
-/// The JavaScript formatter `velnor-gen` accepts for TypeScript repositories.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BunFormatter {
     Oxfmt,
@@ -107,16 +93,13 @@ impl BunFormatter {
     }
 }
 
-/// The `[bun]` table of `.velnor/rust-ci.toml`, with the `v30.0` defaults.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BunConfig {
-    /// Must stay `false`: `TSRS_FAST=0` on every blocking CI gate.
     pub tsrs_fast: bool,
     pub oxlint_threads: u16,
     pub formatter: BunFormatter,
     pub test_parallel: u16,
     pub playwright_cache: bool,
-    /// Number of browser shards; `0` or `1` runs the suite unsharded.
     pub playwright_shards: u16,
 }
 
@@ -134,7 +117,6 @@ impl Default for BunConfig {
 }
 
 impl BunConfig {
-    /// `TSRS_FAST=1` turns off type-aware linting; a blocking gate never opts in.
     pub fn set_tsrs_fast(&mut self, fast: bool) -> Result<(), &'static str> {
         if fast {
             return Err(
@@ -184,8 +166,6 @@ impl BunConfig {
         Ok(())
     }
 
-    /// The job-level environment of a Bun/TS job: `TSRS_FAST=0`, the `oxlint`
-    /// thread cap and the `tsrs-lint` Rayon cap.
     #[must_use]
     pub fn ci_env(&self) -> Vec<(&'static str, String)> {
         vec![
@@ -196,7 +176,6 @@ impl BunConfig {
     }
 }
 
-/// `gitleaks = "strict"`: the tree scan runs with `--ignore-gitleaks-allow`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum GitleaksMode {
     #[default]
@@ -221,12 +200,9 @@ impl GitleaksMode {
 }
 
 impl RustCiConfig {
-    /// The valid mbx 2.7.1 linker selector syntax named by validation errors.
     pub const LINKER_SYNTAX: &'static str = Linker::SYNTAX;
-    /// The default linker selector on Linux self-hosted pools.
     pub const DEFAULT_LINKER_SELECTOR: &'static str = Linker::DEFAULT_SELECTOR;
 
-    /// True when `version` parses and is at least the `mr-boxington` floor.
     #[must_use]
     pub fn mbx_version_supported(version: &str) -> bool {
         SemanticVersion::parse(version).is_some_and(|v| v.at_least(MBX_MINIMUM_VERSION))
@@ -257,14 +233,11 @@ impl RustCiConfig {
         BunFormatter::parse(text)
     }
 
-    /// Default browser cache path of Playwright cache steps.
     #[must_use]
     pub const fn playwright_cache_path() -> &'static str {
         "~/.cache/ms-playwright"
     }
 
-    /// `ms-playwright-<os>-<arch>-<version>` for the `actions/cache` key of a
-    /// browser suite; the version is the resolved `playwright-core` version.
     #[must_use]
     pub fn playwright_cache_key(os: &str, arch: &str, version: &str) -> Option<String> {
         let clean = |part: &str| !part.trim().is_empty() && !part.contains(['/', ' ']);
@@ -278,8 +251,6 @@ impl RustCiConfig {
         })
     }
 
-    /// `--shard=<index>/<total>` for one shard of a browser suite; sharding
-    /// needs at least two shards and an index inside them.
     #[must_use]
     pub fn bun_shard_arg(index: u16, total: u16) -> Option<String> {
         (total >= 2 && index >= 1 && index <= total).then(|| format!("--shard={index}/{total}"))

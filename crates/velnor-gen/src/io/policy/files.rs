@@ -1,16 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-//! Policy checks on configuration files: Cargo configuration, mise pins,
-//! package manifests, `hk.pkl` and oxlint version parity.
-
 use std::collections::BTreeSet;
 
 use serde_json::Value;
 use velnor_model::{RepoPath, RepoView, RustCiConfig};
+use velnor_render::{gitleaks_unhardened, is_sccache_program, mentions_word, truthy_value};
 
-use super::gitleaks::{diff_only_gitleaks, gitleaks_scan};
-use super::{Error, MISE_TOOL_MBX, MISE_TOOLS, is_mise_config, refuse, text};
+use super::{Error, MISE_TOOL_MBX, MISE_TOOLS, check_env_entries, is_mise_config, refuse, text};
 
 pub(super) fn check_cargo_config(path: &RepoPath, content: &str) -> Result<(), Error> {
     let Ok(table) = toml::from_str::<toml::Table>(content) else {
@@ -44,7 +41,7 @@ pub(super) fn check_cargo_config(path: &RepoPath, content: &str) -> Result<(), E
     };
     for key in ["rustc-wrapper", "rustc-workspace-wrapper"] {
         if let Some(value) = wrapper(key)
-            && is_sccache(&value)
+            && is_sccache_program(&value)
         {
             return Err(refuse(format!(
                 "{path} sets `{key} = {value:?}`; RUSTC_WRAPPER=sccache is forbidden because mbx defers to an external wrapper and bypasses its cache"
@@ -63,17 +60,22 @@ fn env_key(key: &str) -> String {
     key.replace('-', "_").to_ascii_uppercase()
 }
 
-fn is_sccache(value: &str) -> bool {
-    value
-        .split_whitespace()
-        .next()
-        .and_then(|program| program.rsplit('/').next())
-        .is_some_and(|name| {
-            name.eq_ignore_ascii_case("sccache") || name.eq_ignore_ascii_case("sccache.exe")
-        })
+fn toml_env_value(value: &toml::Value) -> Option<String> {
+    match value {
+        toml::Value::String(text) => Some(text.clone()),
+        toml::Value::Integer(number) => Some(number.to_string()),
+        toml::Value::Boolean(flag) => Some(flag.to_string()),
+        toml::Value::Float(number) => Some(number.to_string()),
+        toml::Value::Table(table) => table.get("value").and_then(toml_env_value),
+        _ => None,
+    }
 }
 
-pub(super) fn check_mise_config(path: &RepoPath, bytes: &[u8]) -> Result<(), Error> {
+pub(super) fn check_mise_config(
+    path: &RepoPath,
+    bytes: &[u8],
+    oxlint_threads: u16,
+) -> Result<(), Error> {
     if let Ok(Some(requests)) = velnor_rust::tool_requests(bytes, MISE_TOOL_MBX) {
         for request in &requests {
             if !RustCiConfig::mbx_version_supported(&request.version) {
@@ -103,27 +105,13 @@ pub(super) fn check_mise_config(path: &RepoPath, bytes: &[u8]) -> Result<(), Err
     if let Ok(table) = toml::from_str::<toml::Table>(&text(bytes))
         && let Some(env) = table.get("env").and_then(toml::Value::as_table)
     {
-        for key in ["TSRS_FAST", "OXLINT_TSRS_FAST"] {
-            if let Some(value) = env.get(key).and_then(toml::Value::as_str)
-                && is_truthy(value)
-            {
-                return Err(refuse(format!(
-                    "{path} sets {key}={value:?}; TSRS_FAST=1 is refused on CI gates (oxc-project/tsrs#1481)"
-                )));
-            }
-        }
-        if env.contains_key("MBX_LINKER_DEFAULT") {
-            return Err(refuse(format!(
-                "{path} sets MBX_LINKER_DEFAULT; mbx 2.7.1 ignores it, use MBX_LINKER (or set `linker` in .velnor/rust-ci.toml: {})",
-                RustCiConfig::LINKER_SYNTAX
-            )));
-        }
+        let entries: Vec<(String, String)> = env
+            .iter()
+            .filter_map(|(key, value)| toml_env_value(value).map(|value| (key.clone(), value)))
+            .collect();
+        check_env_entries(&format!("{path} [env]"), &entries, oxlint_threads)?;
     }
     Ok(())
-}
-
-pub(super) fn is_truthy(value: &str) -> bool {
-    matches!(value.trim(), "1" | "true" | "yes" | "on")
 }
 
 pub(super) fn check_package_json(path: &RepoPath, content: &str) -> Result<(), Error> {
@@ -155,52 +143,45 @@ pub(super) fn check_package_json(path: &RepoPath, content: &str) -> Result<(), E
     Ok(())
 }
 
+fn line_sets_truthy(line: &str, key: &str) -> bool {
+    let Some((_, rest)) = line.split_once(key) else {
+        return false;
+    };
+    let value = rest
+        .trim_start_matches(|character: char| {
+            character.is_whitespace() || matches!(character, ']' | ':' | '=' | '"' | '\'')
+        })
+        .split(|character: char| {
+            character.is_whitespace() || matches!(character, '"' | '\'' | ',' | '}' | ';')
+        })
+        .next()
+        .unwrap_or_default();
+    truthy_value(value)
+}
+
 pub(super) fn check_hk_pkl(content: &str) -> Result<(), Error> {
-    if mentions_prettier(content) {
-        return Err(refuse(
-            "hk.pkl runs prettier; the formatter is oxfmt".to_owned(),
-        ));
-    }
     for (number, line) in content.lines().enumerate() {
-        if gitleaks_scan(line)
-            && (!line.contains("--ignore-gitleaks-allow") || diff_only_gitleaks(line))
-        {
+        if mentions_word(line, "prettier") {
+            return Err(refuse(
+                "hk.pkl runs prettier; the formatter is oxfmt".to_owned(),
+            ));
+        }
+        if gitleaks_unhardened(line) {
             return Err(refuse(format!(
                 "hk.pkl:{} runs gitleaks without --ignore-gitleaks-allow or as a diff-only scan",
                 number + 1
             )));
         }
-    }
-    if content.contains("TSRS_FAST")
-        && content.lines().any(|line| {
-            line.contains("TSRS_FAST")
-                && line
-                    .split_once('=')
-                    .is_some_and(|(_, value)| is_truthy(value.trim().trim_matches('"')))
-        })
-    {
-        return Err(refuse(
-            "hk.pkl sets TSRS_FAST=1; TSRS_FAST=1 is refused on CI gates (oxc-project/tsrs#1481)"
-                .to_owned(),
-        ));
+        if (line.contains("TSRS_FAST") || line.contains("OXLINT_TSRS_FAST"))
+            && (line_sets_truthy(line, "TSRS_FAST") || line_sets_truthy(line, "OXLINT_TSRS_FAST"))
+        {
+            return Err(refuse(
+                "hk.pkl sets TSRS_FAST=1; TSRS_FAST=1 is refused on CI gates (oxc-project/tsrs#1481)"
+                    .to_owned(),
+            ));
+        }
     }
     Ok(())
-}
-
-pub(super) fn mentions_word(command: &str, word: &str) -> bool {
-    command
-        .split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '/' | '.')))
-        .any(|token| {
-            token == word
-                || token
-                    .rsplit('/')
-                    .next()
-                    .is_some_and(|name| name == word || name.starts_with(&format!("{word}-")))
-        })
-}
-
-fn mentions_prettier(content: &str) -> bool {
-    content.lines().any(|line| mentions_word(line, "prettier"))
 }
 
 pub(super) fn check_oxlint_parity(

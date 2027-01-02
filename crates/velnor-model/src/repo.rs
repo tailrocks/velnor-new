@@ -270,8 +270,6 @@ pub struct RustRoot {
     pub manifest: RepoPath,
     pub target_dir: RepoPath,
     pub nextest_ci_profile: bool,
-    /// `[profile.ci]` declares (directly or through `inherits`) a `default-filter`.
-    pub nextest_ci_default_filter: bool,
     pub members: Vec<RustMember>,
     pub depends_on: Vec<RepoPath>,
     pub external_dependencies: Vec<PackageName>,

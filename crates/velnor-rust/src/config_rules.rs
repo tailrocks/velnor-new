@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-//! Input and non-input glob rules of `.velnor/rust-ci.toml`.
-
 use serde::Deserialize;
 use velnor_model::{InputRule, PackageName, PathGlob, RepoPath};
 

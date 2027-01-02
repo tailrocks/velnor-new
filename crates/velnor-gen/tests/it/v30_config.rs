@@ -104,7 +104,7 @@ fn declarative_linker_mbx_gitleaks_and_cancel_fields_parse_with_smart_defaults()
     assert!(refusal("concurrency_cancel_pr = false\n")?.contains("concurrency_cancel_pr"));
     assert!(refusal("mbx = \"sometimes\"\n")?.contains("mbx"));
     assert!(refusal("mbx_remote = \"sometimes\"\n")?.contains("mbx_remote"));
-    assert!(refusal("mbx = \"required\"\n[cache]\nmbx = true\n")?.contains("not both"));
+    assert!(refusal("mbx = \"required\"\nmbx = \"required\"\n")?.contains("duplicate"));
     Ok(())
 }
 
@@ -113,7 +113,6 @@ fn hosted_true_on_a_self_hosted_scale_set_label_is_refused() -> TestResult {
     let error = refusal("runner = \"ubuntu-26.04-scale-set\"\nhosted = true\n")?;
     assert!(error.contains("scale-set"), "{error}");
     assert!(error.contains("hosted"), "{error}");
-    // A confined provenance job keeps its GitHub-hosted label open to forks.
     let hosted = config("runner = \"ubuntu-26.04\"\nhosted = true\n")?;
     assert_eq!(detect(&hosted)?.config.runner.as_str(), "ubuntu-26.04");
     Ok(())
@@ -127,33 +126,29 @@ fn with_file(mut repo: RepoView, path: &str, content: &str) -> Result<RepoView, 
 }
 
 #[test]
-fn a_ci_profile_default_filter_is_honored_instead_of_ignore_default_filter() -> TestResult {
-    let repo = with_file(
-        config_runner("self-hosted")?,
-        ".config/nextest.toml",
+fn a_ci_profile_default_filter_does_not_drop_ignore_default_filter() -> TestResult {
+    for profile in [
         "[profile.ci]\ndefault-filter = \"not test(heavy)\"\n",
-    )?;
-    let text = workflow(&repo)?;
-    let test_steps: Vec<&str> = text
-        .lines()
-        .filter(|line| line.contains("--profile ci --no-fail-fast"))
-        .collect();
-    assert!(!test_steps.is_empty(), "{text}");
-    assert!(
-        test_steps.iter().all(|line| !line.contains("--ignore-default-filter")),
-        "{test_steps:?}"
-    );
-
-    let plain = with_file(
-        config_runner("self-hosted")?,
-        ".config/nextest.toml",
         "[profile.ci]\nslow-timeout = { period = \"60s\" }\n",
-    )?;
-    let text = workflow(&plain)?;
-    assert!(
-        text.contains("--profile ci --no-fail-fast --ignore-default-filter"),
-        "{text}"
-    );
+    ] {
+        let repo = with_file(
+            config_runner("self-hosted")?,
+            ".config/nextest.toml",
+            profile,
+        )?;
+        let text = workflow(&repo)?;
+        let test_steps: Vec<&str> = text
+            .lines()
+            .filter(|line| line.contains("--profile ci --no-fail-fast"))
+            .collect();
+        assert!(!test_steps.is_empty(), "{text}");
+        assert!(
+            test_steps
+                .iter()
+                .all(|line| line.contains("--profile ci --no-fail-fast --ignore-default-filter")),
+            "{profile}: {test_steps:?}"
+        );
+    }
     Ok(())
 }
 
@@ -163,8 +158,8 @@ fn config_runner(runner: &str) -> Result<RepoView, Box<dyn std::error::Error>> {
 }
 
 #[test]
-fn mbx_jobs_export_the_v30_shim_scheduler_linker_and_prefetch_step() -> TestResult {
-    let repo = config("runner = \"ubuntu-26.04-scale-set\"\nmbx = \"required\"\nmbx_remote = \"cluster\"\nlinker = \"wild@0.10.0\"\n")?;
+fn mbx_jobs_export_the_v30_scheduler_and_prefetch_step() -> TestResult {
+    let repo = config("runner = \"ubuntu-26.04-scale-set\"\nos = \"linux\"\nself_hosted_only = true\nmbx = \"required\"\nmbx_remote = \"github-actions\"\nlinker = \"wild@0.10.0\"\n")?;
     let text = workflow(&repo)?;
     let yaml = document(&text)?;
     let jobs = yaml["jobs"].as_object().ok_or("no jobs")?;
@@ -189,16 +184,32 @@ fn mbx_jobs_export_the_v30_shim_scheduler_linker_and_prefetch_step() -> TestResu
         }
         mbx_jobs += 1;
         let env = &job["env"];
-        assert_eq!(env["MBX_CARGO_SHIM_MODE"], "1", "{id}");
+        assert!(env["MBX_CARGO_SHIM_MODE"].is_null(), "{id}: {env}");
         assert_eq!(env["MBX_SCHEDULER"], "1", "{id}");
         assert_eq!(env["MBX_SCHEDULER_PRESSURE"], "1", "{id}");
         assert_eq!(env["MBX_LINKER"], "wild@0.10.0", "{id}");
         assert!(env["MBX_REMOTE_MODE"].is_null(), "{id}: {:?}", env["MBX_REMOTE_MODE"]);
-        assert!(
-            steps.iter().any(|step| step["run"]
+        let prefetch = steps.iter().position(|step| {
+            step["run"]
                 .as_str()
-                .is_some_and(|run| run.starts_with("mbx prefetch "))),
-            "{id}"
+                .is_some_and(|run| run.starts_with("mbx prefetch "))
+        });
+        let tools = steps.iter().position(|step| {
+            step["uses"]
+                .as_str()
+                .is_some_and(|uses| uses.starts_with("jdx/mise-action@"))
+        });
+        let cache = steps
+            .iter()
+            .position(|step| step["name"].as_str() == Some("Set up the mbx cache"));
+        assert!(prefetch.is_some(), "{id}: no prefetch step");
+        assert!(
+            tools.is_some_and(|tools| prefetch.is_some_and(|prefetch| tools < prefetch)),
+            "{id}: prefetch runs before tools"
+        );
+        assert!(
+            cache.is_some_and(|cache| prefetch.is_some_and(|prefetch| cache < prefetch)),
+            "{id}: prefetch runs before cache setup"
         );
     }
     assert!(mbx_jobs > 0, "{text}");
@@ -207,10 +218,28 @@ fn mbx_jobs_export_the_v30_shim_scheduler_linker_and_prefetch_step() -> TestResu
 
 #[test]
 fn self_hosted_mbx_jobs_default_to_rust_lld() -> TestResult {
-    let repo = config("runner = \"ubuntu-26.04-scale-set\"\nmbx = \"required\"\nmbx_remote = \"cluster\"\n")?;
+    let repo = config("runner = \"ubuntu-26.04-scale-set\"\nos = \"linux\"\nself_hosted_only = true\nmbx = \"required\"\nmbx_remote = \"github-actions\"\n")?;
     let text = workflow(&repo)?;
     assert!(text.contains("MBX_LINKER: rust-lld"), "{text}");
     assert!(!text.contains("MBX_LINKER: mold"), "{text}");
+    Ok(())
+}
+
+#[test]
+fn a_hosted_fork_fallback_keeps_mbx_linker_off_the_job() -> TestResult {
+    let repo = config("runner = \"ubuntu-26.04-scale-set\"\nmbx = \"required\"\nlinker = \"wild@0.10.0\"\n")?;
+    let text = workflow(&repo)?;
+    let yaml = document(&text)?;
+    let mut mbx_jobs = 0;
+    for job in yaml["jobs"].as_object().ok_or("no jobs")?.values() {
+        if job["env"]["MBX_SCHEDULER"].as_str() != Some("1") {
+            continue;
+        }
+        mbx_jobs += 1;
+        assert_eq!(job["env"]["MBX_SCHEDULER_PRESSURE"], "1");
+        assert!(job["env"]["MBX_LINKER"].is_null(), "{job}");
+    }
+    assert!(mbx_jobs > 0, "{text}");
     Ok(())
 }
 

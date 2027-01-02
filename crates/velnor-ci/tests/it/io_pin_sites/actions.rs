@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use super::forms::{Site, Tool, channel, site, token};
+use super::forms::{Site, Tool, channel, site};
 
 const MBX_ACTION: &str = "jdx/mr-boxington-action@";
 
@@ -64,7 +64,7 @@ pub(super) fn action_input(
     if open.mbx
         && let Some(value) = trimmed.strip_prefix("version:")
     {
-        let value = token(value.trim_start_matches([' ', '\'', '"']));
-        out.push(site(Tool::Mbx, "mbx action version", line_no, value).at(column));
+        let value = channel(value).unwrap_or_default();
+        out.push(site(Tool::Mbx, "mbx action version", line_no, &value).at(column));
     }
 }

@@ -7,7 +7,6 @@ pub const KEYS: &[&str] = &[
     "public_sources",
     "cache_check_blocks",
     "cache_debug",
-    "cache",
     "ci",
     "runner",
     "hosted",

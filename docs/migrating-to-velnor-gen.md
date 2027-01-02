@@ -159,7 +159,7 @@ Each item names the release that ships the fix or the option. An item marked 0.1
    - mbx settings split between `mise.toml` and `.mise.toml`;
    - a second tool whose key ends in `mr-boxington`.
 
-   To run cargo without mbx, set `[cache] mbx = false` (helper 0.1.109). That setting is refused with `mbx_shared_store = true` or `[cache] mbx_remote`.
+   To run cargo without mbx, set `mbx = "off"` (helper 0.1.144). That setting is refused with `mbx_shared_store = true` or `mbx_remote`.
 
 6. **From 0.1.109, use the keys that close the known gaps.** Each one replaces a workaround in Known gaps. Before 0.1.109, use the workaround instead.
    - Hand-written workflows (#2111): list each one in `.velnor/rust-ci.toml`. Without the key, `velnor-gen check` reports every workflow it does not generate as unowned.
@@ -178,7 +178,7 @@ Each item names the release that ships the fix or the option. An item marked 0.1
 
 9. **Caching with private dependencies is open (#2140), not on main.** Until it ships, confirm the cache hit on the first run, as in the verification section below.
 
-10. **Do not set `mbx_shared_store` or `[cache] mbx_remote` until you have a trusted runner pool.** Both share compiler results between runs. `mbx_shared_store` reads a per-node store on default-branch events. `mbx_remote` saves after a pull request from the same repository. Keep the default private store per job until the runners only accept writes from trusted events.
+10. **Do not set `mbx_shared_store` or `mbx_remote` until you have a trusted runner pool.** Both share compiler results between runs. `mbx_shared_store` reads a per-node store on default-branch events. `mbx_remote` saves after a pull request from the same repository. Keep the default private store per job until the runners only accept writes from trusted events.
 
 ## Verification
 

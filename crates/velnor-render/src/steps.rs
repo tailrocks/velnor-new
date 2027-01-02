@@ -86,11 +86,12 @@ pub(crate) fn rendered_job(
         job,
         crate::private_handoff::ci::with_producer(job, plan, budgets, raw),
     );
+    let fork_runner = crate::self_hosted::fork_runner(job, plan);
     crate::mbx_v30::insert_prefetch(&mut steps, crate::mbx_v30::prefetch_step(job, plan));
     rewrite_v30_runs(&mut steps, job, plan);
     crate::verdict_steps::qualify_shared(&mut steps);
     let mut env = crate::cargo::hoist_target_dir(job, &mut steps);
-    env.extend(crate::mbx_v30::mbx_env(job, plan));
+    env.extend(crate::mbx_v30::mbx_env(job, plan, fork_runner.as_deref()));
     env.extend(crate::mbx_v30::bun_env(&steps, plan));
     env.extend(crate::cargo_target::mbx_reports_env(job));
     env.extend(SaveGate::of(job).mode_env());
@@ -118,7 +119,7 @@ pub(crate) fn rendered_job(
             job,
         )),
         runs_on: job.runs_on.as_str().to_owned(),
-        fork_runner: crate::self_hosted::fork_runner(job, plan),
+        fork_runner,
         trusted_runner: crate::workflow::trusted_runner(job, plan),
         permissions: permission_pairs(&job.permissions),
         timeout_minutes: job.timeout_minutes,

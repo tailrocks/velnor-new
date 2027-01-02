@@ -18,6 +18,7 @@ mod soundness;
 mod uniqueness;
 
 pub use check::check_rules;
+pub(crate) use check::check_rules_with_env;
 pub(crate) use check::holds_app_token;
 pub(crate) use id_token::check as check_id_token_jobs;
 pub use model::{
@@ -111,7 +112,14 @@ pub enum Rule {
         job_level: bool,
     },
     PrettierFormatter,
-    MissingTsrsSoundness(&'static str),
+    MissingTsrsSoundness {
+        key: &'static str,
+        expected: String,
+    },
+    OxcThreadsExceedCap {
+        value: u64,
+        cap: u16,
+    },
     GitleaksWithoutIgnoreAllow,
     InvalidMbxLinker(String),
     TimeoutOutOfRange(u16),
@@ -199,7 +207,8 @@ impl fmt::Display for RuleViolation {
             | Rule::TimeoutOutOfRange(_)
             | Rule::SccacheWrapper { .. }
             | Rule::PrettierFormatter
-            | Rule::MissingTsrsSoundness(_)
+            | Rule::MissingTsrsSoundness { .. }
+            | Rule::OxcThreadsExceedCap { .. }
             | Rule::GitleaksWithoutIgnoreAllow
             | Rule::InvalidMbxLinker(_)
             | Rule::CacheKeyTooLong(_)

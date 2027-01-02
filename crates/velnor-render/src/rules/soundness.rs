@@ -1,117 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-//! `v30.0` soundness guards on a rendered job: no `sccache` compiler wrapper,
-//! no `prettier`, no `gitleaks` without `--ignore-gitleaks-allow`, a bounded
-//! timeout, a valid mbx 2.7.1 linker selector, and the Oxc thread/soundness
-//! environment on jobs that run `oxlint`/`tsrs`.
-
+use crate::command::{
+    argv_sets_sccache, env_get, env_sets_sccache, gitleaks_unhardened, mentions_prettier,
+    merge_env, oxc_threads_over_cap, runs_oxc, shell_commands, truthy_value,
+};
 use crate::rules::{RenderedJob, Rule, RuleViolation, Value};
-
-/// `v30.0` soundness guards on a rendered job: no `sccache` compiler wrapper,
-/// no `prettier`, no `gitleaks` without `--ignore-gitleaks-allow`, a bounded
-/// timeout, a valid `MBX_LINKER` selector, and the Oxc thread/soundness
-/// environment on jobs that run `oxlint`/`tsrs`.
-pub(super) fn soundness_violations(job: &RenderedJob) -> Vec<RuleViolation> {
-    let mut found = Vec::new();
-    let mut push = |step: usize, rule: Rule| {
-        found.push(RuleViolation {
-            job: job.id.clone(),
-            step,
-            rule,
-        });
-    };
-    if job.timeout_minutes > 1440 || (job.timeout_minutes == 0 && !job.steps.is_empty()) {
-        push(0, Rule::TimeoutOutOfRange(job.timeout_minutes));
-    }
-    if env_has_sccache(&job.env) {
-        push(0, Rule::SccacheWrapper { job_level: true });
-    }
-    for selector in invalid_mbx_linkers(&job.env) {
-        push(0, Rule::InvalidMbxLinker(selector));
-    }
-    if job_runs_oxlint(job) {
-        for (key, wanted) in [
-            ("TSRS_FAST", "0"),
-            ("OXLINT_THREADS", "4"),
-            ("RAYON_NUM_THREADS", "4"),
-        ] {
-            if env_value(&job.env, key).as_deref() != Some(wanted) {
-                push(0, Rule::MissingTsrsSoundness(key));
-            }
-        }
-    }
-    for (index, step) in job.steps.iter().enumerate() {
-        if env_has_sccache(&step.env) {
-            push(index, Rule::SccacheWrapper { job_level: false });
-        }
-        for selector in invalid_mbx_linkers(&step.env) {
-            push(index, Rule::InvalidMbxLinker(selector));
-        }
-        let Some(run) = step.run.as_deref() else {
-            continue;
-        };
-        if run_has_sccache(run) {
-            push(index, Rule::SccacheWrapper { job_level: false });
-        }
-        if mentions_word(run, "prettier") {
-            push(index, Rule::PrettierFormatter);
-        }
-        if gitleaks_scan(run)
-            && (!run.contains("--ignore-gitleaks-allow") || diff_only_gitleaks(run))
-        {
-            push(index, Rule::GitleaksWithoutIgnoreAllow);
-        }
-    }
-    found
-}
-
-fn invalid_mbx_linkers(env: &[(String, Value)]) -> Vec<String> {
-    env.iter()
-        .filter(|(key, _)| key.eq_ignore_ascii_case("MBX_LINKER"))
-        .map(|(_, value)| env_text(value))
-        .filter(|selector| velnor_model::RustCiConfig::parse_linker(selector).is_none())
-        .collect()
-}
-
-fn job_runs_oxlint(job: &RenderedJob) -> bool {
-    job.steps.iter().any(|step| {
-        step.run.as_deref().is_some_and(|run| {
-            ["tsrs", "oxlint", "oxlint-tsgolint"]
-                .iter()
-                .any(|word| mentions_word(run, word))
-        })
-    })
-}
-
-fn env_has_sccache(env: &[(String, Value)]) -> bool {
-    env.iter().any(|(key, value)| {
-        let upper = key.to_ascii_uppercase();
-        (upper == "RUSTC_WRAPPER" || upper == "RUSTC_WORKSPACE_WRAPPER")
-            && is_sccache_value(&env_text(value))
-    })
-}
-
-fn run_has_sccache(run: &str) -> bool {
-    let lower = run.to_ascii_lowercase();
-    [
-        "rustc_wrapper=sccache",
-        "rustc_wrapper=\"sccache",
-        "rustc_wrapper='sccache",
-    ]
-    .iter()
-    .any(|needle| lower.contains(needle))
-}
-
-fn is_sccache_value(value: &str) -> bool {
-    value
-        .split_whitespace()
-        .next()
-        .and_then(|program| program.rsplit('/').next())
-        .is_some_and(|name| {
-            name.eq_ignore_ascii_case("sccache") || name.eq_ignore_ascii_case("sccache.exe")
-        })
-}
 
 fn env_text(value: &Value) -> String {
     match value {
@@ -121,49 +15,158 @@ fn env_text(value: &Value) -> String {
     }
 }
 
-fn env_value(env: &[(String, Value)], key: &str) -> Option<String> {
+fn env_strings(env: &[(String, Value)]) -> Vec<(String, String)> {
     env.iter()
-        .find(|(name, _)| name == key)
-        .map(|(_, value)| env_text(value))
+        .map(|(key, value)| (key.clone(), env_text(value)))
+        .collect()
 }
 
-fn mentions_word(command: &str, word: &str) -> bool {
-    command
-        .split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '/' | '.')))
-        .any(|token| {
-            token == word
-                || token
-                    .rsplit('/')
-                    .next()
-                    .is_some_and(|name| name == word || name.starts_with(&format!("{word}-")))
-        })
-}
-
-/// True when a gitleaks command asks for a diff-only scan (`--diff`, `--staged`,
-/// `--pre-commit`); `--diff-merges` is a git log option and does not count.
-fn diff_only_gitleaks(command: &str) -> bool {
-    command.split_whitespace().any(|token| {
-        let token = token.trim_matches(|c| c == '"' || c == '\'');
-        token == "--diff"
-            || token == "--staged"
-            || token == "--pre-commit"
-            || token.starts_with("--diff=")
+fn expected_env(bun_env: &[(String, String)]) -> Vec<(&'static str, String)> {
+    [
+        ("TSRS_FAST", "0"),
+        ("OXLINT_THREADS", "4"),
+        ("RAYON_NUM_THREADS", "4"),
+    ]
+    .into_iter()
+    .map(|(key, default)| {
+        let value = bun_env
+            .iter()
+            .find(|(name, _)| name == key)
+            .map_or_else(|| default.to_owned(), |(_, value)| value.clone());
+        (key, value)
     })
+    .collect()
 }
 
-/// True when a command actually runs a gitleaks scan, not `gitleaks version`.
-fn gitleaks_scan(command: &str) -> bool {
-    let mut tokens = command
-        .split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '/' | '.' | '=')))
-        .filter(|token| !token.is_empty());
-    while let Some(token) = tokens.next() {
-        if token == "gitleaks" || token.ends_with("/gitleaks") {
-            return tokens.next().is_some_and(|next| {
-                matches!(next, "git" | "dir" | "detect" | "protect" | "stdin")
-            });
+fn thread_cap(expected: &[(&'static str, String)]) -> u16 {
+    expected
+        .iter()
+        .find(|(key, _)| *key == "OXLINT_THREADS")
+        .and_then(|(_, value)| value.parse::<u16>().ok())
+        .filter(|cap| (1..=64).contains(cap))
+        .unwrap_or(4)
+}
+
+pub(super) fn soundness_violations(
+    job: &RenderedJob,
+    bun_env: &[(String, String)],
+) -> Vec<RuleViolation> {
+    let expected = expected_env(bun_env);
+    let cap = thread_cap(&expected);
+    let mut found = Vec::new();
+    let mut push = |step: usize, rule: Rule| {
+        let violation = RuleViolation {
+            job: job.id.clone(),
+            step,
+            rule,
+        };
+        if !found.contains(&violation) {
+            found.push(violation);
+        }
+    };
+    if job.timeout_minutes > 1440 || (job.timeout_minutes == 0 && !job.steps.is_empty()) {
+        push(0, Rule::TimeoutOutOfRange(job.timeout_minutes));
+    }
+    check_env(&mut push, 0, &env_strings(&job.env), true);
+    let job_env = env_strings(&job.env);
+    let job_runs_oxc = job
+        .steps
+        .iter()
+        .any(|step| step.run.as_deref().is_some_and(runs_oxc));
+    for (index, step) in job.steps.iter().enumerate() {
+        let step_env = env_strings(&step.env);
+        check_env(&mut push, index, &step_env, false);
+        let Some(run) = step.run.as_deref() else {
+            continue;
+        };
+        let base = merge_env(&job_env, &step_env);
+        let mut exported: Vec<(String, String)> = Vec::new();
+        let mut prettier = false;
+        let mut gitleaks = false;
+        for command in shell_commands(run) {
+            check_env(&mut push, index, &command.env, false);
+            let inline = merge_env(&exported, &command.env);
+            if argv_sets_sccache(&command.argv) {
+                push(index, Rule::SccacheWrapper { job_level: false });
+            }
+            let line = command.argv.join(" ");
+            if mentions_prettier(&line) {
+                prettier = true;
+            }
+            if job_runs_oxc && runs_oxc(&line) {
+                let effective = merge_env(&base, &inline);
+                for (key, wanted) in &expected {
+                    if env_get(&effective, key) != Some(wanted.as_str()) {
+                        push(
+                            index,
+                            Rule::MissingTsrsSoundness {
+                                key,
+                                expected: wanted.clone(),
+                            },
+                        );
+                    }
+                }
+                if let Some(threads) = oxc_threads_over_cap(&line, cap) {
+                    push(
+                        index,
+                        Rule::OxcThreadsExceedCap {
+                            value: threads,
+                            cap,
+                        },
+                    );
+                }
+            }
+            if command.exported {
+                exported = merge_env(&exported, &command.env);
+            }
+        }
+        if prettier {
+            push(index, Rule::PrettierFormatter);
+        }
+        if gitleaks_unhardened(run) {
+            gitleaks = true;
+        }
+        if gitleaks {
+            push(index, Rule::GitleaksWithoutIgnoreAllow);
         }
     }
-    false
+    found
+}
+
+fn check_env(
+    push: &mut impl FnMut(usize, Rule),
+    step: usize,
+    env: &[(String, String)],
+    job_level: bool,
+) {
+    if env_sets_sccache(env) {
+        push(step, Rule::SccacheWrapper { job_level });
+    }
+    for (key, value) in env {
+        if key.eq_ignore_ascii_case("MBX_LINKER")
+            && velnor_model::RustCiConfig::parse_linker(value).is_none()
+        {
+            push(step, Rule::InvalidMbxLinker(value.clone()));
+        }
+        if key.eq_ignore_ascii_case("TSRS_FAST") && truthy_value(value) {
+            push(
+                step,
+                Rule::MissingTsrsSoundness {
+                    key: "TSRS_FAST",
+                    expected: "0".to_owned(),
+                },
+            );
+        }
+        if key.eq_ignore_ascii_case("OXLINT_TSRS_FAST") && truthy_value(value) {
+            push(
+                step,
+                Rule::MissingTsrsSoundness {
+                    key: "OXLINT_TSRS_FAST",
+                    expected: "0".to_owned(),
+                },
+            );
+        }
+    }
 }
 
 #[cfg(test)]
@@ -194,6 +197,13 @@ mod soundness_tests {
                 .into_iter()
                 .map(|violation| violation.rule)
                 .collect(),
+        }
+    }
+
+    fn missing(key: &'static str, expected: &str) -> Rule {
+        Rule::MissingTsrsSoundness {
+            key,
+            expected: expected.to_owned(),
         }
     }
 
@@ -244,13 +254,13 @@ mod soundness_tests {
     #[test]
     fn oxlint_and_tsrs_jobs_need_the_thread_and_soundness_env() {
         let running = "bunx oxlint --threads=4 .";
-        let missing: Vec<Rule> = rules_of(job("j", vec![], running));
+        let missing_rules: Vec<Rule> = rules_of(job("j", vec![], running));
         assert_eq!(
-            missing,
+            missing_rules,
             vec![
-                Rule::MissingTsrsSoundness("TSRS_FAST"),
-                Rule::MissingTsrsSoundness("OXLINT_THREADS"),
-                Rule::MissingTsrsSoundness("RAYON_NUM_THREADS"),
+                missing("TSRS_FAST", "0"),
+                missing("OXLINT_THREADS", "4"),
+                missing("RAYON_NUM_THREADS", "4"),
             ]
         );
         let env = vec![

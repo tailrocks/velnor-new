@@ -80,18 +80,11 @@ pub struct RustCiConfig {
     pub cache_debug: CacheDebug,
     pub mbx_remote: MbxRemote,
     pub mbx: MbxMode,
-    /// The `[bun]` table with the `v30.0` soundness defaults.
     pub bun: BunConfig,
-    /// `linker`: a validated mbx 2.7.1 selector; `None` lets the renderer pick
-    /// `rust-lld` on Linux self-hosted pools.
     pub linker: Option<Linker>,
-    /// `gitleaks = "strict"`: the tree scan runs with `--ignore-gitleaks-allow`.
     pub gitleaks: GitleaksMode,
-    /// `concurrency_cancel_pr`: cancelling superseded PR runs is mandatory, so this is always true.
     pub concurrency_cancel_pr: bool,
-    /// Run `mbx prefetch` before Cargo when a remote `mbx-cache` is configured.
     pub mbx_prefetch: bool,
-    /// Pass `mbx`'s cgroup-aware scheduler settings to every mbx job.
     pub mbx_scheduler: bool,
     pub push_after_merge_group: PushAfterMergeGroup,
     pub cancel_superseded_push: crate::CancelSupersededPush,

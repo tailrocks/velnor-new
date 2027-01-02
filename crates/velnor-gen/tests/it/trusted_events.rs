@@ -14,18 +14,17 @@ pub(crate) struct Event {
     pub(crate) default_branch: Option<&'static str>,
     pub(crate) ref_protected: bool,
     pub(crate) fork_run: bool,
+    pub(crate) merge_group_head_ref: Option<&'static str>,
+    pub(crate) merge_group_head_sha: Option<&'static str>,
+    pub(crate) sha: Option<&'static str>,
 }
 
 pub(crate) const REPOSITORY_ID: &str = "1";
 const HEAD_SHA: &str = "1111111111111111111111111111111111111111";
 const MERGE_GROUP_HEAD_REF: &str =
-    "refs/heads/gh-readonly-queue/main/pr-7-1111111111111111111111111111111111111111";
+    "refs/heads/gh-readonly-queue/main/pr-7-2222222222222222222222222222222222222222";
 
 impl Event {
-    pub(crate) fn started_by_fork(&self) -> bool {
-        self.fork_run || matches!(self.head_repository, Some(FORK))
-    }
-
     pub(crate) const fn run_head_repository_id(&self) -> &'static str {
         if self.fork_run { "2" } else { REPOSITORY_ID }
     }
@@ -39,6 +38,9 @@ const fn event(name: &'static str, git_ref: &'static str) -> Event {
         default_branch: Some(DEFAULT_BRANCH),
         ref_protected: true,
         fork_run: false,
+        merge_group_head_ref: None,
+        merge_group_head_sha: None,
+        sha: None,
     }
 }
 
@@ -57,6 +59,9 @@ const fn bare(name: &'static str, git_ref: &'static str) -> Event {
         default_branch: None,
         ref_protected: true,
         fork_run: false,
+        merge_group_head_ref: None,
+        merge_group_head_sha: None,
+        sha: None,
     }
 }
 
@@ -75,6 +80,9 @@ const fn pull(name: &'static str, git_ref: &'static str, head: &'static str) -> 
         default_branch: Some(DEFAULT_BRANCH),
         ref_protected: true,
         fork_run: false,
+        merge_group_head_ref: None,
+        merge_group_head_sha: None,
+        sha: None,
     }
 }
 
@@ -119,6 +127,27 @@ pub(crate) fn events() -> Vec<(Event, &'static str)> {
             event("merge_group", MERGE_GROUP_HEAD_REF),
             NORMAL,
         ),
+        (
+            Event {
+                merge_group_head_ref: Some("refs/heads/feature"),
+                ..event("merge_group", "refs/heads/feature")
+            },
+            FORK_RUNNER,
+        ),
+        (
+            Event {
+                merge_group_head_ref: Some("refs/heads/gh-readonly-queue/main/pr-7-other"),
+                ..event("merge_group", MERGE_GROUP_HEAD_REF)
+            },
+            FORK_RUNNER,
+        ),
+        (
+            Event {
+                sha: Some("3333333333333333333333333333333333333333"),
+                ..event("merge_group", MERGE_GROUP_HEAD_REF)
+            },
+            FORK_RUNNER,
+        ),
         (event("workflow_run", "refs/heads/main"), NORMAL),
         (fork_run("workflow_run", "refs/heads/main"), FORK_RUNNER),
         (event("issue_comment", "refs/heads/main"), NORMAL),
@@ -136,12 +165,18 @@ pub(crate) fn runs_on(
         let text = |value: &str| Ok(Value::Str(value.to_owned()));
         match name {
             "github.event_name" => text(event.name),
-            "github.ref" | "github.event.merge_group.head_ref" => text(event.git_ref),
+            "github.ref" => text(event.git_ref),
+            "github.event.merge_group.head_ref" => {
+                text(event.merge_group_head_ref.unwrap_or(event.git_ref))
+            }
+            "github.event.merge_group.head_sha" => {
+                text(event.merge_group_head_sha.unwrap_or(HEAD_SHA))
+            }
             "github.ref_protected" => Ok(Value::Bool(event.ref_protected)),
             "github.repository" => text(REPOSITORY),
             "github.event.repository.id" => text(REPOSITORY_ID),
             "github.event.workflow_run.head_repository.id" => text(event.run_head_repository_id()),
-            "github.sha" => text(HEAD_SHA),
+            "github.sha" => text(event.sha.unwrap_or(HEAD_SHA)),
             "github.event.repository.default_branch" => Ok(event
                 .default_branch
                 .map_or(Value::Null, |branch| Value::Str(branch.to_owned()))),

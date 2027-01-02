@@ -16,7 +16,6 @@ fn save_condition(records_build: bool) -> Result<Option<String>, Box<dyn std::er
         StepKind::Cargo(CargoCommand::NextestRun {
             filter: FilterRef::All,
             ci_profile: false,
-            ci_default_filter: false,
         }),
         StepKind::Helper(HelperCommand::PlanFull),
     ])?;

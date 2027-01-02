@@ -1,9 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-//! The `v30.0` declarative keys: the `[bun]` raw table, `concurrency_cancel_pr`
-//! and the top-level `mbx` / `mbx_remote` aliases.
-
 use serde::Deserialize;
 use velnor_model::{MbxMode, MbxRemote, RustCiConfig};
 
@@ -81,7 +78,6 @@ pub(crate) fn take(raw: &mut crate::config::RawConfig) -> V30Input {
     }
 }
 
-/// Applies the declared `v30.0` keys over `defaults` already present in `config`.
 pub(crate) fn apply(raw: &V30Input, config: &mut RustCiConfig) -> Result<(), Reason> {
     config.concurrency_cancel_pr = concurrency_cancel_pr(raw.concurrency)?;
     if let Some(text) = raw.linker.as_deref() {

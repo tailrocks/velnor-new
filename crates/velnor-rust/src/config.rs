@@ -37,7 +37,6 @@ pub(crate) struct RawConfig {
     sparse_checkout: Option<bool>,
     cache_check_blocks: Option<bool>,
     cache_debug: Option<bool>,
-    pub(crate) cache: Option<crate::config_cache::RawCache>,
 
     ci: Option<crate::config_ci::RawCi>,
     runner: Option<String>,

@@ -185,6 +185,7 @@ mod lane_parallel_size;
 mod mbx_store;
 mod mise_binary_pin;
 mod mise_safety;
+mod repository_policy;
 mod resolve_links;
 mod rules_render;
 mod v30_config;

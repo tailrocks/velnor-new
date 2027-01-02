@@ -236,8 +236,8 @@ fn rust_ci_shapes() -> Vec<RustCi> {
         shape("lint-test", &["shape"], "shape = 'lint-test'\n"),
         shape(
             "mbx remote",
-            &["cache.mbx_remote"],
-            "[cache]\nmbx_remote = \"github-actions\"\n",
+            &["mbx_remote"],
+            "mbx_remote = \"github-actions\"\n",
         ),
         shape(
             "merge-group skip",

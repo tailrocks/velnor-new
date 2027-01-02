@@ -17,22 +17,15 @@ pub(crate) fn nextest_build(format: &str, path: &str) -> (String, String, Vec<(S
 pub(crate) fn nextest_run(
     scope: &str,
     filter: &FilterRef,
-    (ci_profile, ci_default_filter): (bool, bool),
+    ci_profile: bool,
     no_tests: &str,
     path: &str,
 ) -> (String, String, Vec<(String, Value)>) {
     let profile = if ci_profile { " --profile ci" } else { "" };
-    // V7: `[profile.ci]` with a `default-filter` is honored; the filter only applies to
-    // the `ci` profile, so every other profile still ignores it.
-    let ignore = if ci_profile && ci_default_filter {
-        ""
-    } else {
-        " --ignore-default-filter"
-    };
     (
         TEST_STEP.into(),
         format!(
-            "cargo-nextest nextest run{path} {scope}{profile} --no-fail-fast{ignore} --status-level pass -E \"{}\" --no-tests={no_tests}",
+            "cargo-nextest nextest run{path} {scope}{profile} --no-fail-fast --ignore-default-filter --status-level pass -E \"{}\" --no-tests={no_tests}",
             nextest_filter(filter)
         ),
         vec![],

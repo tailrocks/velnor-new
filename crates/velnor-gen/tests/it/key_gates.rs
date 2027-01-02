@@ -216,11 +216,12 @@ fn a_written_key_is_refused_one_release_below_its_row() -> Result<(), Box<dyn Er
             "0.1.81",
         ),
         (
-            "[cache]\nmbx_remote = \"github-actions\"\n",
-            "cache",
-            "0.1.88",
-            "0.1.87",
+            "mbx_remote = \"github-actions\"\n",
+            "mbx_remote",
+            "0.1.144",
+            "0.1.143",
         ),
+        ("mbx = \"off\"\n", "mbx", "0.1.144", "0.1.143"),
         (
             "mbx_shared_store = false\n",
             "mbx_shared_store",

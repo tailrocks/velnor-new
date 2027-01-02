@@ -88,7 +88,7 @@
   },
   {
     "mints": true,
-    "name": "rust-2",
+    "name": "rust",
     "shape": {
       "cache-mode": "write",
       "env": {
@@ -114,7 +114,7 @@
         "contents": "read",
         "pull-requests": "read"
       },
-      "runs-on": "${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'merge_group' || (contains(github.ref, 'gh-readonly-queue/') && endsWith(github.ref, github.sha))) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "runs-on": "${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'merge_group' || (startsWith(github.ref, 'refs/heads/gh-readonly-queue/') && github.ref == github.event.merge_group.head_ref && github.sha == github.event.merge_group.head_sha)) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
       "timeout-minutes": 30
     }
   },
@@ -612,13 +612,13 @@
   },
   {
     "mints": false,
-    "name": "secret-scale-set-2",
+    "name": "secret-scale-set",
     "shape": {
       "cache-mode": "read",
       "if": "${{ inputs.mode == 'secret' }}",
       "name": "Secret / Velnor Scale Set",
       "permissions": {},
-      "runs-on": "${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'merge_group' || (contains(github.ref, 'gh-readonly-queue/') && endsWith(github.ref, github.sha))) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "runs-on": "${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'merge_group' || (startsWith(github.ref, 'refs/heads/gh-readonly-queue/') && github.ref == github.event.merge_group.head_ref && github.sha == github.event.merge_group.head_sha)) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
       "timeout-minutes": 5
     }
   },

@@ -97,14 +97,6 @@ impl Expected {
         let root = Path::new(ROOT);
         let policy = read_toml(&root.join(".velnor/version-policy.toml"))?
             .ok_or("version-policy.toml is missing")?;
-        let action = ["exemptions", "mbx-action-release"];
-        let exempt_samples = policy_value(&policy, &[action[0], action[1], "samples"])?
-            .as_array()
-            .ok_or("exemptions.mbx-action-release.samples is not a list")?
-            .iter()
-            .filter_map(toml::Value::as_str)
-            .map(str::to_owned)
-            .collect();
         let mut samples = BTreeSet::new();
         for entry in std::fs::read_dir(root.join("generator/samples"))? {
             let name = entry?.file_name().to_string_lossy().into_owned();
@@ -119,8 +111,6 @@ impl Expected {
                 .to_owned(),
             owned_mbx: policy_str(&policy, &["exemptions", "owned-tool-bootstrap", "version"])?
                 .to_owned(),
-            exempt_mbx: policy_str(&policy, &[action[0], action[1], "version"])?.to_owned(),
-            exempt_samples,
             samples,
         })
     }

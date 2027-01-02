@@ -10,7 +10,7 @@ use crate::facts::TestResult;
 
 const RUN_GUARD: &str = "(github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id)";
 const PULL_REQUEST: &str = "!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository";
-const MERGE_GROUP: &str = "(github.event_name != 'merge_group' || (contains(github.ref, 'gh-readonly-queue/') && endsWith(github.ref, github.sha)))";
+const MERGE_GROUP: &str = "(github.event_name != 'merge_group' || (startsWith(github.ref, 'refs/heads/gh-readonly-queue/') && github.ref == github.event.merge_group.head_ref && github.sha == github.event.merge_group.head_sha))";
 const CALLING: &str = "[[workflow]]\nfile = \"leaf\"\nname = \"Leaf\"\nrunner = \"ubuntu-26.04-scale-set\"\n\n[[workflow.job]]\nid = \"build\"\ntimeout_minutes = 5\npermissions = { contents = \"read\" }\n\n[[workflow.job.step]]\nname = \"Step\"\nrun = \"echo ok\"\n\n[[workflow]]\nfile = \"after\"\nname = \"After\"\nrunner = \"ubuntu-26.04-scale-set\"\n\n[workflow.on.workflow_run]\nworkflows = [\"CI\"]\n\n[[workflow.job]]\nid = \"call\"\nuses = \"leaf\"\npermissions = { contents = \"read\" }\n";
 const AFTER: &str = "[[workflow]]\nfile = \"after\"\nname = \"After\"\nrunner = \"ubuntu-26.04-scale-set\"\n\n[workflow.on.workflow_run]\nworkflows = [\"CI\"]\n\n[[workflow.job]]\nid = \"a\"\ntimeout_minutes = 5\npermissions = { contents = \"read\" }\n\n[[workflow.job.step]]\nname = \"Step\"\nrun = \"echo ok\"\n";
 

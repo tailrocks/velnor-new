@@ -203,9 +203,6 @@ pub(crate) fn workflow(facts: &RepoFacts, jobs: Vec<Job>) -> WorkflowPlan {
     }
 }
 
-/// `rust-lld` maps every native link on a self-hosted Linux pool unless the
-/// config names a validated selector; nothing is selected for a GitHub-hosted
-/// pool.
 fn mbx_linker(facts: &RepoFacts) -> Option<String> {
     let config = &facts.config;
     let self_hosted = !config.hosted_runners.contains(&config.runner)

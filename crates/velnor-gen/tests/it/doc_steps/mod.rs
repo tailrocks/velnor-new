@@ -37,7 +37,6 @@ fn root(members: Vec<RustMember>) -> RustRoot {
         manifest: path("Cargo.toml"),
         target_dir: path("target"),
         nextest_ci_profile: false,
-            nextest_ci_default_filter: false,
         members,
         depends_on: Vec::new(),
         external_dependencies: Vec::new(),

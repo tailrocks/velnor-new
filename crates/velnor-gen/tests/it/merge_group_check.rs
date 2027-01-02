@@ -25,7 +25,6 @@ fn every_cargo_command_has_its_check_classification() {
             CargoCommand::NextestRun {
                 filter: FilterRef::All,
                 ci_profile: true,
-                ci_default_filter: false,
             },
             true,
         ),
@@ -35,7 +34,6 @@ fn every_cargo_command_has_its_check_classification() {
                 packages: vec![package()],
                 filter: FilterRef::All,
                 ci_profile: true,
-                ci_default_filter: false,
                 reports: false,
             },
             true,
@@ -71,7 +69,6 @@ fn every_cargo_command_has_its_check_classification() {
                 threads: None,
                 partition: None,
                 ci_profile: true,
-                ci_default_filter: false,
                 no_tests: velnor_model::NoTests::Pass,
             },
             true,

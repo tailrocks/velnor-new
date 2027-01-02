@@ -14,6 +14,13 @@ use crate::pinned_actions::{credential_rules, pin_rules};
 use velnor_model::CACHE_KEY_MAX_UNITS;
 
 pub fn check_rules(workflow: &RenderedWorkflow) -> Result<(), Vec<RuleViolation>> {
+    check_rules_with_env(workflow, &[])
+}
+
+pub(crate) fn check_rules_with_env(
+    workflow: &RenderedWorkflow,
+    bun_env: &[(String, String)],
+) -> Result<(), Vec<RuleViolation>> {
     let violations: Vec<RuleViolation> = private_sources_cycle(workflow)
         .into_iter()
         .chain(shared_job_names(workflow))
@@ -40,7 +47,7 @@ pub fn check_rules(workflow: &RenderedWorkflow) -> Result<(), Vec<RuleViolation>
                 .chain(secret_job_violations(job, holds_token))
                 .chain(shared_names(job))
                 .chain(unparsable_twins(job))
-                .chain(soundness_violations(job))
+                .chain(soundness_violations(job, bun_env))
         }))
         .collect();
     if violations.is_empty() {

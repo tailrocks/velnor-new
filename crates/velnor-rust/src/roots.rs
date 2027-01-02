@@ -169,7 +169,6 @@ fn root(
         manifest: manifest.clone(),
         target_dir: target_dir(view, manifest)?,
         nextest_ci_profile: nextest_ci_profile(view, manifest),
-        nextest_ci_default_filter: nextest_ci_default_filter(view, manifest),
         members,
         depends_on: depends_on.into_iter().collect(),
         external_dependencies: external_dependencies.into_iter().collect(),
@@ -186,38 +185,6 @@ fn nextest_ci_profile(view: &RepoView, manifest: &RepoPath) -> bool {
                 .and_then(|profiles| profiles.get("ci"))
                 .is_some()
         })
-}
-
-/// True when `[profile.ci]` declares a `default-filter`, directly or through the
-/// `inherits` chain it reaches. The test step then honors it instead of passing
-/// `--ignore-default-filter` (V7).
-fn nextest_ci_default_filter(view: &RepoView, manifest: &RepoPath) -> bool {
-    let Some(config) = view
-        .files
-        .get(&manifest.sibling(&NEXTEST_CONFIG))
-        .and_then(|bytes| table(bytes).ok())
-    else {
-        return false;
-    };
-    let Some(profiles) = config.get("profile").and_then(toml::Value::as_table) else {
-        return false;
-    };
-    let mut name = "ci";
-    let mut seen: Vec<&str> = Vec::new();
-    while !seen.contains(&name) {
-        seen.push(name);
-        let Some(profile) = profiles.get(name).and_then(toml::Value::as_table) else {
-            return false;
-        };
-        if profile.contains_key("default-filter") {
-            return true;
-        }
-        name = profile
-            .get("inherits")
-            .and_then(toml::Value::as_str)
-            .unwrap_or("default");
-    }
-    false
 }
 
 const CARGO_CONFIGS: &[&str] = &[".cargo/config.toml", ".cargo/config"];

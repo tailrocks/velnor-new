@@ -15,7 +15,7 @@ use super::job_authority_routed::{
 use crate::facts::TestResult;
 use crate::trusted_events::REPOSITORY;
 
-const OLD_FENCE: &str = "(github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'merge_group' || (contains(github.ref, 'gh-readonly-queue/') && endsWith(github.ref, github.sha)))";
+const OLD_FENCE: &str = "(github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'merge_group' || (startsWith(github.ref, 'refs/heads/gh-readonly-queue/') && github.ref == github.event.merge_group.head_ref && github.sha == github.event.merge_group.head_sha))";
 
 fn old_fence(runner: &str) -> String {
     format!("${{{{ {OLD_FENCE} && '{runner}' || 'ubuntu-26.04' }}}}")

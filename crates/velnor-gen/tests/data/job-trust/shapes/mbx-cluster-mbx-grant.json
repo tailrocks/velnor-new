@@ -21,12 +21,12 @@
       },
       {
         "continue-on-error": true,
-        "name": "Install velnor-ci 0.1.135",
+        "name": "Install velnor-ci 0.1.144",
         "uses": "tailrocks/velnor-new/actions/setup-velnor@150a9385a2e235b6675f8705c330343e7fc86328",
         "with": {
           "sha256-linux-arm64": "15e9f6c83eea5ced8cd539d1700c2cb02340ade7dbc3fef30495d07961f907c8",
           "sha256-linux-x64": "77f19787120d310b4481ab4c67f45200abaa58f2b80ea6d665289c2ad048a582",
-          "version": "0.1.135"
+          "version": "0.1.144"
         }
       },
       {

@@ -138,14 +138,10 @@ fn cargo_command(
             crate::cargo_features::clippy_features(cargo, features)
         }
         CargoCommand::NextestBuild => nextest_build(nextest, &path),
-        CargoCommand::NextestRun {
-            filter,
-            ci_profile,
-            ci_default_filter,
-        } => nextest_run(
+        CargoCommand::NextestRun { filter, ci_profile } => nextest_run(
             &format!("--workspace --locked{nextest}"),
             filter,
-            (*ci_profile, *ci_default_filter),
+            *ci_profile,
             NO_TESTS_PASS,
             &path,
         ),
@@ -153,14 +149,8 @@ fn cargo_command(
             features,
             filter,
             ci_profile,
-            ci_default_filter,
             ..
-        } => crate::cargo_features::nextest_features(
-            nextest,
-            features,
-            filter,
-            (*ci_profile, *ci_default_filter),
-        ),
+        } => crate::cargo_features::nextest_features(nextest, features, filter, *ci_profile),
         CargoCommand::LaneGuard {
             features,
             filter,
@@ -174,12 +164,11 @@ fn cargo_command(
             threads,
             partition,
             ci_profile,
-            ci_default_filter,
             no_tests,
         } => nextest_run(
             &archive_scope(file, *threads, *partition),
             filter,
-            (*ci_profile, *ci_default_filter),
+            *ci_profile,
             no_tests.flag(),
             &path,
         ),

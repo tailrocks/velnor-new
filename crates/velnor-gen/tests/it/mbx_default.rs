@@ -10,7 +10,7 @@ use crate::pipeline::{pin_helper, view, workflow};
 use crate::yaml_tree::document;
 
 pub(crate) const STORE: &str = "MBX_CACHE_DIR=$RUNNER_TEMP/mbx";
-pub(crate) const OPT_OUT: &[u8] = b"[cache]\nmbx = false\n";
+pub(crate) const OPT_OUT: &[u8] = b"mbx = \"off\"\n";
 pub(crate) const NO_LAYOUT: &str =
     "[tools]\nrust = \"1.99.1\"\n\"aqua:nextest-rs/nextest/cargo-nextest\" = \"0.9.151\"\n";
 pub(crate) const PIN: &str = "mr-boxington = \"v1.30.0\"\n";
@@ -137,7 +137,7 @@ fn a_folded_policy_does_not_widen_the_mbx_store_of_the_rust_job() -> TestResult 
 
 #[test]
 fn the_opt_out_renders_no_mbx_store_and_needs_no_mbx_layout() -> TestResult {
-    let repo = with_mise(pinned(Some(OPT_OUT), "0.1.109")?, NO_LAYOUT)?;
+    let repo = with_mise(pinned(Some(OPT_OUT), "0.1.144")?, NO_LAYOUT)?;
     let text = workflow(&repo)?;
     assert!(!text.contains("MBX_CACHE_DIR"));
     assert!(!text.contains("mr-boxington"));
@@ -147,7 +147,7 @@ fn the_opt_out_renders_no_mbx_store_and_needs_no_mbx_layout() -> TestResult {
 
 #[test]
 fn the_opt_out_is_named_as_a_check_that_does_less() -> TestResult {
-    let repo = with_mise(pinned(Some(OPT_OUT), "0.1.109")?, NO_LAYOUT)?;
+    let repo = with_mise(pinned(Some(OPT_OUT), "0.1.144")?, NO_LAYOUT)?;
     let weakenings: Vec<String> = detect(&repo)?
         .weakenings
         .iter()
@@ -155,7 +155,7 @@ fn the_opt_out_is_named_as_a_check_that_does_less() -> TestResult {
         .collect();
     assert_eq!(weakenings.len(), 1, "{weakenings:?}");
     assert!(
-        weakenings[0].starts_with(".velnor/rust-ci.toml: cache.mbx = false"),
+        weakenings[0].starts_with(".velnor/rust-ci.toml: mbx = \"off\""),
         "{weakenings:?}"
     );
     let standard = detect(&pinned(None, "0.1.88")?)?;
@@ -249,7 +249,7 @@ fn assert_refused((mise, hidden, missing): Refusal) -> TestResult {
         ("split", DetectError::MbxConfigSplit(split)) => {
             assert_eq!(split.first.as_str(), "mise.toml", "{text}");
             assert_eq!(split.second.as_str(), ".mise.toml", "{text}");
-            assert!(text.contains("mbx = false"), "{text}");
+            assert!(text.contains("mbx = \"off\""), "{text}");
             return Ok(());
         }
         ("wrapper", DetectError::MbxLayout(layout)) => {
@@ -288,7 +288,7 @@ fn assert_refused((mise, hidden, missing): Refusal) -> TestResult {
         }
         _ => return Err(format!("{missing}: {error}").into()),
     }
-    assert!(text.contains("mbx = false"), "{text}");
+    assert!(text.contains("mbx = \"off\""), "{text}");
     Ok(())
 }
 
@@ -346,12 +346,12 @@ fn a_shared_store_follows_the_private_store_and_a_remote_cache_keeps_its_own_wir
             true,
         ),
         (
-            &b"[cache]\nmbx_remote = \"github-actions\"\n"[..],
+            &b"mbx_remote = \"github-actions\"\n"[..],
             "jdx/mr-boxington-action@",
-            false,
+            true,
         ),
     ] {
-        let text = workflow(&pinned(Some(config), "0.1.88")?)?;
+        let text = workflow(&pinned(Some(config), "0.1.144")?)?;
         assert!(text.contains(wired), "{wired}");
         assert_eq!(text.contains(STORE), private, "{wired}");
     }
@@ -361,30 +361,30 @@ fn a_shared_store_follows_the_private_store_and_a_remote_cache_keeps_its_own_wir
 #[test]
 fn turning_mbx_off_next_to_a_shared_store_or_a_remote_cache_is_refused() -> TestResult {
     for config in [
-        &b"mbx_shared_store = true\n[cache]\nmbx = false\n"[..],
-        b"[cache]\nmbx = false\nmbx_remote = \"github-actions\"\n",
+        &b"mbx_shared_store = true\nmbx = \"off\"\n"[..],
+        b"mbx = \"off\"\nmbx_remote = \"github-actions\"\n",
     ] {
-        let error = expected_files(&pinned(Some(config), "0.1.109")?)
+        let error = expected_files(&pinned(Some(config), "0.1.144")?)
             .err()
             .ok_or("accepted")?;
-        assert!(error.to_string().contains("cache.mbx = false"), "{error}");
+        assert!(error.to_string().contains("mbx = \"off\""), "{error}");
     }
     Ok(())
 }
 
 #[test]
 fn the_mbx_key_needs_a_helper_that_reads_it_and_the_default_needs_nothing() -> TestResult {
-    for config in [OPT_OUT, b"[cache]\nmbx = true\n"] {
-        let old = with_mise(pinned(Some(config), "0.1.88")?, NO_LAYOUT)?;
+    for config in [OPT_OUT, b"mbx = \"required\"\n"] {
+        let old = with_mise(pinned(Some(config), "0.1.143")?, NO_LAYOUT)?;
         assert!(matches!(
             expected_files(&old).err(),
             Some(GenerateError::ConfigKeyHelperTooOld {
-                key: "cache.mbx",
-                first: (0, 1, 109),
+                key: "mbx",
+                first: (0, 1, 144),
                 ..
             })
         ));
-        let mut current = pinned(Some(config), "0.1.109")?;
+        let mut current = pinned(Some(config), "0.1.144")?;
         if config == OPT_OUT {
             current = with_mise(current, NO_LAYOUT)?;
         }
