@@ -2,11 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod checks;
+mod gitleaks;
 
-pub use checks::{
-    gitleaks_argv_unhardened, gitleaks_unhardened, mentions_prettier, mentions_word,
-    oxc_threads_over_cap, runs_oxc,
-};
+pub use checks::{mentions_prettier, mentions_word, oxc_threads_over_cap, runs_oxc};
+pub use gitleaks::{gitleaks_argv_unhardened, gitleaks_unhardened};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ShellCommand {
@@ -38,6 +37,21 @@ fn flush(out: &mut Vec<Piece>, token: &mut String, start: &mut Option<usize>, en
     }
 }
 
+fn escaped_newline(characters: &[(usize, char)], index: usize) -> Option<usize> {
+    match characters.get(index + 1).map(|(_, character)| *character) {
+        Some('\n') => Some(2),
+        Some('\r') if characters.get(index + 2).map(|(_, character)| *character) == Some('\n') => {
+            Some(3)
+        }
+        _ => None,
+    }
+}
+
+fn escaped_character(characters: &[(usize, char)], index: usize) -> Option<(usize, char)> {
+    let &(next_byte, next) = characters.get(index + 1)?;
+    Some((next_byte + next.len_utf8(), next))
+}
+
 fn pieces(input: &str) -> Vec<Piece> {
     let characters: Vec<(usize, char)> = input.char_indices().collect();
     let mut out = Vec::new();
@@ -49,15 +63,18 @@ fn pieces(input: &str) -> Vec<Piece> {
     while index < characters.len() {
         let (byte, character) = characters[index];
         if let Some(active) = quote {
-            if character == '\\'
-                && active == '"'
-                && let Some(&(next_byte, next)) = characters.get(index + 1)
-            {
-                token.push(next);
-                start.get_or_insert(byte);
-                end = next_byte + next.len_utf8();
-                index += 2;
-                continue;
+            if character == '\\' && active == '"' {
+                if let Some(skip) = escaped_newline(&characters, index) {
+                    index += skip;
+                    continue;
+                }
+                if let Some((next_end, next)) = escaped_character(&characters, index) {
+                    token.push(next);
+                    start.get_or_insert(byte);
+                    end = next_end;
+                    index += 2;
+                    continue;
+                }
             }
             if character == active {
                 quote = None;
@@ -80,10 +97,12 @@ fn pieces(input: &str) -> Vec<Piece> {
                 index += 1;
             }
             '\\' => {
-                if let Some(&(next_byte, next)) = characters.get(index + 1) {
+                if let Some(skip) = escaped_newline(&characters, index) {
+                    index += skip;
+                } else if let Some((next_end, next)) = escaped_character(&characters, index) {
                     token.push(next);
                     start.get_or_insert(byte);
-                    end = next_byte + next.len_utf8();
+                    end = next_end;
                     index += 2;
                 } else {
                     index += 1;

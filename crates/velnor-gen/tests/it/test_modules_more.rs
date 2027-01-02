@@ -178,6 +178,7 @@ mod setup_action_swap;
 mod setup_action_tool_cache;
 mod shared_runs;
 mod shared_sources;
+mod shell_commands;
 mod single_fetch;
 mod skip_push;
 mod skip_push_policy;

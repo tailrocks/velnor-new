@@ -157,6 +157,25 @@ fn oxc_threads_are_validated_against_the_configured_cap() -> TestResult {
 }
 
 #[test]
+fn backslash_continued_oxc_env_and_oxlint_workflows_are_checked() -> TestResult {
+    let exported = "jobs:\n  lint:\n    timeout-minutes: 10\n    steps:\n      - run: |\n          export TSRS_FAST=0 \\\n            OXLINT_THREADS=4 \\\n            RAYON_NUM_THREADS=4\n          bunx oxlint --threads=4 .\n";
+    accepted(&[(".github/workflows/ci.yml", exported)])
+        .map_err(|error| format!("exported: {error}"))?;
+    let inline = "jobs:\n  lint:\n    timeout-minutes: 10\n    steps:\n      - run: |\n          TSRS_FAST=0 \\\n            OXLINT_THREADS=4 \\\n            RAYON_NUM_THREADS=4 \\\n            bunx oxlint --threads=4 .\n";
+    accepted(&[(".github/workflows/ci.yml", inline)])
+        .map_err(|error| format!("inline: {error}"))?;
+    let missing_export = "jobs:\n  lint:\n    timeout-minutes: 10\n    steps:\n      - run: |\n          export TSRS_FAST=0 \\\n            OXLINT_THREADS=4\n          bunx oxlint --threads=4 .\n";
+    let error = refused(&[(".github/workflows/ci.yml", missing_export)])
+        .map_err(|error| format!("missing_export: {error}"))?;
+    assert!(error.contains("RAYON_NUM_THREADS"), "missing_export: {error}");
+    let missing_inline = "jobs:\n  lint:\n    timeout-minutes: 10\n    steps:\n      - run: |\n          TSRS_FAST=0 \\\n            OXLINT_THREADS=4 \\\n            bunx oxlint --threads=4 .\n";
+    let error = refused(&[(".github/workflows/ci.yml", missing_inline)])
+        .map_err(|error| format!("missing_inline: {error}"))?;
+    assert!(error.contains("RAYON_NUM_THREADS"), "missing_inline: {error}");
+    Ok(())
+}
+
+#[test]
 fn mbx_linker_default_and_oxlint_parity_are_refused() -> TestResult {
     let old = "[env]\nMBX_LINKER_DEFAULT = \"mold\"\n";
     assert!(refused(&[("mise.toml", old)])?.contains("MBX_LINKER"));

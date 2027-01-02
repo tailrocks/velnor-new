@@ -77,6 +77,10 @@ fn hk_pkl_wrapped_gitleaks_scans_are_refused() -> TestResult {
         "A=1 gitleaks git .",
         "env A=1 gitleaks git .",
         "sh -c \\\"gitleaks dir .\\\"",
+        "bash -c 'mise exec -- gitleaks git .'",
+        "zsh -c 'gitleaks dir .'",
+        "mise exec -- bash -c 'gitleaks git .'",
+        "su -c 'gitleaks git .'",
     ] {
         let content = declaration(command);
         match hk_refusal("hk-wrapped", &content) {
@@ -144,6 +148,94 @@ fn workflow_wrapped_gitleaks_scans_are_refused() -> TestResult {
     ] {
         let workflow = workflow_run(run);
         accepted(&[(".github/workflows/ci.yml", &workflow)])?;
+    }
+    Ok(())
+}
+
+#[test]
+fn workflow_gitleaks_arguments_and_wrapped_benign_commands_are_accepted() -> TestResult {
+    for run in [
+        "curl --fail --location --silent --show-error https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz --output /tmp/gitleaks.tar.gz",
+        "gh release download v8.30.1 --repo gitleaks/gitleaks --pattern gitleaks_8.30.1_linux_x64.tar.gz --dir /tmp/gitleaks-bin",
+        "curl -fsSL -o /usr/local/bin/gitleaks https://github.com/gitleaks/gitleaks/releases/latest/download/gitleaks",
+        "git clone --depth 1 https://github.com/gitleaks/gitleaks.git /tmp/gitleaks-src",
+        "gh api repos/gitleaks/gitleaks/releases/latest",
+        "tar -xzf /tmp/gitleaks_8.30.1_linux_x64.tar.gz -C /tmp/gitleaks-bin",
+        "cat /etc/gitleaks/config.toml",
+        "ls /var/lib/gitleaks/cache",
+        "echo https://github.com/gitleaks/gitleaks/releases/latest",
+        "bash -c 'curl --fail --location https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz --output /tmp/gitleaks.tar.gz'",
+        "mise exec -- gh release download v8.30.1 --repo gitleaks/gitleaks --pattern gitleaks_8.30.1_linux_x64.tar.gz --dir /tmp/gitleaks-bin",
+        "gh release download v8.30.1 --repo=gitleaks/gitleaks --pattern=gitleaks_8.30.1_linux_x64.tar.gz --dir=/tmp/gitleaks-bin",
+        "mise install gitleaks@8.30.1",
+    ] {
+        let workflow = workflow_run(run);
+        accepted(&[(".github/workflows/ci.yml", &workflow)])
+            .map_err(|error| format!("{run}: {error}"))?;
+    }
+    hk_accepted(
+        "hk-download",
+        &declaration(
+            "curl --fail --location https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz --output /tmp/gitleaks.tar.gz",
+        ),
+    )?;
+    Ok(())
+}
+
+#[test]
+fn workflow_nested_gitleaks_scripts_and_wrappers_are_refused() -> TestResult {
+    for run in [
+        "zsh -c 'gitleaks git .'",
+        "dash -c 'gitleaks git .'",
+        "sh -lc 'gitleaks git .'",
+        "bash -c 'mise exec -- gitleaks git .'",
+        "sudo -u git bash -c 'gitleaks git .'",
+        "bash -c 'bash -c \"gitleaks git .\"'",
+        "timeout 30 gitleaks git .",
+        "xargs gitleaks git .",
+        "su -c 'gitleaks git .'",
+        "watch gitleaks git .",
+        "find . -exec gitleaks git . \\;",
+        "/usr/bin/gitleaks git .",
+        "mise x -- gitleaks git .",
+        "env -S 'gitleaks git .'",
+        "sudo env -S 'gitleaks git .'",
+        "flock /tmp/lock gitleaks git .",
+        "trap 'gitleaks git .' EXIT",
+        "docker run zricethezav/gitleaks git .",
+        "fish -c 'gitleaks git .'",
+        "pwsh -Command 'gitleaks git .'",
+        "python -c 'import os; os.system(\"gitleaks git .\")'",
+        "sudo -uroot gitleaks git .",
+        "sudo -uubuntu gitleaks git .",
+        "timeout -k1s 30 gitleaks git .",
+        "xargs -Ibin gitleaks git .",
+        "sudo -B gitleaks git .",
+        "sudo --user root gitleaks git .",
+        "parallel -j 4 gitleaks git . ::: .",
+        "parallel --jobs 4 gitleaks git . ::: .",
+        "stdbuf --output L gitleaks git .",
+        "mise -E prod exec -- gitleaks git .",
+        "bash -c -e 'gitleaks git .'",
+        "bash -c -- 'gitleaks git .'",
+        "sh -cu -c 'gitleaks git .'",
+        "mise exec -c 'gitleaks git .'",
+        "mise x --command 'gitleaks git .'",
+        "mise x --command='gitleaks git .'",
+        "env -C /tmp gitleaks git .",
+        "env --chdir /tmp gitleaks git .",
+        "env -S 'sh -c' 'gitleaks git .'",
+        "sudo env -S 'sh -c' 'gitleaks git .'",
+        "( gitleaks git . )",
+        "true & gitleaks git .",
+        "foo |& gitleaks git .",
+        "case foo in foo) gitleaks git . ;; esac",
+        "watch -x bash -c 'gitleaks git .'",
+    ] {
+        let workflow = workflow_run(run);
+        let error = refused(&[(".github/workflows/ci.yml", &workflow)])
+            .map_err(|error| format!("{run}: {error}"))?;
+        assert!(error.contains("gitleaks"), "{run}: {error}");
     }
     Ok(())
 }
