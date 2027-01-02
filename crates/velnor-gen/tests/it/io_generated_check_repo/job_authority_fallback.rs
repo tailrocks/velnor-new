@@ -15,7 +15,7 @@ use super::job_authority_routed::{
 use crate::facts::TestResult;
 use crate::trusted_events::REPOSITORY;
 
-const OLD_FENCE: &str = "(github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository)";
+const OLD_FENCE: &str = "(github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'merge_group' || (startsWith(github.ref, 'refs/heads/gh-readonly-queue/') && github.ref == github.event.merge_group.head_ref && github.sha == github.event.merge_group.head_sha))";
 
 fn old_fence(runner: &str) -> String {
     format!("${{{{ {OLD_FENCE} && '{runner}' || 'ubuntu-26.04' }}}}")
@@ -204,7 +204,10 @@ fn byte_identical_for_a_workflow_the_job_authority_file_does_not_list() -> TestR
     for path in [CI, ROUTED] {
         for (id, job) in jobs_of(&with, path)? {
             let label = job["runs-on"].as_str().unwrap_or("");
-            assert!(!label.contains("merge_group"), "{path} job {id}: {label}");
+            assert!(
+                label == old_fence(MAC) || label == HOSTED,
+                "{path} job {id}: {label}"
+            );
         }
     }
     Ok(())

@@ -124,6 +124,9 @@ fn event(name: &'static str, head: Option<&'static str>) -> Event {
         default_branch: Some("main"),
         ref_protected: true,
         fork_run: false,
+        merge_group_head_ref: None,
+        merge_group_head_sha: None,
+        sha: None,
     }
 }
 

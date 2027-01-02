@@ -3,41 +3,80 @@
 
 use crate::declared_fixture::{TestResult, job, rendered_file};
 use crate::yaml_tree::Node;
+use velnor_test_support::gh_expr::{Value, evaluate};
 
-pub(crate) const FENCE: &str = "(github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository)";
+pub(crate) const FENCE: &str = "(github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'merge_group' || (startsWith(github.ref, 'refs/heads/gh-readonly-queue/') && github.ref == github.event.merge_group.head_ref && github.sha == github.event.merge_group.head_sha))";
 
 const LOCAL: &str = "./.github/workflows/hand-written.yml";
 const PINNED: &str =
     "tailrocks/velnor-new/.github/workflows/x.yml@0123456789abcdef0123456789abcdef01234567";
+const HEAD_SHA: &str = "1111111111111111111111111111111111111111";
+const BASE_SHA: &str = "2222222222222222222222222222222222222222";
+const QUEUE_REF: &str =
+    "refs/heads/gh-readonly-queue/main/pr-7-2222222222222222222222222222222222222222";
 
 /// The fence, as the only condition of a call job, or its first conjunct.
 pub(crate) fn fence_expression() -> String {
     format!("${{{{ {FENCE} }}}}")
 }
 
-/// Evaluates the fence for an event: the same condition GitHub evaluates for the job.
-fn fence_allows(event_name: &str, head_repository: &str, repository: &str) -> bool {
-    let is_pull_request = event_name.starts_with("pull_request");
-    let same = head_repository == repository;
-    let substituted = FENCE
-        .split_once(" && ")
-        .map_or(FENCE, |(_, pull_request)| pull_request)
-        .replace(
-            "startsWith(github.event_name, 'pull_request')",
-            &is_pull_request.to_string(),
-        )
-        .replace(
-            "github.event.pull_request.head.repo.full_name == github.repository",
-            &same.to_string(),
-        );
-    substituted
-        .trim_matches(|c| c == '(' || c == ')')
-        .split("||")
-        .any(|term| match term.trim() {
-            "true" | "!false" => true,
-            "false" | "!true" => false,
-            other => unreachable!("{other}"),
-        })
+struct Event<'a> {
+    name: &'a str,
+    git_ref: &'a str,
+    sha: &'a str,
+    merge_head_ref: Option<&'a str>,
+    merge_head_sha: Option<&'a str>,
+    head_repository: Option<&'a str>,
+    repository: &'a str,
+}
+
+impl<'a> Event<'a> {
+    fn new(name: &'a str) -> Self {
+        Self {
+            name,
+            git_ref: "refs/heads/main",
+            sha: HEAD_SHA,
+            merge_head_ref: None,
+            merge_head_sha: None,
+            head_repository: None,
+            repository: "a/b",
+        }
+    }
+
+    fn merge_group(self) -> Self {
+        Self {
+            name: "merge_group",
+            git_ref: QUEUE_REF,
+            merge_head_ref: Some(QUEUE_REF),
+            merge_head_sha: Some(HEAD_SHA),
+            ..self
+        }
+    }
+}
+
+fn fence_allows(event: &Event<'_>) -> bool {
+    let resolve = |name: &str| -> Result<Value, String> {
+        let text = |value: &str| Ok(Value::Str(value.to_owned()));
+        match name {
+            "github.event_name" => text(event.name),
+            "github.ref" => text(event.git_ref),
+            "github.sha" => text(event.sha),
+            "github.repository" => text(event.repository),
+            "github.event.repository.id" => text("1"),
+            "github.event.workflow_run.head_repository.id" => text("2"),
+            "github.event.pull_request.head.repo.full_name" => Ok(event
+                .head_repository
+                .map_or(Value::Null, |head| Value::Str(head.to_owned()))),
+            "github.event.merge_group.head_ref" => Ok(event
+                .merge_head_ref
+                .map_or(Value::Null, |value| Value::Str(value.to_owned()))),
+            "github.event.merge_group.head_sha" => Ok(event
+                .merge_head_sha
+                .map_or(Value::Null, |value| Value::Str(value.to_owned()))),
+            other => Err(format!("unknown context {other}")),
+        }
+    };
+    evaluate(&fence_expression(), &resolve).is_ok_and(|value| value.truthy())
 }
 
 /// A callable workflow with one call job of each callee kind, one with an `if`, and a declared leaf.
@@ -49,15 +88,46 @@ fn config(on: &str) -> String {
 
 #[test]
 fn the_fence_lets_a_same_repository_event_through_and_stops_a_fork_pull_request() {
-    for event in ["push", "workflow_dispatch", "schedule", "merge_group"] {
-        assert!(fence_allows(event, "", "a/b"), "{event}");
+    for name in ["push", "workflow_dispatch", "schedule"] {
+        assert!(fence_allows(&Event::new(name)), "{name}");
     }
-    for event in ["pull_request", "pull_request_target"] {
-        assert!(fence_allows(event, "a/b", "a/b"), "{event}");
-        assert!(!fence_allows(event, "fork/b", "a/b"), "{event}");
+    assert!(!QUEUE_REF.ends_with(HEAD_SHA));
+    assert!(QUEUE_REF.ends_with(BASE_SHA));
+    assert!(fence_allows(&Event::new("push").merge_group()));
+    let fork_group = Event {
+        git_ref: "refs/heads/feature",
+        merge_head_ref: Some("refs/heads/feature"),
+        ..Event::new("push").merge_group()
+    };
+    assert!(!fence_allows(&fork_group));
+    let wrong_head = Event {
+        merge_head_ref: Some("refs/heads/gh-readonly-queue/main/pr-7-other"),
+        ..Event::new("push").merge_group()
+    };
+    assert!(!fence_allows(&wrong_head));
+    let wrong_sha = Event {
+        sha: "3333333333333333333333333333333333333333",
+        ..Event::new("push").merge_group()
+    };
+    assert!(!fence_allows(&wrong_sha));
+    for name in ["pull_request", "pull_request_target"] {
         assert!(
-            !fence_allows(event, "", "a/b"),
-            "{event} from a deleted fork"
+            fence_allows(&Event {
+                head_repository: Some("a/b"),
+                ..Event::new(name)
+            }),
+            "{name}"
+        );
+        assert!(
+            !fence_allows(&Event {
+                head_repository: Some("fork/b"),
+                ..Event::new(name)
+            }),
+            "{name}"
+        );
+        assert!(
+            !fence_allows(&Event::new(name)),
+            "{name} from a deleted fork"
         );
     }
 }

@@ -56,7 +56,7 @@ reusable workflow in a job that holds a write permission is a violation of the w
 A `services.*.image` or `container.image` is code that runs before the first step, so it is repository code unless
 it is pinned by `@sha256:` digest, has no expression and equals a row of `images.txt` (see "Images and the release mint").
 
-The generated `mbx-grant` job of `[cache] mbx_remote = "cluster"` is the one other
+The generated `mbx-grant` job of `mbx_remote = "cluster"` is the one other
 holder of `id-token: write`. A render rule, `IdTokenJobRunsOnlyTheGrant`, refuses any
 generated job with that scope that has a step other than the setup action (with the
 launcher steps it expands to) and the `velnor-ci mbx-grant` step. The job runs on a

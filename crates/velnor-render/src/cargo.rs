@@ -2,14 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::{
-    BUILD_TESTS_STEP, CargoCommand, FilterRef, Job, LINT_STEP, LaneFeatures, RepoPath, StepKind,
-    TEST_STEP, TargetKind, TargetName, WorkflowPlan,
+    CargoCommand, Job, LINT_STEP, LaneFeatures, RepoPath, StepKind, TargetKind, TargetName,
+    WorkflowPlan,
 };
 
 use crate::cargo_features::NO_TESTS_PASS;
 use crate::cargo_path::{manifest_flag, nextest_archive, test_target};
 pub(crate) use crate::cargo_target::{hoist_target_dir, target_dir_env};
 use crate::gate::CACHE_DEBUG_ON;
+use crate::nextest::{archive_scope, nextest_build, nextest_run};
 use crate::rules::{RenderedStep, Value};
 use crate::steps::{RUN, RUN_DOCTESTS};
 
@@ -131,11 +132,7 @@ fn cargo_command(
     let (cargo, nextest) = (cargo.as_str(), nextest.as_str());
     let path = manifest_flag(manifest);
     match command {
-        CargoCommand::FmtCheck => (
-            "Format".into(),
-            format!("cargo-fmt{path} --all --check"),
-            vec![],
-        ),
+        CargoCommand::FmtCheck => unit("Format", format!("cargo-fmt{path} --all --check")),
         CargoCommand::Clippy { extra } => clippy(cargo, extra, &path),
         CargoCommand::ClippyFeatures { features } => {
             crate::cargo_features::clippy_features(cargo, features)
@@ -169,14 +166,7 @@ fn cargo_command(
             ci_profile,
             no_tests,
         } => nextest_run(
-            &format!(
-                "--archive-file '{}' --extract-to . --extract-overwrite --workspace-remap .{}{}",
-                file.as_str().replace('\'', "'\\''"),
-                threads.map_or_else(String::new, |count| format!(" --test-threads {count}")),
-                partition.map_or_else(String::new, |(index, count)| format!(
-                    " --partition hash:{index}/{count}"
-                ))
-            ),
+            &archive_scope(file, *threads, *partition),
             filter,
             *ci_profile,
             no_tests.flag(),
@@ -189,43 +179,42 @@ fn cargo_command(
             kind,
             features,
         } => test_target(cargo, package, target, *kind, features, &path),
-        CargoCommand::Doctest => (
-            "Doctests".into(),
+        CargoCommand::Doctest => unit(
+            "Doctests",
             format!("cargo test{path} --doc --workspace --locked{cargo}"),
-            vec![],
         ),
-        CargoCommand::Doc => (
-            "Documentation".into(),
+        CargoCommand::Doc => unit(
+            "Documentation",
             format!(
                 "cargo doc{path} --workspace --no-deps --locked --config 'build.rustdocflags=[\"-D\",\"warnings\"]'{cargo}"
             ),
-            vec![],
         ),
         CargoCommand::DocFeatures { features } => {
             crate::cargo_features::doc_features(cargo, features)
         }
-        CargoCommand::CheckAlone { package } => (
+        CargoCommand::CheckAlone { package } => unit(
             format!("Check {package} alone"),
             format!("cargo check{path} -p {package} --locked{cargo}"),
-            vec![],
         ),
-        CargoCommand::BuildBinary { package, binary } => (
+        CargoCommand::BuildBinary { package, binary } => unit(
             format!("Build {package}"),
             format!("cargo build{path} -p {package} --bin {binary} --locked{cargo}"),
-            vec![],
         ),
-        CargoCommand::BuildAll => (
-            "Build every target".into(),
+        CargoCommand::BuildAll => unit(
+            "Build every target",
             format!("cargo build{path} --workspace --all-targets --locked{cargo}"),
-            vec![],
         ),
         CargoCommand::Deny {
             manifest,
             config,
             checks,
         } => crate::lint_steps::deny(manifest, config.as_ref(), checks.as_deref()),
-        CargoCommand::Machete => ("Unused dependencies".into(), "cargo machete".into(), vec![]),
+        CargoCommand::Machete => unit("Unused dependencies", "cargo machete".to_owned()),
     }
+}
+
+fn unit(name: impl Into<String>, run: String) -> (String, String, Vec<(String, Value)>) {
+    (name.into(), run, Vec::new())
 }
 
 fn inventory_prefix(command: &CargoCommand, audit: bool) -> &'static str {
@@ -291,68 +280,6 @@ pub(crate) fn cache_debug_env() -> (String, Value) {
             "${{{{ {CACHE_DEBUG_ON} && '{FINGERPRINT_LOG}' || '' }}}}"
         )),
     )
-}
-
-fn nextest_build(format: &str, path: &str) -> (String, String, Vec<(String, Value)>) {
-    (
-        BUILD_TESTS_STEP.into(),
-        format!(
-            "cargo-nextest nextest run{path} --workspace --locked{format} --ignore-default-filter --no-run"
-        ),
-        vec![],
-    )
-}
-
-pub(crate) fn nextest_run(
-    scope: &str,
-    filter: &FilterRef,
-    ci_profile: bool,
-    no_tests: &str,
-    path: &str,
-) -> (String, String, Vec<(String, Value)>) {
-    let profile = if ci_profile { " --profile ci" } else { "" };
-    (
-        TEST_STEP.into(),
-        format!(
-            "cargo-nextest nextest run{path} {scope}{profile} --no-fail-fast --ignore-default-filter --status-level pass -E \"{}\" --no-tests={no_tests}",
-            nextest_filter(filter)
-        ),
-        vec![],
-    )
-}
-
-fn nextest_filter(filter: &FilterRef) -> String {
-    match filter {
-        FilterRef::All => "$TEST_FILTER".to_owned(),
-        FilterRef::AllExcept(binaries) => without_binaries("($TEST_FILTER)".to_owned(), binaries),
-        FilterRef::Expr { expr, except } => crate::cargo_features::expr(expr, except),
-        FilterRef::Excluding { base, lanes } => {
-            lanes.iter().fold(nextest_filter(base), |text, lane| {
-                format!("({text}) and not ({lane})")
-            })
-        }
-        FilterRef::Group {
-            include,
-            exclude,
-            except,
-        } => {
-            let selected = include
-                .iter()
-                .fold("($TEST_FILTER)".to_owned(), |text, expr| {
-                    format!("({text} and ({expr}))")
-                });
-            let owned = exclude
-                .iter()
-                .fold(selected, |text, expr| format!("({text} and not ({expr}))"));
-            without_binaries(owned, except)
-        }
-    }
-}
-
-pub(crate) fn without_binaries(base: String, binaries: &[String]) -> String {
-    binaries
-        .iter()
-        .fold(base, |text, id| format!("{text} - binary_id(={id})"))
 }
 
 pub(crate) fn lane_flags(features: &LaneFeatures) -> String {

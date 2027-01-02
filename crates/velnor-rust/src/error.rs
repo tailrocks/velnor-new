@@ -8,6 +8,11 @@ use velnor_model::{Os, PathGlob, RepoPath};
 use crate::config::CONFIG_PATH;
 use crate::lock::LockError;
 
+mod config;
+mod lane;
+mod reason;
+mod test_groups;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DetectError {
     Invalid { path: RepoPath, reason: Reason },

@@ -11,7 +11,7 @@ const SCALE_SET: &str = "ubuntu-26.04-scale-set";
 
 fn fenced(scale_set: &str, fork: &str) -> String {
     format!(
-        "${{{{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && '{scale_set}' || '{fork}' }}}}"
+        "${{{{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'merge_group' || (startsWith(github.ref, 'refs/heads/gh-readonly-queue/') && github.ref == github.event.merge_group.head_ref && github.sha == github.event.merge_group.head_sha)) && '{scale_set}' || '{fork}' }}}}"
     )
 }
 

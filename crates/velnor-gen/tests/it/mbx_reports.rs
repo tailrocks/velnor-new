@@ -39,7 +39,7 @@ fn every_compiling_job_asks_the_new_helper_for_one_mbx_report_per_cargo_session(
 #[test]
 fn an_older_helper_or_a_job_without_mbx_gets_no_report_switch() -> TestResult {
     assert!(!workflow(&pinned(None, "0.1.110")?)?.contains(SWITCH));
-    let off = with_mise(pinned(Some(OPT_OUT), "0.1.111")?, NO_LAYOUT)?;
+    let off = with_mise(pinned(Some(OPT_OUT), "0.1.144")?, NO_LAYOUT)?;
     assert!(!workflow(&off)?.contains(SWITCH));
     Ok(())
 }

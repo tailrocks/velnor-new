@@ -3,20 +3,22 @@
 
 use std::fmt;
 
-use velnor_model::CACHE_KEY_MAX_UNITS;
-
 use crate::pinned_actions::{
     ACTIONS_CACHE, ATTEST_BUILD_PROVENANCE, DOCKER_BUILD_PUSH, DOCKER_LOGIN, DOCKER_SETUP_BUILDX,
     GITHUB_SCRIPT, MR_BOXINGTON,
 };
 
 mod check;
+#[cfg(test)]
+mod check_tests;
 mod id_token;
 mod model;
 mod secrets;
+mod soundness;
 mod uniqueness;
 
 pub use check::check_rules;
+pub(crate) use check::check_rules_with_env;
 pub(crate) use check::holds_app_token;
 pub(crate) use id_token::check as check_id_token_jobs;
 pub use model::{
@@ -106,6 +108,21 @@ pub enum Rule {
     IdTokenJobRunsOnlyTheGrant,
     DuplicateJobId(String),
     DuplicateArtifactName(String),
+    SccacheWrapper {
+        job_level: bool,
+    },
+    PrettierFormatter,
+    MissingTsrsSoundness {
+        key: &'static str,
+        expected: String,
+    },
+    OxcThreadsExceedCap {
+        value: u64,
+        cap: u16,
+    },
+    GitleaksWithoutIgnoreAllow,
+    InvalidMbxLinker(String),
+    TimeoutOutOfRange(u16),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -123,6 +140,8 @@ impl fmt::Display for RuleViolation {
         write!(f, "job {} step {}: ", self.job, self.step + 1)?;
         if let Some(message) = crate::rule_messages::secret_job(&self.rule)
             .or_else(|| crate::rule_messages::step_detail(&self.rule))
+            .or_else(|| crate::rule_messages::v30(&self.rule))
+            .or_else(|| crate::rule_messages::size(&self.rule))
         {
             return f.write_str(&message);
         }
@@ -184,23 +203,18 @@ impl fmt::Display for RuleViolation {
             | Rule::DuplicateArtifactName(_)
             | Rule::PrivateSourcesCycle(_)
             | Rule::NeedsCycle(_)
-            | Rule::LintReadsDownloadWithoutAudit => Ok(()),
-            Rule::CacheKeyTooLong(length) => write!(
-                f,
-                "a cache key can be {length} UTF-16 code units long at run time, and actions/cache allows at most {CACHE_KEY_MAX_UNITS}; shorten the job id or the root directory name"
-            ),
-            Rule::EnvTooLong(length) => write!(
-                f,
-                "an env value can expand to {length} UTF-8 bytes, and the limit is {MAX_ENV_CHARACTERS}; the required gate's needs JSON includes every dependency's outputs, so reduce the Cargo roots or package outputs"
-            ),
-            Rule::ExpressionTooLong(length) => write!(
-                f,
-                "an env value joins its expressions into one of {length} characters, and GitHub fails a step whose expression is over {MAX_EXPRESSION_CHARACTERS}; shorten it or pass a list without per-entry expressions"
-            ),
-            Rule::ConditionTooLong(length) => write!(
-                f,
-                "an if condition is {length} characters, and GitHub fails a step whose expression is over {MAX_EXPRESSION_CHARACTERS}; narrow the gate or read the selection from fewer places"
-            ),
+            | Rule::LintReadsDownloadWithoutAudit
+            | Rule::TimeoutOutOfRange(_)
+            | Rule::SccacheWrapper { .. }
+            | Rule::PrettierFormatter
+            | Rule::MissingTsrsSoundness { .. }
+            | Rule::OxcThreadsExceedCap { .. }
+            | Rule::GitleaksWithoutIgnoreAllow
+            | Rule::InvalidMbxLinker(_)
+            | Rule::CacheKeyTooLong(_)
+            | Rule::EnvTooLong(_)
+            | Rule::ExpressionTooLong(_)
+            | Rule::ConditionTooLong(_) => Ok(()),
             Rule::ImageBoundary(why) => f.write_str(why),
             Rule::ReusableStepNameShared(name) => write!(
                 f,

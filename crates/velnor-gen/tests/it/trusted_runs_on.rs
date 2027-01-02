@@ -11,7 +11,7 @@ use crate::facts::TestResult;
 use crate::rules::plan;
 use crate::trusted_events::{FORK_RUNNER, NORMAL, TRUSTED, events, runs_on};
 
-const FENCE: &str = "(github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository)";
+const FENCE: &str = "(github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'merge_group' || (startsWith(github.ref, 'refs/heads/gh-readonly-queue/') && github.ref == github.event.merge_group.head_ref && github.sha == github.event.merge_group.head_sha))";
 
 fn rendered(job: RenderedJob) -> Result<String, Box<dyn std::error::Error>> {
     let workflow = RenderedWorkflow {

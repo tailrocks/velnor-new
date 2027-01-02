@@ -58,6 +58,11 @@ pub(crate) fn matrix_runner(
                 "job {id} runs on matrix.{axis} = {value:?}, which is not declared in runner_labels; declare it `true` (GitHub-hosted) or `false` (self-hosted)"
             ));
         };
+        if hosted && velnor_model::HostedRunners::is_self_hosted_scale_set(value) {
+            return refuse(format!(
+                "job {id} declares runner_labels[{value:?}] = true, but {value} is a self-hosted scale-set label; scale-set pools are never open to fork pull requests"
+            ));
+        }
         labels.push((
             runner_label_of(&format!("job {id}"), value, runners)?,
             hosted,

@@ -12,18 +12,30 @@ use crate::os::Os;
 use crate::plan::cron::CronExpr;
 use crate::policy_table::PolicyTable;
 pub use crate::public_sources::{GitRepository, PublicSources};
-use crate::runner_refusal::RUNNER_X64;
 use crate::shape::Shape;
 use crate::test_lane::TestLane;
 
 mod default;
 mod labels;
+mod linker;
+mod private;
+mod v30;
+
+#[expect(unreachable_pub, reason = "reachable through RustCiConfig fields")]
+pub use linker::Linker;
+pub use private::{CratesMirror, PrivateHandoff, PrivateSources};
+#[expect(unreachable_pub, reason = "reachable through RustCiConfig fields")]
+pub use v30::{BunConfig, GitleaksMode};
 
 pub use crate::setup_phase::SetupPhase;
 use crate::test_group::TestGroup;
 use crate::trusted::TrustedRunners;
 pub use labels::{CheckoutScope, SelfHostedPools};
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent boolean configuration keys on the repository config"
+)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RustCiConfig {
     pub runner: RunnerLabel,
@@ -68,6 +80,12 @@ pub struct RustCiConfig {
     pub cache_debug: CacheDebug,
     pub mbx_remote: MbxRemote,
     pub mbx: MbxMode,
+    pub bun: BunConfig,
+    pub linker: Option<Linker>,
+    pub gitleaks: GitleaksMode,
+    pub concurrency_cancel_pr: bool,
+    pub mbx_prefetch: bool,
+    pub mbx_scheduler: bool,
     pub push_after_merge_group: PushAfterMergeGroup,
     pub cancel_superseded_push: crate::CancelSupersededPush,
     pub reuse_pr_verdict: ReusePrVerdict,
@@ -337,51 +355,4 @@ pub enum CiDebugInfo {
 pub struct InputRule {
     pub glob: PathGlob,
     pub packages: Vec<PackageName>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CratesMirror {
-    pub runner: RunnerLabel,
-    pub registry: String,
-    pub cainfo: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PrivateSources {
-    pub app_id: String,
-    pub private_key: String,
-    pub environment: Option<String>,
-    pub signing_public_key: Option<String>,
-    pub owner: String,
-    pub repositories: Vec<String>,
-    pub runner: Option<RunnerLabel>,
-    pub hold: Option<bool>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PrivateHandoff<'a> {
-    pub environment: &'a str,
-    pub signing_public_key: &'a str,
-}
-
-impl PrivateSources {
-    #[must_use]
-    pub fn handoff(&self) -> Option<PrivateHandoff<'_>> {
-        Some(PrivateHandoff {
-            environment: self.environment.as_deref()?,
-            signing_public_key: self.signing_public_key.as_deref()?,
-        })
-    }
-
-    #[must_use]
-    pub fn producer_runner(&self) -> RunnerLabel {
-        self.runner
-            .clone()
-            .unwrap_or(RunnerLabel::from_static(RUNNER_X64))
-    }
-
-    #[must_use]
-    pub fn requires_hosted_default_runner(&self) -> bool {
-        self.handoff().is_some() && self.runner.is_none()
-    }
 }

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::secrets::secret_job_violations;
+use super::soundness::soundness_violations;
 use super::uniqueness::{duplicate_artifact_names, duplicate_job_ids, shared_job_names};
 use super::{
     ALLOWED_ACTIONS, APP_TOKEN_ACTION, FORBIDDEN_SYMBOLS, FORBIDDEN_WORDS, MAX_ENV_CHARACTERS,
@@ -13,6 +14,13 @@ use crate::pinned_actions::{credential_rules, pin_rules};
 use velnor_model::CACHE_KEY_MAX_UNITS;
 
 pub fn check_rules(workflow: &RenderedWorkflow) -> Result<(), Vec<RuleViolation>> {
+    check_rules_with_env(workflow, &[])
+}
+
+pub(crate) fn check_rules_with_env(
+    workflow: &RenderedWorkflow,
+    bun_env: &[(String, String)],
+) -> Result<(), Vec<RuleViolation>> {
     let violations: Vec<RuleViolation> = private_sources_cycle(workflow)
         .into_iter()
         .chain(shared_job_names(workflow))
@@ -39,6 +47,7 @@ pub fn check_rules(workflow: &RenderedWorkflow) -> Result<(), Vec<RuleViolation>
                 .chain(secret_job_violations(job, holds_token))
                 .chain(shared_names(job))
                 .chain(unparsable_twins(job))
+                .chain(soundness_violations(job, bun_env))
         }))
         .collect();
     if violations.is_empty() {
@@ -282,118 +291,5 @@ fn action_rules(uses: &str, rules: &mut Vec<Rule>) {
         pin_rules(action, reference, rules);
     } else {
         rules.push(Rule::ActionNotPinned(uses.to_owned()));
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn workflow(relay_needs_recipient: bool) -> RenderedWorkflow {
-        let recipient = |id: &str| RenderedJob {
-            id: id.to_owned(),
-            steps: vec![RenderedStep {
-                id: Some(crate::private_handoff::KEY_STEP.to_owned()),
-                ..RenderedStep::generated()
-            }],
-            ..RenderedJob::default()
-        };
-        let relay = RenderedJob {
-            id: "relay".to_owned(),
-            needs: relay_needs_recipient
-                .then(|| "recipient-one".to_owned())
-                .into_iter()
-                .collect(),
-            ..RenderedJob::default()
-        };
-        let producer = RenderedJob {
-            id: velnor_model::PRIVATE_SOURCES_JOB.to_string(),
-            needs: vec!["relay".to_owned()],
-            ..RenderedJob::default()
-        };
-        RenderedWorkflow {
-            jobs: vec![
-                producer,
-                relay,
-                recipient("recipient-one"),
-                recipient("recipient-two"),
-            ],
-        }
-    }
-
-    #[test]
-    fn private_sources_cycle_names_the_recipient_dependency_path() {
-        let Err(violations) = check_rules(&workflow(true)) else {
-            unreachable!("a producer that needs a recipient must be refused")
-        };
-
-        assert!(violations.iter().any(|violation| {
-            violation.job == velnor_model::PRIVATE_SOURCES_JOB_NAME
-                && violation.rule
-                    == Rule::PrivateSourcesCycle(vec![
-                        velnor_model::PRIVATE_SOURCES_JOB_NAME.to_owned(),
-                        "relay".to_owned(),
-                        "recipient-one".to_owned(),
-                    ])
-        }));
-    }
-
-    #[test]
-    fn private_sources_without_a_recipient_dependency_passes() {
-        let violations = check_rules(&workflow(false)).err().unwrap_or_default();
-        assert!(
-            !violations
-                .iter()
-                .any(|violation| matches!(violation.rule, Rule::PrivateSourcesCycle(_))),
-            "{violations:?}"
-        );
-    }
-
-    #[test]
-    fn duplicate_job_ids_and_artifact_names_are_refused() {
-        let job = |id: &str, art: &str| RenderedJob {
-            id: id.to_owned(),
-            steps: vec![RenderedStep {
-                name: format!("Upload {art}"),
-                uses: Some(crate::steps::UPLOAD_ARTIFACT.to_owned()),
-                with: vec![("name".to_owned(), Value::Text(art.to_owned()))],
-                ..RenderedStep::generated()
-            }],
-            ..RenderedJob::default()
-        };
-        let distinct = RenderedWorkflow {
-            jobs: vec![job("build-one", "art-one"), job("build-two", "art-two")],
-        };
-        assert_eq!(check_rules(&distinct), Ok(()));
-
-        let dup = RenderedWorkflow {
-            jobs: vec![
-                job("build-one", "shared-art"),
-                job("build-one", "shared-art"),
-            ],
-        };
-        let Err(violations) = check_rules(&dup) else {
-            unreachable!("duplicate job id and artifact name must be refused");
-        };
-        assert!(
-            violations
-                .iter()
-                .any(|violation| violation.rule == Rule::DuplicateJobId("build-one".to_owned()))
-        );
-        assert!(violations.iter().any(|violation| {
-            violation.rule == Rule::DuplicateArtifactName("shared-art".to_owned())
-        }));
-
-        let case_dup = RenderedWorkflow {
-            jobs: vec![job("build-App", "art-a"), job("build-app", "art-b")],
-        };
-        let Err(case_violations) = check_rules(&case_dup) else {
-            unreachable!("case-insensitive duplicate job id must be refused");
-        };
-        assert!(
-            case_violations
-                .iter()
-                .any(|violation| violation.rule == Rule::DuplicateJobId("build-app".to_owned()))
-        );
     }
 }

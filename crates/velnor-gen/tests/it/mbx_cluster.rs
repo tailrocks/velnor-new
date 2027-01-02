@@ -17,11 +17,11 @@ use crate::pipeline::{pin_helper, view, workflow};
 use crate::pr_ci_sim::{pull, simulate, state};
 use crate::yaml_tree::document;
 
-const ON: &[u8] = b"[cache]\nmbx_remote = \"cluster\"\n";
+const ON: &[u8] = b"mbx_remote = \"cluster\"\n";
 const GRANT: &str = "mbx-grant";
 const REDEEM: &str = "Use the cluster mbx cache";
 const LAUNCHER: &str = "Install the released helper launcher";
-const FIRST: &str = "0.1.135";
+const FIRST: &str = "0.1.144";
 const SHAPES: [&str; 2] = ["", "shape = 'groups'\n"];
 const GIT_LOCK: &[u8] = b"version = 4\n\n[[package]]\nname = \"shared-lib\"\nversion = \"0.1.0\"\nsource = \"git+https://github.com/example/shared-lib?branch=main#0123456789abcdef\"\n";
 
@@ -140,7 +140,7 @@ fn the_grant_job_is_hosted_has_no_checkout_and_runs_only_the_setup_and_the_grant
                 .collect::<Vec<_>>(),
             [
                 "Resolve released helper tools",
-                "Install velnor-ci 0.1.135",
+                "Install velnor-ci 0.1.144",
                 LAUNCHER,
                 "Request the mbx cache ticket",
             ],
@@ -318,40 +318,40 @@ fn the_workflow_decides_no_mode_and_names_no_branch() -> TestResult {
 }
 
 #[test]
-fn a_helper_older_than_the_value_refuses_it_and_still_accepts_the_other_value() {
-    let error = generated(Some(ON), "0.1.128").expect_err("an old helper and cluster");
-    assert!(
-        matches!(
-            error.downcast_ref::<GenerateError>(),
-            Some(GenerateError::ConfigKeyHelperTooOld {
-                key: "cache.mbx_remote",
-                value: Some("cluster"),
-                first: (0, 1, 135),
-                ..
-            })
-        ),
-        "{error:?}"
-    );
-    assert!(generated(Some(ON), FIRST).is_ok());
-    let other = b"[cache]\nmbx_remote = \"github-actions\"\n";
-    assert!(generated(Some(other), "0.1.128").is_ok());
+fn a_helper_older_than_the_key_refuses_it_and_the_first_helper_accepts_both_values() {
+    for value in [ON, b"mbx_remote = \"github-actions\"\n".as_slice()] {
+        let error = generated(Some(value), "0.1.143").expect_err("an old helper and mbx_remote");
+        assert!(
+            matches!(
+                error.downcast_ref::<GenerateError>(),
+                Some(GenerateError::ConfigKeyHelperTooOld {
+                    key: "mbx_remote",
+                    value: None,
+                    first: (0, 1, 144),
+                    ..
+                })
+            ),
+            "{error:?}"
+        );
+        assert!(generated(Some(value), FIRST).is_ok());
+    }
 }
 
 #[test]
 fn cluster_conflicts_with_mbx_off_and_each_is_accepted_alone() {
-    let both = b"[cache]\nmbx_remote = \"cluster\"\nmbx = false\n";
+    let both = b"mbx_remote = \"cluster\"\nmbx = \"off\"\n";
     let error = generated(Some(both), FIRST).expect_err("cluster with mbx off");
     assert!(
         matches!(
             error.downcast_ref::<GenerateError>(),
             Some(GenerateError::Detect(DetectError::Invalid {
-                reason: Reason::MbxOffConflict("cache.mbx_remote"),
+                reason: Reason::MbxOffConflict("mbx_remote"),
                 ..
             }))
         ),
         "{error:?}"
     );
-    assert!(generated(Some(b"[cache]\nmbx = false\n"), FIRST).is_ok());
+    assert!(generated(Some(b"mbx = \"off\"\n"), FIRST).is_ok());
     assert!(generated(Some(ON), FIRST).is_ok());
 }
 
@@ -359,13 +359,13 @@ fn cluster_conflicts_with_mbx_off_and_each_is_accepted_alone() {
 fn a_private_dependency_refuses_cluster_as_it_refuses_github_actions() -> TestResult {
     for (config, helper) in [
         (ON, FIRST),
-        (b"[cache]\nmbx_remote = \"github-actions\"\n".as_slice(), "0.1.88"),
+        (b"mbx_remote = \"github-actions\"\n".as_slice(), FIRST),
     ] {
         let mut repo = view(&["Cargo.toml"], Some(config))?;
         pin_helper(&mut repo, helper)?;
         repo.files.insert(RepoPath::new("Cargo.lock")?, GIT_LOCK.to_vec());
         let text = workflow(&repo).expect_err("private sources and the remote cache").to_string();
-        assert!(text.contains("cache.mbx_remote") && text.contains("shared-lib"), "{text}");
+        assert!(text.contains("mbx_remote") && text.contains("shared-lib"), "{text}");
     }
     Ok(())
 }

@@ -19,7 +19,9 @@ mod check;
 mod error;
 mod identity;
 mod pin;
+mod policy;
 pub use identity::repository_name;
+pub use policy::check as check_repository_policy;
 mod read;
 mod recorded;
 mod ruleset;
@@ -178,6 +180,22 @@ fn suggest(path: &Path) -> Exit {
     }
 }
 
+fn policy_view(view: &RepoView, expected: &BTreeMap<RepoPath, String>) -> RepoView {
+    let mut view = view.clone();
+    for (path, content) in expected {
+        let name = path.as_str();
+        let generated = name.strip_prefix(".github/workflows/").is_some_and(|file| {
+            std::path::Path::new(file).extension().is_some_and(|ext| {
+                ext.eq_ignore_ascii_case("yml") || ext.eq_ignore_ascii_case("yaml")
+            })
+        });
+        if generated {
+            view.files.insert(path.clone(), content.as_bytes().to_vec());
+        }
+    }
+    view
+}
+
 fn execute(cli: &Cli) -> Result<(Vec<Drift>, Option<JobAuthorityIdentity>), Error> {
     let root = toplevel(&cli.root)?;
     if let Command::Check { verify_release } = &cli.command {
@@ -195,6 +213,7 @@ fn execute(cli: &Cli) -> Result<(Vec<Drift>, Option<JobAuthorityIdentity>), Erro
     let (expected, drifts) =
         plan_generate(&view, &workflows, engine_configured, &mut std::io::stderr())
             .map_err(Error::Generate)?;
+    policy::check(&root, &policy_view(&view, &expected))?;
     if cli.command == Command::Generate {
         for note in notes(&view).map_err(Error::Generate)? {
             eprintln!("velnor-gen: note: {note}");

@@ -77,9 +77,9 @@ fn release_build_jobs_never_auto_install_outside_the_lock() -> TestResult {
 #[test]
 fn a_release_without_a_consuming_job_needs_no_build_tool_pins() -> TestResult {
     let mut view = release_view(&[APP], Some(""))?;
-    pin_at_least(&mut view, "0.1.109")?;
+    pin_at_least(&mut view, "0.1.144")?;
     edit(&mut view, ".velnor/rust-ci.toml", |text| {
-        format!("{text}\n[cache]\nmbx = false\n")
+        format!("{text}\nmbx = \"off\"\n")
     })?;
     edit(&mut view, "mise.toml", |_| {
         "[tools]\n\"aqua:nextest-rs/nextest/cargo-nextest\" = \"0.9.151\"\n\"aqua:release-plz/release-plz\" = \"0.4.3\"\n".to_owned()

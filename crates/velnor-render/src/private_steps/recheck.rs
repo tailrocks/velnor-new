@@ -106,6 +106,7 @@ mod tests {
         let workflow = RenderedWorkflow {
             jobs: vec![RenderedJob {
                 id: "job".to_owned(),
+                timeout_minutes: 30,
                 steps,
                 ..RenderedJob::default()
             }],

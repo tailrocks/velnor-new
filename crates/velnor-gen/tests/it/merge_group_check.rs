@@ -39,15 +39,11 @@ fn every_cargo_command_has_its_check_classification() {
             true,
         ),
         (
-            CargoCommand::ClippyFeatures {
-                features: LaneFeatures::default(),
-            },
+            CargoCommand::ClippyFeatures { features: LaneFeatures::default() },
             true,
         ),
         (
-            CargoCommand::DocFeatures {
-                features: LaneFeatures::default(),
-            },
+            CargoCommand::DocFeatures { features: LaneFeatures::default() },
             true,
         ),
         (

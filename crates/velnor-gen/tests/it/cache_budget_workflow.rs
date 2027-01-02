@@ -106,11 +106,11 @@ fn scheduled_budget_runs_after_writers_even_when_a_sibling_or_all_saves_are_skip
 #[test]
 fn a_repository_without_cache_writers_still_budgets_existing_caches() -> TestResult {
     for bytes in [0_u64, 8_000_000_000] {
-        for version in ["0.1.109"] {
+        for version in ["0.1.144"] {
             let mut repo = crate::base_save::pinned(
                 version,
                 &format!(
-                    "full_run = \"off\"\ncache_budget_bytes = {bytes}\n[cache]\nmbx = false\n"
+                    "full_run = \"off\"\ncache_budget_bytes = {bytes}\nmbx = \"off\"\n"
                 ),
             )?;
             repo.files
@@ -136,13 +136,7 @@ fn a_repository_without_cache_writers_still_budgets_existing_caches() -> TestRes
                 .iter()
                 .find(|(id, _)| id == "rust-trim")
                 .ok_or("no cache budget job when no cache writers exist")?;
-            for absent in [
-                "    needs:",
-                "cache trim",
-                "checkout",
-                "cargo ",
-                "download-artifact",
-            ] {
+            for absent in ["cache trim", "checkout", "cargo "] {
                 assert!(!trim.contains(absent), "{absent}: {trim}");
             }
             assert!(

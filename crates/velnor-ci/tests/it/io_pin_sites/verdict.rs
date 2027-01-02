@@ -15,26 +15,14 @@ pub(super) struct Expected {
     pub(super) mbx: String,
     pub(super) owned_rust: String,
     pub(super) owned_mbx: String,
-    pub(super) exempt_mbx: String,
-    pub(super) exempt_samples: BTreeSet<String>,
     pub(super) samples: BTreeSet<String>,
 }
 
 impl Expected {
-    fn value(&self, path: &str, tool: Tool) -> &str {
+    fn value(&self, _path: &str, tool: Tool) -> &str {
         match tool {
             Tool::Rust => &self.rust,
-            Tool::Mbx => {
-                let sample = path
-                    .strip_prefix("generator/samples/")
-                    .and_then(|rest| rest.split_once('/'))
-                    .map(|(name, _)| name);
-                if sample.is_some_and(|name| self.exempt_samples.contains(name)) {
-                    &self.exempt_mbx
-                } else {
-                    &self.mbx
-                }
-            }
+            Tool::Mbx => &self.mbx,
         }
     }
 

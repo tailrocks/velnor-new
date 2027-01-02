@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 use velnor_model::helper_gates::{
-    BUDGET_MODES_HELPER, BUDGET_REQUIRED_CHECK_HELPER, BUDGET_STEP_HELPER,
+    BUDGET_MODES_HELPER, BUDGET_REQUIRED_CHECK_HELPER, BUDGET_STEP_HELPER, MBX_REMOTE_ACTION_HELPER,
 };
 
 use velnor_model::{
@@ -162,6 +162,10 @@ pub(crate) fn triggers(facts: &RepoFacts, jobs: &[Job]) -> Triggers {
 }
 
 pub(crate) fn workflow(facts: &RepoFacts, jobs: Vec<Job>) -> WorkflowPlan {
+    let v30 = facts
+        .helper
+        .as_ref()
+        .is_some_and(|helper| helper.version().at_least(MBX_REMOTE_ACTION_HELPER));
     WorkflowPlan {
         name: WORKFLOW_NAME.to_owned(),
         triggers: triggers(facts, &jobs),
@@ -177,8 +181,34 @@ pub(crate) fn workflow(facts: &RepoFacts, jobs: Vec<Job>) -> WorkflowPlan {
         hosted_runners: facts.config.hosted_runners.clone(),
         trusted_runners: facts.config.trusted_runners.clone(),
         routing: velnor_model::Routing::default(),
+        mbx_linker: v30.then(|| mbx_linker(facts)).flatten(),
+        mbx_prefetch: v30
+            && facts.config.mbx_prefetch
+            && facts.config.mbx.routed()
+            && facts.config.mbx_remote != velnor_model::MbxRemote::Off,
+        mbx_scheduler: v30 && facts.config.mbx_scheduler,
+        bun_env: facts
+            .config
+            .bun
+            .ci_env()
+            .into_iter()
+            .map(|(key, value)| (key.to_owned(), value))
+            .collect(),
+        bun_test_parallel: v30.then_some(facts.config.bun.test_parallel),
         jobs,
     }
+}
+
+fn mbx_linker(facts: &RepoFacts) -> Option<String> {
+    let config = &facts.config;
+    let self_hosted = !config.hosted_runners.contains(&config.runner)
+        && !velnor_model::names_known_github_runner(config.runner.as_str());
+    (config.mbx.routed() && self_hosted).then(|| {
+        config.linker.as_ref().map_or_else(
+            || velnor_model::RustCiConfig::DEFAULT_LINKER_SELECTOR.to_owned(),
+            |linker| linker.as_str().to_owned(),
+        )
+    })
 }
 
 pub(crate) fn draft_guard(facts: &RepoFacts) -> Vec<Step> {

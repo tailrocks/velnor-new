@@ -13,10 +13,12 @@ use crate::rules::{
 
 const SAME_REPOSITORY: &str = "(!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository)";
 
+const MERGE_GROUP_QUEUE: &str = "(github.event_name != 'merge_group' || (startsWith(github.ref, 'refs/heads/gh-readonly-queue/') && github.ref == github.event.merge_group.head_ref && github.sha == github.event.merge_group.head_sha))";
+
 const SAME_REPOSITORY_RUN: &str = "(github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id)";
 
 pub(crate) fn fork_fence() -> String {
-    format!("{SAME_REPOSITORY_RUN} && {SAME_REPOSITORY}")
+    format!("{SAME_REPOSITORY_RUN} && {SAME_REPOSITORY} && {MERGE_GROUP_QUEUE}")
 }
 
 pub(crate) fn fork_runner(job: &Job, plan: &WorkflowPlan) -> Option<String> {

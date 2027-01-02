@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::rules::{MAX_WORKFLOW_BYTES, Rule};
+use crate::rules::{MAX_ENV_CHARACTERS, MAX_EXPRESSION_CHARACTERS, MAX_WORKFLOW_BYTES, Rule};
+use velnor_model::CACHE_KEY_MAX_UNITS;
 use velnor_model::helper_gates::RELEASE_APP_HELPER_MINT;
 
 #[path = "size_report.rs"]
@@ -39,6 +40,53 @@ pub(crate) fn step_detail(rule: &Rule) -> Option<String> {
         }
         Rule::DuplicateArtifactName(name) => Some(format!(
             "uploads artifact {name:?}, which another non-matrix upload step already uploads; give each upload-artifact step a distinct name"
+        )),
+        _ => None,
+    }
+}
+
+pub(crate) fn v30(rule: &Rule) -> Option<String> {
+    match rule {
+        Rule::TimeoutOutOfRange(minutes) => Some(format!(
+            "the job timeout is {minutes} minutes; a job needs an explicit timeout between 1 and 1440 minutes"
+        )),
+        Rule::SccacheWrapper { job_level } => Some(format!(
+            "{} sets RUSTC_WRAPPER=sccache; mbx defers to an external wrapper and bypasses its cache, so sccache is forbidden",
+            if *job_level { "the job env" } else { "the step" }
+        )),
+        Rule::PrettierFormatter => {
+            Some("a step runs prettier; the formatter is oxfmt".to_owned())
+        }
+        Rule::MissingTsrsSoundness { key, expected } => Some(format!(
+            "a job that runs oxlint/tsrs must set {key}={expected}"
+        )),
+        Rule::OxcThreadsExceedCap { value, cap } => Some(format!(
+            "an oxlint/tsrs command requests {value} threads, above the configured cap of {cap}"
+        )),
+        Rule::GitleaksWithoutIgnoreAllow => Some(
+            "a gitleaks step must scan the tree with --ignore-gitleaks-allow and must not rely on a diff-only scan".to_owned(),
+        ),
+        Rule::InvalidMbxLinker(selector) => Some(format!(
+            "MBX_LINKER {selector:?} is not a valid mbx 2.7.1 linker; {}",
+            velnor_model::RustCiConfig::LINKER_SYNTAX
+        )),
+        _ => None,
+    }
+}
+
+pub(crate) fn size(rule: &Rule) -> Option<String> {
+    match rule {
+        Rule::CacheKeyTooLong(length) => Some(format!(
+            "a cache key can be {length} UTF-16 code units long at run time, and actions/cache allows at most {CACHE_KEY_MAX_UNITS}; shorten the job id or the root directory name"
+        )),
+        Rule::EnvTooLong(length) => Some(format!(
+            "an env value can expand to {length} UTF-8 bytes, and the limit is {MAX_ENV_CHARACTERS}; the required gate's needs JSON includes every dependency's outputs, so reduce the Cargo roots or package outputs"
+        )),
+        Rule::ExpressionTooLong(length) => Some(format!(
+            "an env value joins its expressions into one of {length} characters, and GitHub fails a step whose expression is over {MAX_EXPRESSION_CHARACTERS}; shorten it or pass a list without per-entry expressions"
+        )),
+        Rule::ConditionTooLong(length) => Some(format!(
+            "an if condition is {length} characters, and GitHub fails a step whose expression is over {MAX_EXPRESSION_CHARACTERS}; narrow the gate or read the selection from fewer places"
         )),
         _ => None,
     }

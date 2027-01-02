@@ -96,7 +96,7 @@ hooks {
     steps {
       ["kingfisher-history"] { check = "kingfisher scan . --git-history full --confidence low --no-validate --redact --no-update-check --skip-regex '^m-[0-9a-f]{16}$' --exclude '**/.git/**' --baseline-file .kingfisher-baseline.yml" }
       ["betterleaks-history"] { check = "betterleaks git . --redact -c .betterleaks.toml" }
-      ["gitleaks-history"] { check = "gitleaks git . --redact --no-banner --config .gitleaks.toml" }
+      ["gitleaks-history"] { check = "gitleaks git . --redact --no-banner --ignore-gitleaks-allow --config .gitleaks.toml" }
     }
   }
 }

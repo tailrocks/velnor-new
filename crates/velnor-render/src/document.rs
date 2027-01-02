@@ -8,7 +8,7 @@ use velnor_model::{LintSyntax, MiseBinary, RepoPath, StepKind, WORKFLOW_PATH, Wo
 use crate::events::{concurrency, triggers};
 use crate::permission_yaml::permissions;
 use crate::routed;
-use crate::rules::{MAX_WORKFLOW_BYTES, RenderedWorkflow, Rule, check_rules};
+use crate::rules::{MAX_WORKFLOW_BYTES, RenderedWorkflow, Rule, check_rules_with_env};
 use crate::steps::rendered_job;
 use crate::workflow::{ShellcheckMarks, yaml_job};
 use crate::yaml::{Yaml, emit, entry, text};
@@ -53,7 +53,7 @@ pub fn render_workflow(
     rendered: &RenderedWorkflow,
     syntax: LintSyntax,
 ) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
-    check_rules(rendered)?;
+    check_rules_with_env(rendered, &plan.bun_env)?;
     crate::rules::check_id_token_jobs(rendered)?;
     let roots = source_roots::workflow_roots(plan)?;
     let mut file = document(plan, rendered, &roots, ShellcheckMarks::Steps, syntax);

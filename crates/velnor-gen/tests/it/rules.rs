@@ -85,6 +85,11 @@ pub(crate) fn plan(kinds: Vec<StepKind>) -> Result<WorkflowPlan, Box<dyn Error>>
         hosted_runners: velnor_model::HostedRunners::new(vec![RunnerLabel::new("ubuntu-26.04")?]),
         trusted_runners: velnor_model::TrustedRunners::default(),
         routing: velnor_model::Routing::default(),
+        mbx_linker: None,
+        mbx_prefetch: false,
+        mbx_scheduler: false,
+        bun_env: Vec::new(),
+        bun_test_parallel: Some(4),
         jobs: vec![Job {
             id: JobId::new("format")?,
             name: None,

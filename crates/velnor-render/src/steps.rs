@@ -50,6 +50,19 @@ use steps_outputs::{merge_group_output, test_outputs};
 pub(crate) const CACHE_RESTORE: &str =
     "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9";
 pub(crate) const CACHE_SAVE: &str = "actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9";
+fn rewrite_v30_runs(steps: &mut [RenderedStep], job: &Job, plan: &WorkflowPlan) {
+    for step in steps {
+        let Some(run) = step.run.as_deref() else {
+            continue;
+        };
+        let capped = crate::mbx_v30::with_bun_caps(run, plan);
+        let wrapped = crate::mbx_v30::with_mbx_exec(&capped, job);
+        if wrapped != run {
+            step.run = Some(wrapped);
+        }
+    }
+}
+
 pub(crate) fn rendered_job(
     job: &Job,
     plan: &WorkflowPlan,
@@ -73,8 +86,13 @@ pub(crate) fn rendered_job(
         job,
         crate::private_handoff::ci::with_producer(job, plan, budgets, raw),
     );
+    let fork_runner = crate::self_hosted::fork_runner(job, plan);
+    crate::mbx_v30::insert_prefetch(&mut steps, crate::mbx_v30::prefetch_step(job, plan));
+    rewrite_v30_runs(&mut steps, job, plan);
     crate::verdict_steps::qualify_shared(&mut steps);
     let mut env = crate::cargo::hoist_target_dir(job, &mut steps);
+    env.extend(crate::mbx_v30::mbx_env(job, plan, fork_runner.as_deref()));
+    env.extend(crate::mbx_v30::bun_env(&steps, plan));
     env.extend(crate::cargo_target::mbx_reports_env(job));
     env.extend(SaveGate::of(job).mode_env());
     crate::shared_runs::mark(job, &mut steps);
@@ -101,7 +119,7 @@ pub(crate) fn rendered_job(
             job,
         )),
         runs_on: job.runs_on.as_str().to_owned(),
-        fork_runner: crate::self_hosted::fork_runner(job, plan),
+        fork_runner,
         trusted_runner: crate::workflow::trusted_runner(job, plan),
         permissions: permission_pairs(&job.permissions),
         timeout_minutes: job.timeout_minutes,

@@ -61,6 +61,11 @@ fn workflow(jobs: Vec<Job>) -> WorkflowPlan {
         hosted_runners: HostedRunners::default(),
         trusted_runners: TrustedRunners::default(),
         routing: Routing::default(),
+        mbx_linker: None,
+        mbx_prefetch: false,
+        mbx_scheduler: false,
+        bun_env: Vec::new(),
+        bun_test_parallel: Some(4),
         jobs,
     }
 }

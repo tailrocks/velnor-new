@@ -7,7 +7,6 @@ pub const KEYS: &[&str] = &[
     "public_sources",
     "cache_check_blocks",
     "cache_debug",
-    "cache",
     "ci",
     "runner",
     "hosted",
@@ -53,4 +52,10 @@ pub const KEYS: &[&str] = &[
     "external_workflows",
     "release_assets",
     "image",
+    "bun",
+    "linker",
+    "mbx",
+    "mbx_remote",
+    "gitleaks",
+    "concurrency_cancel_pr",
 ];

@@ -55,6 +55,11 @@ pub struct WorkflowPlan {
     pub hosted_runners: HostedRunners,
     pub trusted_runners: TrustedRunners,
     pub routing: crate::Routing,
+    pub mbx_linker: Option<String>,
+    pub mbx_prefetch: bool,
+    pub mbx_scheduler: bool,
+    pub bun_env: Vec<(String, String)>,
+    pub bun_test_parallel: Option<u16>,
     pub jobs: Vec<Job>,
 }
 

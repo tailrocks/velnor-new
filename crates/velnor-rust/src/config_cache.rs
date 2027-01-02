@@ -1,48 +1,28 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use serde::Deserialize;
 use velnor_model::{MbxMode, MbxRemote, MbxStore, RepoView, RustCiConfig, RustRoot};
 
 use crate::config::CONFIG_PATH;
 use crate::error::{DetectError, Reason};
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct RawCache {
-    mbx_remote: Option<String>,
-    mbx: Option<bool>,
-}
-
-pub(crate) fn mbx_remote(raw: Option<&RawCache>) -> Result<MbxRemote, Reason> {
-    match raw.and_then(|cache| cache.mbx_remote.as_deref()) {
-        None => Ok(MbxRemote::Off),
-        Some("github-actions") => Ok(MbxRemote::GithubActions),
-        Some("cluster") => Ok(MbxRemote::Cluster),
-        Some(other) => Err(Reason::InvalidValue {
-            key: "cache.mbx_remote",
-            value: other.to_owned(),
-        }),
-    }
-}
-
 pub(crate) fn mbx_settings(
-    raw: Option<&RawCache>,
+    remote_text: Option<&str>,
+    mode_text: Option<&str>,
     shared_store: Option<bool>,
 ) -> Result<(MbxRemote, MbxStore, MbxMode), Reason> {
-    let remote = mbx_remote(raw)?;
+    let remote = crate::config_v30::mbx_remote(remote_text)?.unwrap_or(MbxRemote::Off);
     let store = shared_store.unwrap_or(false).into();
-    Ok((remote, store, mbx(raw, remote, store)?))
-}
-
-fn mbx(raw: Option<&RawCache>, remote: MbxRemote, store: MbxStore) -> Result<MbxMode, Reason> {
-    match raw.and_then(|cache| cache.mbx) {
-        None => Ok(MbxMode::Default),
-        Some(true) => Ok(MbxMode::Required),
-        Some(false) if remote != MbxRemote::Off => Err(Reason::MbxOffConflict("cache.mbx_remote")),
-        Some(false) if store == MbxStore::Shared => Err(Reason::MbxOffConflict("mbx_shared_store")),
-        Some(false) => Ok(MbxMode::Off),
+    let mode = crate::config_v30::mbx_mode(mode_text)?.unwrap_or(MbxMode::Default);
+    if mode == MbxMode::Off {
+        if remote != MbxRemote::Off {
+            return Err(Reason::MbxOffConflict("mbx_remote"));
+        }
+        if store == MbxStore::Shared {
+            return Err(Reason::MbxOffConflict("mbx_shared_store"));
+        }
     }
+    Ok((remote, store, mode))
 }
 
 pub(crate) fn private_sources(
@@ -65,4 +45,14 @@ pub(crate) fn private_sources(
         )),
         _ => Ok(cause.map(|cause| crate::private_sources::note(&cause))),
     }
+}
+
+pub(crate) fn mbx_settings_for(
+    raw: &crate::config::RawConfig,
+) -> Result<(MbxRemote, MbxStore, MbxMode), Reason> {
+    mbx_settings(
+        raw.mbx_remote.as_deref(),
+        raw.mbx.as_deref(),
+        raw.mbx_shared_store,
+    )
 }

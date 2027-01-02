@@ -3,6 +3,8 @@
     "cache-mode": "write",
     "env": {
       "CARGO_TARGET_DIR": "${{ github.workspace }}/target",
+      "MBX_SCHEDULER": "1",
+      "MBX_SCHEDULER_PRESSURE": "1",
       "VELNOR_MBX_REPORTS": "true"
     },
     "if": "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed')) && ((github.event.action != 'edited' || github.event.changes.base != null || github.event.pull_request.head.repo.full_name != github.repository)) }}",
@@ -44,12 +46,12 @@
         "run": "eval \"$VELNOR_HELPER_INSTALL_TOOLS\""
       },
       {
-        "name": "Install velnor-ci 0.1.135",
+        "name": "Install velnor-ci 0.1.144",
         "uses": "tailrocks/velnor-new/actions/setup-velnor@150a9385a2e235b6675f8705c330343e7fc86328",
         "with": {
           "sha256-linux-arm64": "15e9f6c83eea5ced8cd539d1700c2cb02340ade7dbc3fef30495d07961f907c8",
           "sha256-linux-x64": "77f19787120d310b4481ab4c67f45200abaa58f2b80ea6d665289c2ad048a582",
-          "version": "0.1.135"
+          "version": "0.1.144"
         }
       },
       {
@@ -140,6 +142,12 @@
           "sha256": "b603a4f48563fc379a794d9ea2cf9f709ed276c9141068604cb0c59fa3e674a9",
           "version": "2026.11.10"
         }
+      },
+      {
+        "continue-on-error": true,
+        "if": "${{ steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none' }}",
+        "name": "Prefetch the mbx cache",
+        "run": "mbx prefetch check --workspace"
       },
       {
         "if": "${{ steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none' }}",
@@ -466,12 +474,12 @@
         },
         {
           "continue-on-error": true,
-          "name": "Install velnor-ci 0.1.135",
+          "name": "Install velnor-ci 0.1.144",
           "uses": "tailrocks/velnor-new/actions/setup-velnor@150a9385a2e235b6675f8705c330343e7fc86328",
           "with": {
             "sha256-linux-arm64": "15e9f6c83eea5ced8cd539d1700c2cb02340ade7dbc3fef30495d07961f907c8",
             "sha256-linux-x64": "77f19787120d310b4481ab4c67f45200abaa58f2b80ea6d665289c2ad048a582",
-            "version": "0.1.135"
+            "version": "0.1.144"
           }
         },
         {

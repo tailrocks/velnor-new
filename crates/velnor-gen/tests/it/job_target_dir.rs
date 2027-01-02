@@ -43,11 +43,21 @@ fn a_job_whose_cargo_steps_share_one_root_sets_the_target_directory_once_at_job_
         let job_level = job["env"][TARGET_VARIABLE].as_str();
         if job_level.is_some() {
             single += 1;
-            assert_eq!(
-                job["env"].as_object().map(serde_json::Map::len),
-                Some(1),
-                "{id}"
-            );
+            let v30 = [
+                "MBX_CARGO_SHIM_MODE",
+                "MBX_SCHEDULER",
+                "MBX_SCHEDULER_PRESSURE",
+                "MBX_LINKER",
+                "TSRS_FAST",
+                "OXLINT_THREADS",
+                "RAYON_NUM_THREADS",
+            ];
+            for key in job["env"].as_object().into_iter().flat_map(|env| env.keys()) {
+                assert!(
+                    key == TARGET_VARIABLE || v30.contains(&key.as_str()),
+                    "{id}: unexpected job env {key}"
+                );
+            }
             assert!(
                 step_targets(&job).is_empty(),
                 "{id}: {:?}",

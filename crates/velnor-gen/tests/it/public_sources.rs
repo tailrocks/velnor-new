@@ -209,11 +209,11 @@ fn a_repository_cannot_be_both_private_and_public() -> TestResult {
 
 #[test]
 fn the_remote_mbx_cache_follows_the_declaration() -> TestResult {
-    let mbx = "[cache]\nmbx_remote = \"github-actions\"\n";
-    let declared = format!("{DECLARED}{mbx}");
-    let output = render(&locked(&pinned_source(), &declared, "0.1.112")?)?;
+    let mbx = "mbx_remote = \"github-actions\"\n";
+    let declared = format!("{mbx}{DECLARED}");
+    let output = render(&locked(&pinned_source(), &declared, "0.1.144")?)?;
     assert!(output.workflow.contains("mr-boxington-action"));
-    let refused = render(&locked(&pinned_source(), mbx, "0.1.112")?)
+    let refused = render(&locked(&pinned_source(), mbx, "0.1.144")?)
         .err()
         .ok_or("accepted")?
         .to_string();
@@ -225,9 +225,9 @@ fn the_remote_mbx_cache_follows_the_declaration() -> TestResult {
 fn the_remote_mbx_cache_is_refused_when_private_credentials_sit_beside_a_public_declaration()
 -> TestResult {
     let both = format!(
-        "{DECLARED}[cache]\nmbx_remote = \"github-actions\"\n[private_sources]\napp_id = 'vars.APP_ID'\nprivate_key = 'secrets.APP_KEY'\nrepositories = ['acme/other']\n"
+        "mbx_remote = \"github-actions\"\n{DECLARED}[private_sources]\napp_id = 'vars.APP_ID'\nprivate_key = 'secrets.APP_KEY'\nrepositories = ['acme/other']\n"
     );
-    let refused = render(&locked(&pinned_source(), &both, "0.1.112")?)
+    let refused = render(&locked(&pinned_source(), &both, "0.1.144")?)
         .err()
         .ok_or("a fork-readable cache was accepted beside private credentials")?
         .to_string();

@@ -10,7 +10,7 @@ use crate::yaml_tree::Node;
 const POOL: &str = "velnor-box-trusted";
 const FORK: &str = "ubuntu-26.04";
 const ON: &str = "[workflow.on.workflow_dispatch]\n";
-const FENCE: &str = "(github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository)";
+const FENCE: &str = "(github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'merge_group' || (startsWith(github.ref, 'refs/heads/gh-readonly-queue/') && github.ref == github.event.merge_group.head_ref && github.sha == github.event.merge_group.head_sha))";
 
 const CASES: &str = r#"
 [[workflow]]
@@ -146,10 +146,10 @@ fn a_matrix_axis_swaps_only_the_scale_set_value() -> TestResult {
     );
     let text = expression(&config, DECLARED_FILE, "build")?;
     check(&text, "velnor-box", &[("runner", "velnor-box")], |_| false)?;
-    for (event, _) in events() {
+    for (event, outcome) in events() {
         assert_eq!(
             runs_on(&text, &event, &[("runner", "macos-15")])?.eq_ignore_ascii_case("macos-15"),
-            !event.started_by_fork(),
+            outcome != FORK_RUNNER,
             "{} {}: {text}",
             event.name,
             event.git_ref

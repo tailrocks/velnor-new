@@ -5,23 +5,12 @@ use crate::facts::TestResult;
 use crate::pipeline::{pin_helper, view, workflow};
 use crate::yaml_tree::document;
 
-const ON: &[u8] = b"[cache]\nmbx_remote = \"github-actions\"\n";
+const ON: &[u8] = b"mbx_remote = \"github-actions\"\n";
 const ACTION: &str = "jdx/mr-boxington-action@";
 
 #[test]
-fn the_generated_remote_cache_disables_generated_file_restoration_at_helper_0_1_132() -> TestResult {
-    for (helper, pin, has_lock) in [
-        (
-            "0.1.131",
-            "88acf2bb50552c7c508cbac13e5f8c576b95b1de",
-            false,
-        ),
-        (
-            "0.1.132",
-            "b150db08a5c8bee93ac1dd6a04088a542b425718",
-            true,
-        ),
-    ] {
+fn the_generated_remote_cache_disables_generated_file_restoration() -> TestResult {
+    for helper in ["0.1.144", "0.1.145"] {
         let mut repo = view(&["Cargo.toml"], Some(ON))?;
         pin_helper(&mut repo, helper)?;
         let yaml = document(&workflow(&repo)?)?;
@@ -32,19 +21,11 @@ fn the_generated_remote_cache_disables_generated_file_restoration_at_helper_0_1_
                     continue;
                 };
                 seen += 1;
-                assert_eq!(uses, pin, "helper {helper}");
-                let with = &step["with"];
-                if has_lock {
-                    assert_eq!(
-                        with["restore-generated-files"], "false",
-                        "helper {helper}"
-                    );
-                } else {
-                    assert!(
-                        with.get("restore-generated-files").is_none(),
-                        "helper {helper}: {with}"
-                    );
-                }
+                assert_eq!(uses, "b150db08a5c8bee93ac1dd6a04088a542b425718", "helper {helper}");
+                assert_eq!(
+                    step["with"]["restore-generated-files"], "false",
+                    "helper {helper}"
+                );
             }
         }
         assert!(seen > 0, "helper {helper}: no mr-boxington steps");

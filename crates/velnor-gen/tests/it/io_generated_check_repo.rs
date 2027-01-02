@@ -27,6 +27,7 @@ mod job_authority_platform;
 mod job_authority_routed;
 mod job_authority_routing;
 mod job_authority_secrets;
+mod policy_replacement;
 
 const WORKFLOW: &str = ".github/workflows/ci.yml";
 

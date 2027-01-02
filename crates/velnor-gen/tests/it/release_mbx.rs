@@ -34,8 +34,7 @@ fn release_yml(mise: Option<&str>, config: Option<&[u8]>) -> Result<Node, Box<dy
     if let Some(bytes) = config {
         view.files
             .insert(RepoPath::new(".velnor/rust-ci.toml")?, bytes.to_vec());
-        // `[cache] mbx` needs the helper that reads it.
-        crate::pipeline::pin_helper(&mut view, RELEASE_HELPER_FLOOR)?;
+        crate::pipeline::pin_helper(&mut view, "0.1.144")?;
     }
     let mut files = expected_release(&view)?;
     let text = files
@@ -99,7 +98,7 @@ fn mbx_build_installs_the_pinned_mbx_tools_before_cargo() -> TestResult {
 
 #[test]
 fn undeclared_build_installs_the_pinned_rust_alone() -> TestResult {
-    let tree = release_yml(Some(UNDECLARED_MISE), Some(b"[cache]\nmbx = false\n"))?;
+    let tree = release_yml(Some(UNDECLARED_MISE), Some(b"mbx = \"off\"\n"))?;
     let mut builds = 0;
     for (id, job) in jobs(&tree)? {
         if !id.starts_with("build-") {
@@ -118,7 +117,7 @@ fn undeclared_build_installs_the_pinned_rust_alone() -> TestResult {
 fn a_wrapper_that_is_not_the_exact_mbx_command_is_refused_under_the_opt_out() -> TestResult {
     for command in ["./bin/mbx", "/tmp/evil/mbx", "mbx --x", "mbx"] {
         let mise = format!("{UNDECLARED_MISE}\n[wrappers.cargo]\ncommand = \"{command}\"\n");
-        let error = release_yml(Some(&mise), Some(b"[cache]\nmbx = false\n"))
+        let error = release_yml(Some(&mise), Some(b"mbx = \"off\"\n"))
             .err()
             .ok_or_else(|| format!("{command}: rendered"))?;
         assert!(
@@ -225,7 +224,7 @@ fn no_release_job_shares_restores_or_saves_an_mbx_store() -> TestResult {
 
 #[test]
 fn undeclared_release_sets_no_mbx_store() -> TestResult {
-    let tree = release_yml(Some(UNDECLARED_MISE), Some(b"[cache]\nmbx = false\n"))?;
+    let tree = release_yml(Some(UNDECLARED_MISE), Some(b"mbx = \"off\"\n"))?;
     for (id, job) in jobs(&tree)? {
         for step in steps(job) {
             assert!(!run(step).contains("MBX_CACHE_DIR"), "{id}");

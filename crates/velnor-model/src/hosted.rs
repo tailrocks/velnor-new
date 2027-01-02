@@ -12,6 +12,12 @@ pub struct HostedRunners {
 
 impl HostedRunners {
     #[must_use]
+    pub fn is_self_hosted_scale_set(label: &str) -> bool {
+        let lower = label.to_ascii_lowercase();
+        lower.ends_with("-scale-set") || lower.contains("-scale-set-")
+    }
+
+    #[must_use]
     pub fn new(labels: Vec<RunnerLabel>) -> Self {
         Self {
             labels,

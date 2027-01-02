@@ -26,7 +26,7 @@
       "actions": "read",
       "contents": "read"
     },
-    "runs-on": "${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+    "runs-on": "${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'merge_group' || (startsWith(github.ref, 'refs/heads/gh-readonly-queue/') && github.ref == github.event.merge_group.head_ref && github.sha == github.event.merge_group.head_sha)) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
     "steps": [
       {
         "name": "${{ (github.event_name == 'pull_request' && github.event.pull_request.draft != true && !((github.event.pull_request.head.repo.full_name != github.repository || ((github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null))))) && format('Record a carried verdict for pull request {0} into {1}', github.event.pull_request.number, github.event.pull_request.base.ref) || github.event_name == 'pull_request' && format('Record the verdict for pull request {0} into {1}', github.event.pull_request.number, github.event.pull_request.base.ref) || 'Record a verdict of no pull request' }}",
@@ -101,6 +101,10 @@
   "producers": {
     "lint-alint": {
       "cache-mode": "read",
+      "env": {
+        "MBX_SCHEDULER": "1",
+        "MBX_SCHEDULER_PRESSURE": "1"
+      },
       "if": "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed')) && (github.event.pull_request.draft != true && (github.event.pull_request.head.repo.full_name != github.repository || ((github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null))) && !cancelled() && needs.rust-plan.result == 'success' && needs.rust-plan.outputs.skip_push != 'true') }}",
       "name": "Alint",
       "needs": [
@@ -109,7 +113,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runs-on": "${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "runs-on": "${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'merge_group' || (startsWith(github.ref, 'refs/heads/gh-readonly-queue/') && github.ref == github.event.merge_group.head_ref && github.sha == github.event.merge_group.head_sha)) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
       "steps": [
         {
           "name": "Check out",
@@ -147,6 +151,8 @@
     "lint-generated-check": {
       "cache-mode": "write",
       "env": {
+        "MBX_SCHEDULER": "1",
+        "MBX_SCHEDULER_PRESSURE": "1",
         "VELNOR_MBX_REPORTS": "true"
       },
       "if": "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed')) && (github.event.pull_request.draft != true && (github.event.pull_request.head.repo.full_name != github.repository || ((github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null))) && needs.rust-plan.result == 'success' && !cancelled() && needs.rust-plan.outputs.lint_generated_check == 'run') }}",
@@ -160,7 +166,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runs-on": "${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "runs-on": "${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'merge_group' || (startsWith(github.ref, 'refs/heads/gh-readonly-queue/') && github.ref == github.event.merge_group.head_ref && github.sha == github.event.merge_group.head_sha)) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
       "steps": [
         {
           "name": "Check out",
@@ -396,6 +402,10 @@
     },
     "lint-generator-samples": {
       "cache-mode": "read",
+      "env": {
+        "MBX_SCHEDULER": "1",
+        "MBX_SCHEDULER_PRESSURE": "1"
+      },
       "if": "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed')) && (github.event.pull_request.draft != true && (github.event.pull_request.head.repo.full_name != github.repository || ((github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null))) && needs.rust-plan.result == 'success' && !cancelled() && needs.rust-plan.outputs.skip_push != 'true' && needs.rust-plan.outputs.lint_generator_samples == 'run') }}",
       "name": "Generator samples",
       "needs": [
@@ -404,7 +414,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runs-on": "${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "runs-on": "${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'merge_group' || (startsWith(github.ref, 'refs/heads/gh-readonly-queue/') && github.ref == github.event.merge_group.head_ref && github.sha == github.event.merge_group.head_sha)) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
       "steps": [
         {
           "name": "Check out",
@@ -437,6 +447,11 @@
     },
     "lint-helper-gates": {
       "cache-mode": "read",
+      "env": {
+        "OXLINT_THREADS": "4",
+        "RAYON_NUM_THREADS": "4",
+        "TSRS_FAST": "0"
+      },
       "if": "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed')) && (github.event.pull_request.draft != true && (github.event.pull_request.head.repo.full_name != github.repository || ((github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null))) && !cancelled() && needs.rust-plan.result == 'success' && needs.rust-plan.outputs.skip_push != 'true') }}",
       "name": "Helper gates",
       "needs": [
@@ -445,7 +460,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runs-on": "${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "runs-on": "${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'merge_group' || (startsWith(github.ref, 'refs/heads/gh-readonly-queue/') && github.ref == github.event.merge_group.head_ref && github.sha == github.event.merge_group.head_sha)) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
       "steps": [
         {
           "name": "Check out",
@@ -499,6 +514,10 @@
     },
     "lint-hosted-phase-measurement": {
       "cache-mode": "read",
+      "env": {
+        "MBX_SCHEDULER": "1",
+        "MBX_SCHEDULER_PRESSURE": "1"
+      },
       "if": "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed')) && (github.event.pull_request.draft != true && (github.event.pull_request.head.repo.full_name != github.repository || ((github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null))) && needs.rust-plan.result == 'success' && !cancelled() && needs.rust-plan.outputs.skip_push != 'true' && needs.rust-plan.outputs.lint_hosted_phase_measurement == 'run') }}",
       "name": "Hosted phase measurement unit tests",
       "needs": [
@@ -507,7 +526,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runs-on": "${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "runs-on": "${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'merge_group' || (startsWith(github.ref, 'refs/heads/gh-readonly-queue/') && github.ref == github.event.merge_group.head_ref && github.sha == github.event.merge_group.head_sha)) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
       "steps": [
         {
           "name": "Check out",
@@ -540,6 +559,10 @@
     },
     "lint-jactionlint": {
       "cache-mode": "read",
+      "env": {
+        "MBX_SCHEDULER": "1",
+        "MBX_SCHEDULER_PRESSURE": "1"
+      },
       "if": "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed')) && (github.event.pull_request.draft != true && (github.event.pull_request.head.repo.full_name != github.repository || ((github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null))) && !cancelled() && needs.rust-plan.result == 'success' && needs.rust-plan.outputs.skip_push != 'true') }}",
       "name": "Jactionlint",
       "needs": [
@@ -548,7 +571,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runs-on": "${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "runs-on": "${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'merge_group' || (startsWith(github.ref, 'refs/heads/gh-readonly-queue/') && github.ref == github.event.merge_group.head_ref && github.sha == github.event.merge_group.head_sha)) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
       "steps": [
         {
           "name": "Check out",
@@ -581,6 +604,10 @@
     },
     "lint-mise-binary-digests": {
       "cache-mode": "read",
+      "env": {
+        "MBX_SCHEDULER": "1",
+        "MBX_SCHEDULER_PRESSURE": "1"
+      },
       "if": "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed')) && (github.event.pull_request.draft != true && (github.event.pull_request.head.repo.full_name != github.repository || ((github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null))) && needs.rust-plan.result == 'success' && !cancelled() && needs.rust-plan.outputs.skip_push != 'true' && needs.rust-plan.outputs.lint_mise_binary_digests == 'run') }}",
       "name": "mise binary digest signature tests",
       "needs": [
@@ -589,7 +616,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runs-on": "${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "runs-on": "${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'merge_group' || (startsWith(github.ref, 'refs/heads/gh-readonly-queue/') && github.ref == github.event.merge_group.head_ref && github.sha == github.event.merge_group.head_sha)) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
       "steps": [
         {
           "name": "Check out",
@@ -622,6 +649,10 @@
     },
     "lint-test-clean-tree": {
       "cache-mode": "read",
+      "env": {
+        "MBX_SCHEDULER": "1",
+        "MBX_SCHEDULER_PRESSURE": "1"
+      },
       "if": "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed')) && (github.event.pull_request.draft != true && (github.event.pull_request.head.repo.full_name != github.repository || ((github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null))) && needs.rust-plan.result == 'success' && !cancelled() && needs.rust-plan.outputs.skip_push != 'true' && needs.rust-plan.outputs.lint_test_clean_tree == 'run') }}",
       "name": "velnor-gen tests leave the tree clean",
       "needs": [
@@ -630,7 +661,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runs-on": "${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "runs-on": "${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'merge_group' || (startsWith(github.ref, 'refs/heads/gh-readonly-queue/') && github.ref == github.event.merge_group.head_ref && github.sha == github.event.merge_group.head_sha)) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
       "steps": [
         {
           "name": "Check out",
@@ -663,6 +694,10 @@
     },
     "lint-validate-hk": {
       "cache-mode": "read",
+      "env": {
+        "MBX_SCHEDULER": "1",
+        "MBX_SCHEDULER_PRESSURE": "1"
+      },
       "if": "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed')) && (github.event.pull_request.draft != true && (github.event.pull_request.head.repo.full_name != github.repository || ((github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null))) && needs.rust-plan.result == 'success' && !cancelled() && needs.rust-plan.outputs.skip_push != 'true' && needs.rust-plan.outputs.lint_validate_hk == 'run') }}",
       "name": "hk config",
       "needs": [
@@ -671,7 +706,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runs-on": "${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "runs-on": "${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'merge_group' || (startsWith(github.ref, 'refs/heads/gh-readonly-queue/') && github.ref == github.event.merge_group.head_ref && github.sha == github.event.merge_group.head_sha)) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
       "steps": [
         {
           "name": "Check out",
@@ -704,6 +739,10 @@
     },
     "policy": {
       "cache-mode": "write",
+      "env": {
+        "MBX_SCHEDULER": "1",
+        "MBX_SCHEDULER_PRESSURE": "1"
+      },
       "if": "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed')) && (github.event.pull_request.draft != true && (github.event.pull_request.head.repo.full_name != github.repository || ((github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null))) && needs.rust-plan.result == 'success' && !cancelled() && needs.rust-plan.outputs.skip_push != 'true' && (needs.rust-plan.outputs.rust_deny == 'run' || needs.rust-plan.outputs.rust_machete == 'run')) }}",
       "needs": [
         "rust-plan"
@@ -711,7 +750,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runs-on": "${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "runs-on": "${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'merge_group' || (startsWith(github.ref, 'refs/heads/gh-readonly-queue/') && github.ref == github.event.merge_group.head_ref && github.sha == github.event.merge_group.head_sha)) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
       "steps": [
         {
           "name": "Check out",
@@ -932,6 +971,8 @@
       "cache-mode": "write",
       "env": {
         "CARGO_TARGET_DIR": "${{ github.workspace }}/target",
+        "MBX_SCHEDULER": "1",
+        "MBX_SCHEDULER_PRESSURE": "1",
         "VELNOR_MBX_REPORTS": "true"
       },
       "if": "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed')) && (github.event.pull_request.draft != true && (github.event.pull_request.head.repo.full_name != github.repository || ((github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null))) && needs.rust-plan.result == 'success' && !cancelled() && needs.rust-plan.outputs.rust_root_mode != 'none') }}",
@@ -953,7 +994,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runs-on": "${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "runs-on": "${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'merge_group' || (startsWith(github.ref, 'refs/heads/gh-readonly-queue/') && github.ref == github.event.merge_group.head_ref && github.sha == github.event.merge_group.head_sha)) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
       "steps": [
         {
           "name": "Check out",
@@ -1530,6 +1571,8 @@
       "cache-mode": "write",
       "env": {
         "CARGO_TARGET_DIR": "${{ github.workspace }}/target",
+        "MBX_SCHEDULER": "1",
+        "MBX_SCHEDULER_PRESSURE": "1",
         "VELNOR_MBX_REPORTS": "true"
       },
       "if": "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed')) && (github.event.pull_request.draft != true && (github.event.pull_request.head.repo.full_name != github.repository || ((github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null))) && needs.rust-plan.result == 'success' && !cancelled() && needs.rust-plan.outputs.rust_root_mode != 'none' && (github.event_name != 'pull_request' || (contains(format(' {0} ', needs.rust-plan.outputs.rust_root_package_args), ' -p velnor-runner-host ') || contains(format(' {0} ', needs.rust-plan.outputs.rust_root_package_args), ' -p velnor-local ') || contains(format(' {0} ', needs.rust-plan.outputs.rust_root_package_args), ' -p velnor-runner-cli ') || contains(format(' {0} ', needs.rust-plan.outputs.rust_root_package_args), ' --workspace ')))) }}",
@@ -2023,7 +2066,7 @@
         "actions": "read",
         "contents": "read"
       },
-      "runs-on": "${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "runs-on": "${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'merge_group' || (startsWith(github.ref, 'refs/heads/gh-readonly-queue/') && github.ref == github.event.merge_group.head_ref && github.sha == github.event.merge_group.head_sha)) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
       "steps": [
         {
           "env": {
@@ -2092,7 +2135,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runs-on": "${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "runs-on": "${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'merge_group' || (startsWith(github.ref, 'refs/heads/gh-readonly-queue/') && github.ref == github.event.merge_group.head_ref && github.sha == github.event.merge_group.head_sha)) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
       "steps": [
         {
           "name": "Check out",

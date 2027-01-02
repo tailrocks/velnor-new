@@ -117,11 +117,11 @@ impl Reason {
             ),
             Self::MbxRemotePrivate(cause) => write!(
                 f,
-                "cache.mbx_remote is refused: the remote cache would hold output compiled from private dependencies ({cause}); remove cache.mbx_remote"
+                "mbx_remote is refused: the remote cache would hold output compiled from private dependencies ({cause}); remove mbx_remote"
             ),
             Self::MbxOffConflict(key) => write!(
                 f,
-                "cache.mbx = false turns mbx off, but {key} needs it; remove one of them"
+                "mbx = \"off\" turns mbx off, but {key} needs it; remove one of them"
             ),
             Self::PublicSourceOverlap(repository) => write!(
                 f,

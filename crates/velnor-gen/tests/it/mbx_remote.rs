@@ -8,15 +8,14 @@ use crate::yaml_tree::document;
 use velnor_gen::expected_files;
 use velnor_model::RepoPath;
 
-const ON: &[u8] = b"[cache]\nmbx_remote = \"github-actions\"\n";
+const ON: &[u8] = b"mbx_remote = \"github-actions\"\n";
 const ACTION: &str = "jdx/mr-boxington-action@";
 
-/// A repository whose helper knows the `[cache]` table (velnor-ci 0.1.88 or later).
 fn pinned(
     roots: &[&str],
     config: Option<&[u8]>,
 ) -> Result<velnor_model::RepoView, Box<dyn std::error::Error>> {
-    pinned_at_helper(roots, config, "0.1.88")
+    pinned_at_helper(roots, config, "0.1.144")
 }
 
 fn pinned_at_helper(
@@ -30,22 +29,14 @@ fn pinned_at_helper(
 }
 
 #[test]
-fn the_action_pin_changes_at_helper_0_1_132() -> TestResult {
-    for (helper, pin) in [
-        ("0.1.131", "88acf2bb50552c7c508cbac13e5f8c576b95b1de  # v1.7.3"),
-        ("0.1.132", "b150db08a5c8bee93ac1dd6a04088a542b425718  # v1.10.1"),
-    ] {
+fn the_remote_cache_uses_the_pinned_v1_10_1_action() -> TestResult {
+    for helper in ["0.1.144", "0.1.145"] {
         let text = workflow(&pinned_at_helper(&["Cargo.toml"], Some(ON), helper)?)?;
         assert!(
-            text.contains(&format!("uses: {ACTION}{pin}")),
-            "helper {helper}: expected {pin} in workflow\n{text}"
+            text.contains(&format!("uses: {ACTION}b150db08a5c8bee93ac1dd6a04088a542b425718")),
+            "helper {helper}: {text}"
         );
-        let absent = if helper == "0.1.131" {
-            "b150db08a5c8bee93ac1dd6a04088a542b425718"
-        } else {
-            "88acf2bb50552c7c508cbac13e5f8c576b95b1de"
-        };
-        assert!(!text.contains(absent), "helper {helper}: {text}");
+        assert!(!text.contains("88acf2bb50552c7c508cbac13e5f8c576b95b1de"), "{text}");
     }
     Ok(())
 }
@@ -90,7 +81,7 @@ fn lanes(config: &[u8]) -> Result<serde_json::Value, Box<dyn std::error::Error>>
 fn the_remote_cache_is_off_unless_opted_in_and_off_output_is_unchanged() -> TestResult {
     let plain = workflow(&pinned(&["Cargo.toml"], None)?)?;
     assert!(!plain.contains("mr-boxington"));
-    for config in [&b"[cache]\n"[..], b"cache_debug = false\n"] {
+    for config in [&b""[..], b"cache_debug = false\n"] {
         assert_eq!(workflow(&pinned(&["Cargo.toml"], Some(config))?)?, plain);
     }
     Ok(())
@@ -99,7 +90,7 @@ fn the_remote_cache_is_off_unless_opted_in_and_off_output_is_unchanged() -> Test
 #[test]
 fn a_remote_cache_restores_into_a_private_store_from_the_helper_that_isolates_it() -> TestResult {
     let mut repo = view(&["Cargo.toml"], Some(ON))?;
-    crate::pipeline::pin_helper(&mut repo, "0.1.132")?;
+    crate::pipeline::pin_helper(&mut repo, "0.1.144")?;
     let yaml = document(&workflow(&repo)?)?;
     let mut configured = 0;
     for (id, job) in yaml["jobs"].as_object().ok_or("no jobs")? {
@@ -215,12 +206,21 @@ fn the_remote_cache_pins_its_mbx_release_scopes_restores_to_the_job_and_never_fa
             }
             seen += 1;
             let with = &step["with"];
-            let version = with["version"].as_str().unwrap_or_default();
-            assert!(
-                version.split('.').count() == 3
-                    && version.split('.').all(|part| part.parse::<u32>().is_ok()),
-                "{id}: mbx is not pinned to a release: {version:?}"
+            assert_eq!(
+                with["version"], "${{ steps.mbx-pin.outputs.version }}",
+                "{id}: the action version is not read from the mise pin"
             );
+            let steps = job["steps"].as_array().ok_or("no steps")?;
+            let action = steps.iter().position(|step| {
+                step["uses"]
+                    .as_str()
+                    .is_some_and(|uses| uses.starts_with(ACTION))
+            });
+            let pin = steps
+                .iter()
+                .position(|step| step["id"] == "mbx-pin")
+                .ok_or_else(|| format!("{id}: no mbx-pin step"))?;
+            assert!(action.is_some_and(|action| pin < action), "{id}");
             let generation = with["cache-generation"].as_str().unwrap_or_default();
             assert!(
                 generation.contains("${{ github.job }}"),
@@ -328,11 +328,11 @@ fn opting_in_grants_no_write_or_identity_token_and_reads_no_secret() -> TestResu
 }
 
 #[test]
-fn an_unknown_backend_or_key_under_cache_is_refused() -> TestResult {
+fn an_unknown_mbx_value_or_key_is_refused() -> TestResult {
     for config in [
-        &b"[cache]\nmbx_remote = \"s3\"\n"[..],
-        b"[cache]\nmbx_remote = true\n",
-        b"[cache]\nmbx = \"github-actions\"\n",
+        &b"mbx_remote = \"s3\"\n"[..],
+        b"mbx_remote = true\n",
+        b"mbx = \"github-actions\"\n",
     ] {
         assert!(workflow(&pinned(&["Cargo.toml"], Some(config))?).is_err());
     }
@@ -354,7 +354,7 @@ fn private_view(config: &[u8]) -> Result<velnor_model::RepoView, Box<dyn std::er
 fn a_private_dependency_refuses_the_remote_cache_a_fork_pull_request_could_restore() -> TestResult {
     let error = workflow(&private_view(ON)?).expect_err("private sources and the mbx cache");
     let text = error.to_string();
-    assert!(text.contains("cache.mbx_remote"), "{text}");
+    assert!(text.contains("mbx_remote"), "{text}");
     assert!(text.contains("private dependencies"), "{text}");
     assert!(text.contains("shared-lib"), "{text}");
     assert!(!text.contains("base caches"), "{text}");
@@ -366,7 +366,7 @@ fn a_private_dependency_refuses_the_remote_cache_a_fork_pull_request_could_resto
         REGISTRY_CONFIG.to_vec(),
     );
     let error = workflow(&configured).expect_err("a private registry and the mbx cache");
-    assert!(error.to_string().contains("cache.mbx_remote"), "{error}");
+    assert!(error.to_string().contains("mbx_remote"), "{error}");
     Ok(())
 }
 

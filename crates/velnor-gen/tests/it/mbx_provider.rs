@@ -45,7 +45,7 @@ fn a_second_mbx_provider_next_to_the_pin_is_refused_in_either_file() -> TestResu
             let (found, path, text) = refused_provider(key, visible)?;
             assert_eq!((found.as_str(), path.as_str()), (key, file));
             assert!(text.contains("second provider"), "{text}");
-            assert!(text.contains("mbx = false"), "{text}");
+            assert!(text.contains("mbx = \"off\""), "{text}");
         }
     }
     Ok(())

@@ -138,7 +138,7 @@ fn in_file(file: &RepoPath, bytes: &[u8]) -> Vec<Weakening> {
                 }
                 if config.mbx == MbxMode::Off {
                     found.push(make(
-                        "cache.mbx = false".to_owned(),
+                        "mbx = \"off\"".to_owned(),
                         "runs cargo outside mbx, so no compiler results are shared and the mise cargo wrapper is not checked".to_owned(),
                     ));
                 }
