@@ -1256,115 +1256,127 @@
         },
         {
           "id": "compile_6",
+          "if": "${{ !cancelled() && steps.restored.outcome == 'success' && steps.toolsverify.outcome == 'success' && (needs.rust-plan.outputs.skip_push != 'true' || steps.replan.outcome == 'success') && (contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' -p velnor-cow ') || contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' --workspace ')) }}",
+          "name": "Check velnor-cow alone",
+          "run": ". \"$VELNOR_EXEC\" run -- velnor-ci inputs build -- cargo check -p velnor-cow --locked --message-format=json-render-diagnostics"
+        },
+        {
+          "id": "compile_7",
           "if": "${{ !cancelled() && steps.restored.outcome == 'success' && steps.toolsverify.outcome == 'success' && (needs.rust-plan.outputs.skip_push != 'true' || steps.replan.outcome == 'success') && (contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' -p velnor-gen ') || contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' --workspace ')) }}",
           "name": "Check velnor-gen alone",
           "run": ". \"$VELNOR_EXEC\" run -- velnor-ci inputs build -- cargo check -p velnor-gen --locked --message-format=json-render-diagnostics"
         },
         {
-          "id": "compile_7",
+          "id": "compile_8",
           "if": "${{ !cancelled() && steps.restored.outcome == 'success' && steps.toolsverify.outcome == 'success' && (needs.rust-plan.outputs.skip_push != 'true' || steps.replan.outcome == 'success') && (contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' -p velnor-local ') || contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' --workspace ')) }}",
           "name": "Check velnor-local alone",
           "run": ". \"$VELNOR_EXEC\" run -- velnor-ci inputs build -- cargo check -p velnor-local --locked --message-format=json-render-diagnostics"
         },
         {
-          "id": "compile_8",
+          "id": "compile_9",
           "if": "${{ !cancelled() && steps.restored.outcome == 'success' && steps.toolsverify.outcome == 'success' && (needs.rust-plan.outputs.skip_push != 'true' || steps.replan.outcome == 'success') && (contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' -p velnor-model ') || contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' --workspace ')) }}",
           "name": "Check velnor-model alone",
           "run": ". \"$VELNOR_EXEC\" run -- velnor-ci inputs build -- cargo check -p velnor-model --locked --message-format=json-render-diagnostics"
         },
         {
-          "id": "compile_9",
+          "id": "compile_10",
           "if": "${{ !cancelled() && steps.restored.outcome == 'success' && steps.toolsverify.outcome == 'success' && (needs.rust-plan.outputs.skip_push != 'true' || steps.replan.outcome == 'success') && (contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' -p velnor-release ') || contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' --workspace ')) }}",
           "name": "Check velnor-release alone",
           "run": ". \"$VELNOR_EXEC\" run -- velnor-ci inputs build -- cargo check -p velnor-release --locked --message-format=json-render-diagnostics"
         },
         {
-          "id": "compile_10",
+          "id": "compile_11",
           "if": "${{ !cancelled() && steps.restored.outcome == 'success' && steps.toolsverify.outcome == 'success' && (needs.rust-plan.outputs.skip_push != 'true' || steps.replan.outcome == 'success') && (contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' -p velnor-render ') || contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' --workspace ')) }}",
           "name": "Check velnor-render alone",
           "run": ". \"$VELNOR_EXEC\" run -- velnor-ci inputs build -- cargo check -p velnor-render --locked --message-format=json-render-diagnostics"
         },
         {
-          "id": "compile_11",
+          "id": "compile_12",
           "if": "${{ !cancelled() && steps.restored.outcome == 'success' && steps.toolsverify.outcome == 'success' && (needs.rust-plan.outputs.skip_push != 'true' || steps.replan.outcome == 'success') && (contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' -p velnor-resource-probe ') || contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' --workspace ')) }}",
           "name": "Check velnor-resource-probe alone",
           "run": ". \"$VELNOR_EXEC\" run -- velnor-ci inputs build -- cargo check -p velnor-resource-probe --locked --message-format=json-render-diagnostics"
         },
         {
-          "id": "compile_12",
+          "id": "compile_13",
           "if": "${{ !cancelled() && steps.restored.outcome == 'success' && steps.toolsverify.outcome == 'success' && (needs.rust-plan.outputs.skip_push != 'true' || steps.replan.outcome == 'success') && (contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' -p velnor-runner ') || contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' --workspace ')) }}",
           "name": "Check velnor-runner alone",
           "run": ". \"$VELNOR_EXEC\" run -- velnor-ci inputs build -- cargo check -p velnor-runner --locked --message-format=json-render-diagnostics"
         },
         {
-          "id": "compile_13",
+          "id": "compile_14",
           "if": "${{ !cancelled() && steps.restored.outcome == 'success' && steps.toolsverify.outcome == 'success' && (needs.rust-plan.outputs.skip_push != 'true' || steps.replan.outcome == 'success') && (contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' -p velnor-runner-attestation ') || contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' --workspace ')) }}",
           "name": "Check velnor-runner-attestation alone",
           "run": ". \"$VELNOR_EXEC\" run -- velnor-ci inputs build -- cargo check -p velnor-runner-attestation --locked --message-format=json-render-diagnostics"
         },
         {
-          "id": "compile_14",
+          "id": "compile_15",
           "if": "${{ !cancelled() && steps.restored.outcome == 'success' && steps.toolsverify.outcome == 'success' && (needs.rust-plan.outputs.skip_push != 'true' || steps.replan.outcome == 'success') && (contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' -p velnor-runner-cli ') || contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' --workspace ')) }}",
           "name": "Check velnor-runner-cli alone",
           "run": ". \"$VELNOR_EXEC\" run -- velnor-ci inputs build -- cargo check -p velnor-runner-cli --locked --message-format=json-render-diagnostics"
         },
         {
-          "id": "compile_15",
+          "id": "compile_16",
           "if": "${{ !cancelled() && steps.restored.outcome == 'success' && steps.toolsverify.outcome == 'success' && (needs.rust-plan.outputs.skip_push != 'true' || steps.replan.outcome == 'success') && (contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' -p velnor-runner-core ') || contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' --workspace ')) }}",
           "name": "Check velnor-runner-core alone",
           "run": ". \"$VELNOR_EXEC\" run -- velnor-ci inputs build -- cargo check -p velnor-runner-core --locked --message-format=json-render-diagnostics"
         },
         {
-          "id": "compile_16",
+          "id": "compile_17",
           "if": "${{ !cancelled() && steps.restored.outcome == 'success' && steps.toolsverify.outcome == 'success' && (needs.rust-plan.outputs.skip_push != 'true' || steps.replan.outcome == 'success') && (contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' -p velnor-runner-github ') || contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' --workspace ')) }}",
           "name": "Check velnor-runner-github alone",
           "run": ". \"$VELNOR_EXEC\" run -- velnor-ci inputs build -- cargo check -p velnor-runner-github --locked --message-format=json-render-diagnostics"
         },
         {
-          "id": "compile_17",
+          "id": "compile_18",
           "if": "${{ !cancelled() && steps.restored.outcome == 'success' && steps.toolsverify.outcome == 'success' && (needs.rust-plan.outputs.skip_push != 'true' || steps.replan.outcome == 'success') && (contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' -p velnor-runner-host ') || contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' --workspace ')) }}",
           "name": "Check velnor-runner-host alone",
           "run": ". \"$VELNOR_EXEC\" run -- velnor-ci inputs build -- cargo check -p velnor-runner-host --locked --message-format=json-render-diagnostics"
         },
         {
-          "id": "compile_18",
+          "id": "compile_19",
           "if": "${{ !cancelled() && steps.restored.outcome == 'success' && steps.toolsverify.outcome == 'success' && (needs.rust-plan.outputs.skip_push != 'true' || steps.replan.outcome == 'success') && (contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' -p velnor-runner-image-manifest ') || contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' --workspace ')) }}",
           "name": "Check velnor-runner-image-manifest alone",
           "run": ". \"$VELNOR_EXEC\" run -- velnor-ci inputs build -- cargo check -p velnor-runner-image-manifest --locked --message-format=json-render-diagnostics"
         },
         {
-          "id": "compile_19",
+          "id": "compile_20",
           "if": "${{ !cancelled() && steps.restored.outcome == 'success' && steps.toolsverify.outcome == 'success' && (needs.rust-plan.outputs.skip_push != 'true' || steps.replan.outcome == 'success') && (contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' -p velnor-runner-qualification ') || contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' --workspace ')) }}",
           "name": "Check velnor-runner-qualification alone",
           "run": ". \"$VELNOR_EXEC\" run -- velnor-ci inputs build -- cargo check -p velnor-runner-qualification --locked --message-format=json-render-diagnostics"
         },
         {
-          "id": "compile_20",
+          "id": "compile_21",
           "if": "${{ !cancelled() && steps.restored.outcome == 'success' && steps.toolsverify.outcome == 'success' && (needs.rust-plan.outputs.skip_push != 'true' || steps.replan.outcome == 'success') && (contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' -p velnor-rust ') || contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' --workspace ')) }}",
           "name": "Check velnor-rust alone",
           "run": ". \"$VELNOR_EXEC\" run -- velnor-ci inputs build -- cargo check -p velnor-rust --locked --message-format=json-render-diagnostics"
         },
         {
-          "id": "compile_21",
+          "id": "compile_22",
+          "if": "${{ !cancelled() && steps.restored.outcome == 'success' && steps.toolsverify.outcome == 'success' && (needs.rust-plan.outputs.skip_push != 'true' || steps.replan.outcome == 'success') && (contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' -p velnor-sys ') || contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' --workspace ')) }}",
+          "name": "Check velnor-sys alone",
+          "run": ". \"$VELNOR_EXEC\" run -- velnor-ci inputs build -- cargo check -p velnor-sys --locked --message-format=json-render-diagnostics"
+        },
+        {
+          "id": "compile_23",
           "if": "${{ !cancelled() && steps.restored.outcome == 'success' && steps.toolsverify.outcome == 'success' && (needs.rust-plan.outputs.skip_push != 'true' || steps.replan.outcome == 'success') && (contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' -p velnor-test-support ') || contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' --workspace ')) }}",
           "name": "Check velnor-test-support alone",
           "run": ". \"$VELNOR_EXEC\" run -- velnor-ci inputs build -- cargo check -p velnor-test-support --locked --message-format=json-render-diagnostics"
         },
         {
-          "id": "compile_22",
+          "id": "compile_24",
           "if": "${{ !cancelled() && steps.restored.outcome == 'success' && steps.toolsverify.outcome == 'success' && (needs.rust-plan.outputs.skip_push != 'true' || steps.replan.outcome == 'success') && (contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' -p velnor-workflows ') || contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' --workspace ')) }}",
           "name": "Check velnor-workflows alone",
           "run": ". \"$VELNOR_EXEC\" run -- velnor-ci inputs build -- cargo check -p velnor-workflows --locked --message-format=json-render-diagnostics"
         },
         {
-          "id": "test_setup_55",
+          "id": "test_setup_57",
           "if": "${{ !cancelled() && steps.restored.outcome == 'success' && steps.toolsverify.outcome == 'success' && github.event.pull_request.draft != true && (github.event.pull_request.head.repo.full_name != github.repository || ((github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null))) && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name != github.repository || (github.event.pull_request.head.repo.full_name == github.repository && (contains(github.event.pull_request.labels.*.name, 'ci:run') || contains(github.event.pull_request.labels.*.name, 'ci:auto'))))) && (needs.rust-plan.outputs.skip_push != 'true' || steps.replan.outcome == 'success') }}",
           "name": "Prepare pinned Mac proof verifier",
           "run": "mise --no-config --no-env --no-hooks install aqua:sigstore/cosign@3.1.4"
         },
         {
-          "id": "test_setup_56",
-          "if": "${{ !cancelled() && steps.restored.outcome == 'success' && steps.toolsverify.outcome == 'success' && github.event.pull_request.draft != true && (github.event.pull_request.head.repo.full_name != github.repository || ((github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null))) && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name != github.repository || (github.event.pull_request.head.repo.full_name == github.repository && (contains(github.event.pull_request.labels.*.name, 'ci:run') || contains(github.event.pull_request.labels.*.name, 'ci:auto'))))) && steps.test_setup_55.outcome != 'failure' && steps.test_setup_55.outcome != 'cancelled' && (needs.rust-plan.outputs.skip_push != 'true' || steps.replan.outcome == 'success') }}",
+          "id": "test_setup_58",
+          "if": "${{ !cancelled() && steps.restored.outcome == 'success' && steps.toolsverify.outcome == 'success' && github.event.pull_request.draft != true && (github.event.pull_request.head.repo.full_name != github.repository || ((github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null))) && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name != github.repository || (github.event.pull_request.head.repo.full_name == github.repository && (contains(github.event.pull_request.labels.*.name, 'ci:run') || contains(github.event.pull_request.labels.*.name, 'ci:auto'))))) && steps.test_setup_57.outcome != 'failure' && steps.test_setup_57.outcome != 'cancelled' && (needs.rust-plan.outputs.skip_push != 'true' || steps.replan.outcome == 'success') }}",
           "name": "Prepare pinned attestation verifier",
           "run": "mise --no-config --no-env --no-hooks install gh@2.104.0"
         },
@@ -1373,7 +1385,7 @@
             "TEST_FILTER": "${{ steps.replan.outputs.rust_root_test_filter || needs.rust-plan.outputs.rust_root_test_filter }}"
           },
           "id": "test",
-          "if": "${{ !cancelled() && steps.restored.outcome == 'success' && steps.toolsverify.outcome == 'success' && github.event.pull_request.draft != true && (github.event.pull_request.head.repo.full_name != github.repository || ((github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null))) && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name != github.repository || (github.event.pull_request.head.repo.full_name == github.repository && (contains(github.event.pull_request.labels.*.name, 'ci:run') || contains(github.event.pull_request.labels.*.name, 'ci:auto'))))) && steps.test_setup_55.outcome != 'failure' && steps.test_setup_55.outcome != 'cancelled' && steps.test_setup_56.outcome != 'failure' && steps.test_setup_56.outcome != 'cancelled' && (needs.rust-plan.outputs.skip_push != 'true' || steps.replan.outcome == 'success') }}",
+          "if": "${{ !cancelled() && steps.restored.outcome == 'success' && steps.toolsverify.outcome == 'success' && github.event.pull_request.draft != true && (github.event.pull_request.head.repo.full_name != github.repository || ((github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null))) && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name != github.repository || (github.event.pull_request.head.repo.full_name == github.repository && (contains(github.event.pull_request.labels.*.name, 'ci:run') || contains(github.event.pull_request.labels.*.name, 'ci:auto'))))) && steps.test_setup_57.outcome != 'failure' && steps.test_setup_57.outcome != 'cancelled' && steps.test_setup_58.outcome != 'failure' && steps.test_setup_58.outcome != 'cancelled' && (needs.rust-plan.outputs.skip_push != 'true' || steps.replan.outcome == 'success') }}",
           "name": "Test",
           "run": ". \"$VELNOR_EXEC\" run -- velnor-ci inputs build -- cargo-nextest nextest run --workspace --locked --cargo-message-format=json-render-diagnostics --features 'local-mode,test-support' --profile ci --no-fail-fast --ignore-default-filter --status-level pass -E \"($TEST_FILTER) and not (((package(velnor-runner-host) and (test(~local::) or binary(local_host_public) or binary(local_pair_public))) or (package(velnor-local) and binary(it) and test(removal_audit::))) and (package(=velnor-runner-host) or package(=velnor-local)))\" --no-tests=pass"
         },
@@ -1385,7 +1397,7 @@
         },
         {
           "id": "saveable",
-          "if": "${{ !cancelled() && steps.test.outputs.built == 'true' && (steps.audit_1.outcome == 'success' || !((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || steps.restored.outputs.expired == 'true' || github.event_name == 'pull_request' || github.event_name == 'merge_group'))) && steps.compile_1.outcome != 'failure' && steps.compile_2.outcome != 'failure' && steps.compile_3.outcome != 'failure' && steps.compile_4.outcome != 'failure' && steps.compile_5.outcome != 'failure' && steps.compile_6.outcome != 'failure' && steps.compile_7.outcome != 'failure' && steps.compile_8.outcome != 'failure' && steps.compile_9.outcome != 'failure' && steps.compile_10.outcome != 'failure' && steps.compile_11.outcome != 'failure' && steps.compile_12.outcome != 'failure' && steps.compile_13.outcome != 'failure' && steps.compile_14.outcome != 'failure' && steps.compile_15.outcome != 'failure' && steps.compile_16.outcome != 'failure' && steps.compile_17.outcome != 'failure' && steps.compile_18.outcome != 'failure' && steps.compile_19.outcome != 'failure' && steps.compile_20.outcome != 'failure' && steps.compile_21.outcome != 'failure' && steps.compile_22.outcome != 'failure' && steps.restored.outcome == 'success' && steps.replan.outcome != 'failure' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}",
+          "if": "${{ !cancelled() && steps.test.outputs.built == 'true' && (steps.audit_1.outcome == 'success' || !((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || steps.restored.outputs.expired == 'true' || github.event_name == 'pull_request' || github.event_name == 'merge_group'))) && steps.compile_1.outcome != 'failure' && steps.compile_2.outcome != 'failure' && steps.compile_3.outcome != 'failure' && steps.compile_4.outcome != 'failure' && steps.compile_5.outcome != 'failure' && steps.compile_6.outcome != 'failure' && steps.compile_7.outcome != 'failure' && steps.compile_8.outcome != 'failure' && steps.compile_9.outcome != 'failure' && steps.compile_10.outcome != 'failure' && steps.compile_11.outcome != 'failure' && steps.compile_12.outcome != 'failure' && steps.compile_13.outcome != 'failure' && steps.compile_14.outcome != 'failure' && steps.compile_15.outcome != 'failure' && steps.compile_16.outcome != 'failure' && steps.compile_17.outcome != 'failure' && steps.compile_18.outcome != 'failure' && steps.compile_19.outcome != 'failure' && steps.compile_20.outcome != 'failure' && steps.compile_21.outcome != 'failure' && steps.compile_22.outcome != 'failure' && steps.compile_23.outcome != 'failure' && steps.compile_24.outcome != 'failure' && steps.restored.outcome == 'success' && steps.replan.outcome != 'failure' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}",
           "name": "Record that the build can be saved",
           "run": "echo 'the build can be saved'"
         },
@@ -1468,7 +1480,7 @@
           "env": {
             "BASE_CACHE_KEY": "${{ steps.target_root.outputs.cache-matched-key }}",
             "EXPECTED_SOURCE_IDENTITY": "${{ steps.delta_base_root.outputs.source_identity }}",
-            "VELNOR_DELTA_PACKAGES": "velnor-archive-guard\nvelnor-cache-rules\nvelnor-ci\nvelnor-gen\nvelnor-local\nvelnor-model\nvelnor-release\nvelnor-render\nvelnor-resource-probe\nvelnor-runner\nvelnor-runner-attestation\nvelnor-runner-cli\nvelnor-runner-core\nvelnor-runner-github\nvelnor-runner-host\nvelnor-runner-image-manifest\nvelnor-runner-qualification\nvelnor-rust\nvelnor-test-support\nvelnor-workflows\n"
+            "VELNOR_DELTA_PACKAGES": "velnor-archive-guard\nvelnor-cache-rules\nvelnor-ci\nvelnor-cow\nvelnor-gen\nvelnor-local\nvelnor-model\nvelnor-release\nvelnor-render\nvelnor-resource-probe\nvelnor-runner\nvelnor-runner-attestation\nvelnor-runner-cli\nvelnor-runner-core\nvelnor-runner-github\nvelnor-runner-host\nvelnor-runner-image-manifest\nvelnor-runner-qualification\nvelnor-rust\nvelnor-sys\nvelnor-test-support\nvelnor-workflows\n"
           },
           "id": "delta",
           "if": "${{ github.event_name == 'pull_request' && !cancelled() && github.event.pull_request.head.repo.full_name == github.repository && steps.restored.outcome == 'success' && steps.replan.outcome != 'failure' }}",
@@ -1953,7 +1965,7 @@
           "env": {
             "BASE_CACHE_KEY": "${{ steps.target_root.outputs.cache-matched-key }}",
             "EXPECTED_SOURCE_IDENTITY": "${{ steps.delta_base_root.outputs.source_identity }}",
-            "VELNOR_DELTA_PACKAGES": "velnor-archive-guard\nvelnor-cache-rules\nvelnor-ci\nvelnor-gen\nvelnor-local\nvelnor-model\nvelnor-release\nvelnor-render\nvelnor-resource-probe\nvelnor-runner\nvelnor-runner-attestation\nvelnor-runner-cli\nvelnor-runner-core\nvelnor-runner-github\nvelnor-runner-host\nvelnor-runner-image-manifest\nvelnor-runner-qualification\nvelnor-rust\nvelnor-test-support\nvelnor-workflows\n"
+            "VELNOR_DELTA_PACKAGES": "velnor-archive-guard\nvelnor-cache-rules\nvelnor-ci\nvelnor-cow\nvelnor-gen\nvelnor-local\nvelnor-model\nvelnor-release\nvelnor-render\nvelnor-resource-probe\nvelnor-runner\nvelnor-runner-attestation\nvelnor-runner-cli\nvelnor-runner-core\nvelnor-runner-github\nvelnor-runner-host\nvelnor-runner-image-manifest\nvelnor-runner-qualification\nvelnor-rust\nvelnor-sys\nvelnor-test-support\nvelnor-workflows\n"
           },
           "id": "delta",
           "if": "${{ github.event_name == 'pull_request' && !cancelled() && github.event.pull_request.head.repo.full_name == github.repository && steps.restored.outcome == 'success' && steps.replan.outcome != 'failure' }}",

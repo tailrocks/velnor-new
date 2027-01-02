@@ -57,6 +57,11 @@ packages = ["velnor-ci"]
 complete = true
 
 [[stacks.rust.inputs]]
+globs = ["crates/velnor-cow/**"]
+packages = ["velnor-cow"]
+complete = true
+
+[[stacks.rust.inputs]]
 globs = [".mise-version", ".velnor/rust-ci.lock", ".velnor/rust-inputs.lock", ".velnor/rust-toolchain.toml", "generator/samples/**", "mise.toml", "scripts/archive-guard-inputs.txt"]
 packages = ["velnor-ci"]
 complete = true

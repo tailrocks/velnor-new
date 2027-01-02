@@ -220,7 +220,7 @@ fn resolve(
         .filter(|index| {
             let entry = &entries[*index];
             version.is_none_or(|version| entry.version == version)
-                && source.is_none_or(|source| entry.source.as_deref() == Some(source))
+                && source.is_none_or(|source| source_matches(entry.source.as_deref(), source))
         });
     match (found.next(), found.next()) {
         (Some(index), None) => Ok(index),
@@ -229,3 +229,28 @@ fn resolve(
         ))),
     }
 }
+
+fn source_matches(entry: Option<&str>, reference: &str) -> bool {
+    let Some(entry) = entry else {
+        return false;
+    };
+    if entry == reference {
+        return true;
+    }
+    if reference.contains('#') {
+        return false;
+    }
+    let (Some(entry), Some(reference)) =
+        (entry.strip_prefix("git+"), reference.strip_prefix("git+"))
+    else {
+        return false;
+    };
+    let Some((base, commit)) = entry.rsplit_once('#') else {
+        return false;
+    };
+    base == reference && !commit.is_empty() && commit.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+#[cfg(test)]
+#[path = "cargo_lock_tests.rs"]
+mod tests;

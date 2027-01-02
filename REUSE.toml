@@ -4982,6 +4982,7 @@ path = [
   "docs/proposed/task-execution-contract.md",
   "docs/proposed/tooling-input-contract.md",
   "docs/proposed/tools-cache-v2.md",
+  "docs/proposed/velnor-10x-rearchitecture.md",
   "docs/proposed/velnor-runner-architecture.md",
   "docs/proposed/velnor-user-experience.md",
   "docs/proposed/version-policy.md",

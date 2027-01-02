@@ -182,21 +182,33 @@ pub(crate) fn only_private_git(
     view: &RepoView,
     roots: &[RustRoot],
     helper: Option<&HelperRelease>,
-) -> bool {
+) -> Result<bool, DetectError> {
     let http = helper.is_some_and(|helper| helper.version().at_least(HTTP_GIT_HELPER));
-    let locks = roots.iter().all(|root| {
-        view.files
-            .get(&root.manifest.sibling(&CARGO_LOCK))
-            .and_then(|bytes| std::str::from_utf8(bytes).ok())
-            .is_some_and(|text| cacheable_lock(text, http).unwrap_or(false))
-    });
-    locks
-        && !effective_configs(&view.files)
-            .filter(|(path, _)| reaches_a_check(path, roots))
-            .any(|(_, bytes)| {
-                !std::str::from_utf8(bytes)
-                    .is_ok_and(|text| cacheable_config(text).unwrap_or(false))
-            })
+    for root in roots {
+        let path = root.manifest.sibling(&CARGO_LOCK);
+        let Some(bytes) = view.files.get(&path) else {
+            return Ok(false);
+        };
+        let text =
+            std::str::from_utf8(bytes).map_err(|_| DetectError::invalid(&path, Reason::NotUtf8))?;
+        let cacheable = cacheable_lock(text, http)
+            .map_err(|error| DetectError::invalid(&path, Reason::CargoLock(error)))?;
+        if !cacheable {
+            return Ok(false);
+        }
+    }
+    for (path, bytes) in
+        effective_configs(&view.files).filter(|(path, _)| reaches_a_check(path, roots))
+    {
+        let text =
+            std::str::from_utf8(bytes).map_err(|_| DetectError::invalid(path, Reason::NotUtf8))?;
+        let cacheable = cacheable_config(text)
+            .map_err(|error| DetectError::invalid(path, Reason::CargoLock(error)))?;
+        if !cacheable {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 pub fn cacheable_config(text: &str) -> Result<bool, crate::lock::LockError> {
