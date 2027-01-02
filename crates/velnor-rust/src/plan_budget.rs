@@ -203,14 +203,19 @@ pub(crate) fn workflow(facts: &RepoFacts, jobs: Vec<Job>) -> WorkflowPlan {
     }
 }
 
-/// `mold` maps every native link on a self-hosted Linux pool unless the config
-/// names `wild`; nothing is selected for a GitHub-hosted pool.
-fn mbx_linker(facts: &RepoFacts) -> Option<&'static str> {
+/// `rust-lld` maps every native link on a self-hosted Linux pool unless the
+/// config names a validated selector; nothing is selected for a GitHub-hosted
+/// pool.
+fn mbx_linker(facts: &RepoFacts) -> Option<String> {
     let config = &facts.config;
     let self_hosted = !config.hosted_runners.contains(&config.runner)
         && !velnor_model::names_known_github_runner(config.runner.as_str());
-    (config.mbx.routed() && self_hosted)
-        .then(|| config.linker.map_or("mold", |linker| linker.as_str()))
+    (config.mbx.routed() && self_hosted).then(|| {
+        config.linker.as_ref().map_or_else(
+            || velnor_model::RustCiConfig::DEFAULT_LINKER_SELECTOR.to_owned(),
+            |linker| linker.as_str().to_owned(),
+        )
+    })
 }
 
 pub(crate) fn draft_guard(facts: &RepoFacts) -> Vec<Step> {

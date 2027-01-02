@@ -9,9 +9,12 @@ use crate::pinned_actions::{
 };
 
 mod check;
+#[cfg(test)]
+mod check_tests;
 mod id_token;
 mod model;
 mod secrets;
+mod soundness;
 mod uniqueness;
 
 pub use check::check_rules;
@@ -110,6 +113,7 @@ pub enum Rule {
     PrettierFormatter,
     MissingTsrsSoundness(&'static str),
     GitleaksWithoutIgnoreAllow,
+    InvalidMbxLinker(String),
     TimeoutOutOfRange(u16),
 }
 
@@ -197,6 +201,7 @@ impl fmt::Display for RuleViolation {
             | Rule::PrettierFormatter
             | Rule::MissingTsrsSoundness(_)
             | Rule::GitleaksWithoutIgnoreAllow
+            | Rule::InvalidMbxLinker(_)
             | Rule::CacheKeyTooLong(_)
             | Rule::EnvTooLong(_)
             | Rule::ExpressionTooLong(_)

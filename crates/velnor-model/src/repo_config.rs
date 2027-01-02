@@ -12,16 +12,20 @@ use crate::os::Os;
 use crate::plan::cron::CronExpr;
 use crate::policy_table::PolicyTable;
 pub use crate::public_sources::{GitRepository, PublicSources};
-use crate::runner_refusal::RUNNER_X64;
 use crate::shape::Shape;
 use crate::test_lane::TestLane;
 
 mod default;
 mod labels;
+mod linker;
+mod private;
 mod v30;
 
 #[expect(unreachable_pub, reason = "reachable through RustCiConfig fields")]
-pub use v30::{BunConfig, GitleaksMode, Linker};
+pub use linker::Linker;
+pub use private::{CratesMirror, PrivateHandoff, PrivateSources};
+#[expect(unreachable_pub, reason = "reachable through RustCiConfig fields")]
+pub use v30::{BunConfig, GitleaksMode};
 
 pub use crate::setup_phase::SetupPhase;
 use crate::test_group::TestGroup;
@@ -78,7 +82,8 @@ pub struct RustCiConfig {
     pub mbx: MbxMode,
     /// The `[bun]` table with the `v30.0` soundness defaults.
     pub bun: BunConfig,
-    /// `linker = "mold" | "wild"`; `None` lets the renderer pick `mold` on Linux self-hosted.
+    /// `linker`: a validated mbx 2.7.1 selector; `None` lets the renderer pick
+    /// `rust-lld` on Linux self-hosted pools.
     pub linker: Option<Linker>,
     /// `gitleaks = "strict"`: the tree scan runs with `--ignore-gitleaks-allow`.
     pub gitleaks: GitleaksMode,
@@ -357,51 +362,4 @@ pub enum CiDebugInfo {
 pub struct InputRule {
     pub glob: PathGlob,
     pub packages: Vec<PackageName>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CratesMirror {
-    pub runner: RunnerLabel,
-    pub registry: String,
-    pub cainfo: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PrivateSources {
-    pub app_id: String,
-    pub private_key: String,
-    pub environment: Option<String>,
-    pub signing_public_key: Option<String>,
-    pub owner: String,
-    pub repositories: Vec<String>,
-    pub runner: Option<RunnerLabel>,
-    pub hold: Option<bool>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PrivateHandoff<'a> {
-    pub environment: &'a str,
-    pub signing_public_key: &'a str,
-}
-
-impl PrivateSources {
-    #[must_use]
-    pub fn handoff(&self) -> Option<PrivateHandoff<'_>> {
-        Some(PrivateHandoff {
-            environment: self.environment.as_deref()?,
-            signing_public_key: self.signing_public_key.as_deref()?,
-        })
-    }
-
-    #[must_use]
-    pub fn producer_runner(&self) -> RunnerLabel {
-        self.runner
-            .clone()
-            .unwrap_or(RunnerLabel::from_static(RUNNER_X64))
-    }
-
-    #[must_use]
-    pub fn requires_hosted_default_runner(&self) -> bool {
-        self.handoff().is_some() && self.runner.is_none()
-    }
 }

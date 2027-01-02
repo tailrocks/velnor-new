@@ -85,10 +85,12 @@ pub(crate) fn take(raw: &mut crate::config::RawConfig) -> V30Input {
 pub(crate) fn apply(raw: &V30Input, config: &mut RustCiConfig) -> Result<(), Reason> {
     config.concurrency_cancel_pr = concurrency_cancel_pr(raw.concurrency)?;
     if let Some(text) = raw.linker.as_deref() {
-        config.linker =
-            Some(RustCiConfig::parse_linker(text).ok_or_else(|| {
-                invalid("linker", format!("{text:?} (use \"mold\" or \"wild\")"))
-            })?);
+        config.linker = Some(RustCiConfig::parse_linker(text).ok_or_else(|| {
+            invalid(
+                "linker",
+                format!("{text:?} ({})", RustCiConfig::LINKER_SYNTAX),
+            )
+        })?);
     }
     if let Some(text) = raw.gitleaks.as_deref() {
         config.gitleaks = RustCiConfig::parse_gitleaks(text).ok_or_else(|| {

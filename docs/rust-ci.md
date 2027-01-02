@@ -151,7 +151,7 @@ Every key of `.velnor/rust-ci.toml`, with its default. `generator/CONFIG.md` has
 |---|---|---|
 | `shape` | `"auto"` | `one-job`, `lint-test`, `groups` or `auto` |
 | `bun` | see below | table of Bun/Oxc soundness defaults: `tsrs_fast = false` (`TSRS_FAST=0` on every blocking gate), `oxlint_threads = 4` (`OXLINT_THREADS=4`, with `RAYON_NUM_THREADS=4`), `formatter = "oxfmt"` (prettier is refused), `test_parallel = 4` (`--parallel=4 --max-concurrency=4` on `bun test`), `playwright_cache = true` and `playwright_shards = 0` (up to 16), see `generator/CONFIG.md` |
-| `linker` | `"mold"` on Linux self-hosted pools | `mold` or `wild`, passed to `mbx` as `MBX_LINKER`; nothing is selected on GitHub-hosted runners |
+| `linker` | `"rust-lld"` on Linux self-hosted pools | `rust-lld`, `system`, `mold@<version>`, `wild@<version>`, or `path:<absolute-path>`, passed to `mbx` 2.7.1 as `MBX_LINKER`; bare `mold`/`wild` and relative `path:` values are refused; nothing is selected on GitHub-hosted runners |
 | `mbx` | `"default"` | `required`, `default` or `off`; together with the `mise.toml` pin it requires `mr-boxington >= 2.7.0` (the release the fleet pins is 2.7.1) and emits the mbx shim, scheduler, linker and remote prefetch wiring |
 | `mbx_remote` | none | `off`, `github-actions` or `cluster`; also accepted in the `[cache]` table |
 | `gitleaks` | `"strict"` | `strict`: every generated tree scan requires `--ignore-gitleaks-allow` and refuses diff-only scans |

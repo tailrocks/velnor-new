@@ -3,7 +3,8 @@
 
 use velnor_model::{FilterRef, LaneFeatures, TEST_STEP};
 
-use crate::cargo::{DOC_RUN, clippy, lane_flags, nextest_run, without_binaries};
+use crate::cargo::{DOC_RUN, clippy, lane_flags};
+use crate::nextest::{nextest_run, without_binaries};
 use crate::rules::Value;
 
 /// The default step may select nothing, because the plan narrows it to the

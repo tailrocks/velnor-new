@@ -12,7 +12,7 @@
 
 use std::fmt;
 
-use super::RustCiConfig;
+use super::{Linker, RustCiConfig};
 
 /// A `MAJOR.MINOR.PATCH` tool version, with an optional leading `v` and
 /// pre-release or build suffix.
@@ -83,32 +83,6 @@ pub const RAYON_NUM_THREADS: u16 = 4;
 pub const BUN_TEST_CONCURRENCY: u16 = 4;
 pub const BUN_PLAYWRIGHT_MAX_SHARDS: u16 = 16;
 pub const BUN_MAX_THREADS: u16 = 64;
-
-/// The native linker `mbx` selects through `linker.default` on Linux CI.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Linker {
-    Mold,
-    Wild,
-}
-
-impl Linker {
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Mold => "mold",
-            Self::Wild => "wild",
-        }
-    }
-
-    #[must_use]
-    pub fn parse(text: &str) -> Option<Self> {
-        match text.trim() {
-            "mold" => Some(Self::Mold),
-            "wild" => Some(Self::Wild),
-            _ => None,
-        }
-    }
-}
 
 /// The JavaScript formatter `velnor-gen` accepts for TypeScript repositories.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -247,6 +221,11 @@ impl GitleaksMode {
 }
 
 impl RustCiConfig {
+    /// The valid mbx 2.7.1 linker selector syntax named by validation errors.
+    pub const LINKER_SYNTAX: &'static str = Linker::SYNTAX;
+    /// The default linker selector on Linux self-hosted pools.
+    pub const DEFAULT_LINKER_SELECTOR: &'static str = Linker::DEFAULT_SELECTOR;
+
     /// True when `version` parses and is at least the `mr-boxington` floor.
     #[must_use]
     pub fn mbx_version_supported(version: &str) -> bool {

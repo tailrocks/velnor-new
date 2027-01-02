@@ -101,7 +101,7 @@
       "cache-mode": "read",
       "env": {
         "MBX_CARGO_SHIM_MODE": "1",
-        "MBX_LINKER": "mold",
+        "MBX_LINKER": "rust-lld",
         "MBX_SCHEDULER": "1",
         "MBX_SCHEDULER_PRESSURE": "1"
       },
@@ -152,7 +152,7 @@
       "cache-mode": "write",
       "env": {
         "MBX_CARGO_SHIM_MODE": "1",
-        "MBX_LINKER": "mold",
+        "MBX_LINKER": "rust-lld",
         "MBX_SCHEDULER": "1",
         "MBX_SCHEDULER_PRESSURE": "1",
         "VELNOR_MBX_REPORTS": "true"
@@ -405,7 +405,7 @@
       "cache-mode": "read",
       "env": {
         "MBX_CARGO_SHIM_MODE": "1",
-        "MBX_LINKER": "mold",
+        "MBX_LINKER": "rust-lld",
         "MBX_SCHEDULER": "1",
         "MBX_SCHEDULER_PRESSURE": "1"
       },
@@ -452,7 +452,7 @@
       "cache-mode": "read",
       "env": {
         "MBX_CARGO_SHIM_MODE": "1",
-        "MBX_LINKER": "mold",
+        "MBX_LINKER": "rust-lld",
         "MBX_SCHEDULER": "1",
         "MBX_SCHEDULER_PRESSURE": "1"
       },
@@ -499,7 +499,7 @@
       "cache-mode": "read",
       "env": {
         "MBX_CARGO_SHIM_MODE": "1",
-        "MBX_LINKER": "mold",
+        "MBX_LINKER": "rust-lld",
         "MBX_SCHEDULER": "1",
         "MBX_SCHEDULER_PRESSURE": "1"
       },
@@ -546,7 +546,7 @@
       "cache-mode": "read",
       "env": {
         "MBX_CARGO_SHIM_MODE": "1",
-        "MBX_LINKER": "mold",
+        "MBX_LINKER": "rust-lld",
         "MBX_SCHEDULER": "1",
         "MBX_SCHEDULER_PRESSURE": "1"
       },
@@ -593,7 +593,7 @@
       "cache-mode": "read",
       "env": {
         "MBX_CARGO_SHIM_MODE": "1",
-        "MBX_LINKER": "mold",
+        "MBX_LINKER": "rust-lld",
         "MBX_SCHEDULER": "1",
         "MBX_SCHEDULER_PRESSURE": "1"
       },
@@ -640,7 +640,7 @@
       "cache-mode": "read",
       "env": {
         "MBX_CARGO_SHIM_MODE": "1",
-        "MBX_LINKER": "mold",
+        "MBX_LINKER": "rust-lld",
         "MBX_SCHEDULER": "1",
         "MBX_SCHEDULER_PRESSURE": "1"
       },
@@ -687,7 +687,7 @@
       "cache-mode": "write",
       "env": {
         "MBX_CARGO_SHIM_MODE": "1",
-        "MBX_LINKER": "mold",
+        "MBX_LINKER": "rust-lld",
         "MBX_SCHEDULER": "1",
         "MBX_SCHEDULER_PRESSURE": "1"
       },
@@ -914,7 +914,7 @@
       "env": {
         "CARGO_TARGET_DIR": "${{ github.workspace }}/target",
         "MBX_CARGO_SHIM_MODE": "1",
-        "MBX_LINKER": "mold",
+        "MBX_LINKER": "rust-lld",
         "MBX_SCHEDULER": "1",
         "MBX_SCHEDULER_PRESSURE": "1",
         "VELNOR_MBX_REPORTS": "true"

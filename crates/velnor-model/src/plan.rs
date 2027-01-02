@@ -55,8 +55,9 @@ pub struct WorkflowPlan {
     pub hosted_runners: HostedRunners,
     pub trusted_runners: TrustedRunners,
     pub routing: crate::Routing,
-    /// The native linker `mbx` selects on Linux self-hosted runners (`mold` or `wild`).
-    pub mbx_linker: Option<&'static str>,
+    /// The validated mbx 2.7.1 linker selector on Linux self-hosted runners
+    /// (`rust-lld` by default); `None` on GitHub-hosted runners.
+    pub mbx_linker: Option<String>,
     /// Run `mbx prefetch` before Cargo when a remote `mbx-cache` is configured.
     pub mbx_prefetch: bool,
     /// Pass `mbx`'s cgroup-aware scheduler settings to every mbx job.

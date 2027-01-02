@@ -45,7 +45,7 @@ pub(crate) fn mbx_env(job: &Job, plan: &WorkflowPlan) -> Vec<(String, Value)> {
         text("MBX_SCHEDULER", "1"),
         text("MBX_SCHEDULER_PRESSURE", "1"),
     ];
-    if let Some(linker) = plan.mbx_linker
+    if let Some(linker) = plan.mbx_linker.as_deref()
         && !names_known_github_runner(job.runs_on.as_str())
     {
         env.push(text("MBX_LINKER", linker));

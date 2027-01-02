@@ -63,6 +63,10 @@ pub(crate) fn v30(rule: &Rule) -> Option<String> {
         Rule::GitleaksWithoutIgnoreAllow => Some(
             "a gitleaks step must scan the tree with --ignore-gitleaks-allow and must not rely on a diff-only scan".to_owned(),
         ),
+        Rule::InvalidMbxLinker(selector) => Some(format!(
+            "MBX_LINKER {selector:?} is not a valid mbx 2.7.1 linker; {}",
+            velnor_model::RustCiConfig::LINKER_SYNTAX
+        )),
         _ => None,
     }
 }

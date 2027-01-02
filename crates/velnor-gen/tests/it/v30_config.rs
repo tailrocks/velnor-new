@@ -63,14 +63,43 @@ fn declarative_linker_mbx_gitleaks_and_cancel_fields_parse_with_smart_defaults()
     assert_eq!(defaults.config.gitleaks.as_str(), "strict");
 
     let repo = config(
-        "linker = \"wild\"\nmbx = \"required\"\nmbx_remote = \"cluster\"\ngitleaks = \"strict\"\nconcurrency_cancel_pr = true\n",
+        "linker = \"wild@0.10.0\"\nmbx = \"required\"\nmbx_remote = \"cluster\"\ngitleaks = \"strict\"\nconcurrency_cancel_pr = true\n",
     )?;
     let facts = detect(&repo)?;
-    assert!(facts.config.linker.is_some_and(|linker| linker.as_str() == "wild"));
+    assert!(facts.config.linker.is_some_and(|linker| linker.as_str() == "wild@0.10.0"));
     assert_eq!(facts.config.mbx, MbxMode::Required);
     assert_eq!(facts.config.mbx_remote, MbxRemote::Cluster);
 
-    assert!(refusal("linker = \"ld\"\n")?.contains("linker"));
+    for invalid in [
+        "mold",
+        "wild",
+        "ld",
+        "mold@latest",
+        "path:tools/mold",
+        "path:./mold",
+    ] {
+        let error = refusal(&format!("linker = \"{invalid}\"\n"))?;
+        assert!(error.contains("linker"), "{invalid}: {error}");
+        assert!(error.contains("rust-lld"), "{invalid}: {error}");
+    }
+    for valid in [
+        "rust-lld",
+        "system",
+        "mold@2.42.0",
+        "wild@0.10.0",
+        "path:/opt/bin/mold",
+    ] {
+        let repo = config(&format!("linker = \"{valid}\"\n"))?;
+        let facts = detect(&repo)?;
+        assert!(
+            facts
+                .config
+                .linker
+                .as_ref()
+                .is_some_and(|linker| linker.as_str() == valid),
+            "{valid}"
+        );
+    }
     assert!(refusal("gitleaks = \"off\"\n")?.contains("gitleaks"));
     assert!(refusal("concurrency_cancel_pr = false\n")?.contains("concurrency_cancel_pr"));
     assert!(refusal("mbx = \"sometimes\"\n")?.contains("mbx"));
@@ -135,7 +164,7 @@ fn config_runner(runner: &str) -> Result<RepoView, Box<dyn std::error::Error>> {
 
 #[test]
 fn mbx_jobs_export_the_v30_shim_scheduler_linker_and_prefetch_step() -> TestResult {
-    let repo = config("runner = \"ubuntu-26.04-scale-set\"\nmbx = \"required\"\nmbx_remote = \"cluster\"\nlinker = \"wild\"\n")?;
+    let repo = config("runner = \"ubuntu-26.04-scale-set\"\nmbx = \"required\"\nmbx_remote = \"cluster\"\nlinker = \"wild@0.10.0\"\n")?;
     let text = workflow(&repo)?;
     let yaml = document(&text)?;
     let jobs = yaml["jobs"].as_object().ok_or("no jobs")?;
@@ -163,7 +192,7 @@ fn mbx_jobs_export_the_v30_shim_scheduler_linker_and_prefetch_step() -> TestResu
         assert_eq!(env["MBX_CARGO_SHIM_MODE"], "1", "{id}");
         assert_eq!(env["MBX_SCHEDULER"], "1", "{id}");
         assert_eq!(env["MBX_SCHEDULER_PRESSURE"], "1", "{id}");
-        assert_eq!(env["MBX_LINKER"], "wild", "{id}");
+        assert_eq!(env["MBX_LINKER"], "wild@0.10.0", "{id}");
         assert!(env["MBX_REMOTE_MODE"].is_null(), "{id}: {:?}", env["MBX_REMOTE_MODE"]);
         assert!(
             steps.iter().any(|step| step["run"]
@@ -173,6 +202,15 @@ fn mbx_jobs_export_the_v30_shim_scheduler_linker_and_prefetch_step() -> TestResu
         );
     }
     assert!(mbx_jobs > 0, "{text}");
+    Ok(())
+}
+
+#[test]
+fn self_hosted_mbx_jobs_default_to_rust_lld() -> TestResult {
+    let repo = config("runner = \"ubuntu-26.04-scale-set\"\nmbx = \"required\"\nmbx_remote = \"cluster\"\n")?;
+    let text = workflow(&repo)?;
+    assert!(text.contains("MBX_LINKER: rust-lld"), "{text}");
+    assert!(!text.contains("MBX_LINKER: mold"), "{text}");
     Ok(())
 }
 
