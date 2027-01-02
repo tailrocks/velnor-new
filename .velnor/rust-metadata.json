@@ -905,6 +905,133 @@
           ]
         },
         {
+          "name": "velnor-cow",
+          "version": "0.0.0",
+          "manifest": "crates/velnor-cow/Cargo.toml",
+          "dependencies": [
+            {
+              "name": "blake3",
+              "kind": "normal",
+              "manifest": null
+            },
+            {
+              "name": "rustix",
+              "kind": "normal",
+              "manifest": null,
+              "features": [
+                "event",
+                "fs",
+                "mount",
+                "net",
+                "pipe",
+                "process",
+                "std",
+                "stdio",
+                "thread"
+              ]
+            },
+            {
+              "name": "thiserror",
+              "kind": "normal",
+              "manifest": null
+            },
+            {
+              "name": "blake3",
+              "kind": "dev",
+              "manifest": null
+            },
+            {
+              "name": "rustix",
+              "kind": "dev",
+              "manifest": null,
+              "features": [
+                "event",
+                "fs",
+                "mount",
+                "net",
+                "pipe",
+                "process",
+                "std",
+                "stdio",
+                "thread"
+              ]
+            },
+            {
+              "name": "tempfile",
+              "kind": "dev",
+              "manifest": null
+            },
+            {
+              "name": "velnor-sys",
+              "kind": "normal",
+              "manifest": "crates/velnor-sys/Cargo.toml",
+              "platform": "cfg(target_os = \"macos\")"
+            }
+          ],
+          "targets": [
+            {
+              "name": "velnor_cow",
+              "kinds": [
+                "lib"
+              ],
+              "tests": true,
+              "doctest": false,
+              "source": "crates/velnor-cow/src/lib.rs",
+              "requires_features": false
+            },
+            {
+              "name": "cow_bench",
+              "kinds": [
+                "example"
+              ],
+              "tests": false,
+              "doctest": false,
+              "source": "crates/velnor-cow/examples/cow_bench.rs",
+              "requires_features": false
+            },
+            {
+              "name": "it",
+              "kinds": [
+                "test"
+              ],
+              "tests": true,
+              "doctest": false,
+              "source": "crates/velnor-cow/tests/it/main.rs",
+              "requires_features": false
+            }
+          ]
+        },
+        {
+          "name": "velnor-sys",
+          "version": "0.0.0",
+          "manifest": "crates/velnor-sys/Cargo.toml",
+          "dependencies": [
+            {
+              "name": "tempfile",
+              "kind": "dev",
+              "manifest": null
+            },
+            {
+              "name": "libc",
+              "kind": "normal",
+              "manifest": null,
+              "platform": "cfg(target_os = \"macos\")"
+            }
+          ],
+          "targets": [
+            {
+              "name": "velnor_sys",
+              "kinds": [
+                "lib"
+              ],
+              "tests": true,
+              "doctest": false,
+              "source": "crates/velnor-sys/src/lib.rs",
+              "requires_features": false
+            }
+          ]
+        },
+        {
           "name": "velnor-local",
           "version": "0.0.0",
           "manifest": "crates/velnor-local/Cargo.toml",
@@ -2739,10 +2866,11 @@
     }
   },
   "manifests": {
-    "Cargo.toml": "cbe140e50001a9195e50aa648ddb91e716816415766799d793958ad5d5e9c750",
+    "Cargo.toml": "cff475ef1d7da4ebd52e883cd91b9089963bb41c721c6ea9d5b2ebe5b144535a",
     "crates/velnor-archive-guard/Cargo.toml": "baca879d0a490d66e9ff6ceedb8ef927325a64110bea6b5620ea8fcd09421787",
     "crates/velnor-cache-rules/Cargo.toml": "c49e4864fd3126e8ab1e3df4ea44436cf09252c9f871a3ebe87bc13e5986a79d",
     "crates/velnor-ci/Cargo.toml": "d3de1a368a6a59ea564fe54b10c9323dbf68e1f51f61746c729dcc5ab8d5e98b",
+    "crates/velnor-cow/Cargo.toml": "7d52de377d0b22ed41d4f19e16fa493b77388b1e4dc798f9f700f9b547c008fe",
     "crates/velnor-gen/Cargo.toml": "2d20122f533566583686b8db2dffa3693e21fe81906e5cd7ab11a2cbdb2b59cf",
     "crates/velnor-local/Cargo.toml": "bba02c2cbf33a5d8aa3d79825a2afc53ca5b6da90a8ca5268e7974b51beef2be",
     "crates/velnor-model/Cargo.toml": "8f25044711f94d1edf7a9cf8a37842019c7dc82d0f9f14f3659fb9af5fecf7a8",
@@ -2758,8 +2886,9 @@
     "crates/velnor-runner-qualification/Cargo.toml": "ec7d6d10f70bd284156c4f5849d6b3ca6c9fe90eb97f0ac93d79c9d9663ad731",
     "crates/velnor-runner/Cargo.toml": "5138e19b87368841f94694c5c6be605c1570f096d363044432e038b58f2faab6",
     "crates/velnor-rust/Cargo.toml": "c9be26a0cb2e638e019b6660a3a1204aea86063f479c1ea015724dd6957ba5d8",
+    "crates/velnor-sys/Cargo.toml": "72ca6b6d4b2b29950838792b8abad03dbf62f657e0e36f48be5f6183d77b7caa",
     "crates/velnor-test-support/Cargo.toml": "49ec531d224c06872e3d7b89032ffbcf60a195949b2fd68154bc8338dbb8dabf",
     "crates/velnor-workflows/Cargo.toml": "bc00d8eb2af26ef6bfb8601e325ae837846d2711848cf1854e5b91cceb36b6de"
   },
-  "layout": "0b741fe4f88e02bcbbaf3296741a63c64653afd0931843034734f62ca74d0a99"
+  "layout": "74ac1bd3f50949ba5952f21265644e2278eb65f3a7dda475ab4e59614d50d496"
 }

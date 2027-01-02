@@ -4739,6 +4739,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "velnor-cow"
+version = "0.0.0"
+dependencies = [
+ "blake3",
+ "rustix 1.1.6",
+ "tempfile",
+ "thiserror",
+ "velnor-sys",
+]
+
+[[package]]
 name = "velnor-gen"
 version = "0.1.143"
 dependencies = [
@@ -5004,6 +5015,14 @@ dependencies = [
  "url",
  "velnor-cache-rules",
  "velnor-model",
+]
+
+[[package]]
+name = "velnor-sys"
+version = "0.0.0"
+dependencies = [
+ "libc",
+ "tempfile",
 ]
 
 [[package]]
