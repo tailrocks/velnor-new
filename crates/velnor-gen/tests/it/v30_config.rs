@@ -109,6 +109,15 @@ fn declarative_linker_mbx_gitleaks_and_cancel_fields_parse_with_smart_defaults()
 }
 
 #[test]
+fn the_cache_table_is_refused() -> TestResult {
+    for text in ["[cache]\nmbx = true\n", "[cache]\nmbx_remote = \"github-actions\"\n"] {
+        let error = refusal(text)?;
+        assert!(error.contains("cache"), "{text}: {error}");
+    }
+    Ok(())
+}
+
+#[test]
 fn hosted_true_on_a_self_hosted_scale_set_label_is_refused() -> TestResult {
     let error = refusal("runner = \"ubuntu-26.04-scale-set\"\nhosted = true\n")?;
     assert!(error.contains("scale-set"), "{error}");

@@ -167,11 +167,14 @@ fn every_key_the_release_parser_accepts_has_a_helper_gate_row() -> Result<(), Bo
     Ok(())
 }
 
+const RETIRED_KEYS: &[&str] = &["cache", "cache.mbx", "cache.mbx_remote"];
+
 #[test]
-fn no_row_names_a_key_the_parsers_dropped() -> Result<(), Box<dyn Error>> {
+fn no_current_row_names_a_key_the_parsers_dropped() -> Result<(), Box<dyn Error>> {
     let release = release_keys()?;
     let stale: Vec<_> = rows(ConfigFile::RustCi)
         .difference(&rust_ci_keys())
+        .filter(|key| !RETIRED_KEYS.contains(&key.as_str()))
         .chain(rows(ConfigFile::Release).difference(&release))
         .cloned()
         .collect();

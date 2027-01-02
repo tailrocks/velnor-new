@@ -200,6 +200,10 @@ rust-ci:bun.playwright_cache	144	-
 rust-ci:bun.playwright_shards	144	-
 rust-ci:bun.test_parallel	144	-
 rust-ci:bun.tsrs_fast	144	-
+rust-ci:cache	88	08d1b3495d
+rust-ci:cache.mbx	109	a755b81e3a
+rust-ci:cache.mbx_remote	88	08d1b3495d
+rust-ci:cache.mbx_remote=cluster	135	-
 rust-ci:cache_budget_bytes	82	c0d0b51181
 rust-ci:cache_check_blocks	81	-
 rust-ci:cache_debug	82	bfc3528bd7
