@@ -19,6 +19,11 @@ pub(crate) fn resolve(
     declared: Option<bool>,
 ) -> Result<bool, WorkflowsError> {
     match declared {
+        Some(true) if velnor_model::HostedRunners::is_self_hosted_scale_set(label) => {
+            refuse(format!(
+                "runner {label} of {owner} is a self-hosted scale-set label, so `hosted = true` is refused: a job on it runs on the node-shared pool and is never open to fork pull requests; remove `hosted = true` (or use `hosted = false`), or keep `hosted = true` only on a GitHub-hosted label such as ubuntu-26.04 for confined provenance jobs"
+            ))
+        }
         Some(hosted) => Ok(hosted),
         None if looks_github_hosted(label) => refuse(format!(
             "runner {label} of {owner} looks GitHub-hosted; declare `hosted = true` (open to fork pull requests) or `hosted = false` (fenced)"

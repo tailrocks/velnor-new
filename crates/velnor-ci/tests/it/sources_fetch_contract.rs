@@ -48,6 +48,11 @@ pub(crate) fn plan(
         ),
         trusted_runners,
         routing: velnor_model::Routing::default(),
+        mbx_linker: None,
+        mbx_prefetch: false,
+        mbx_scheduler: false,
+        bun_env: Vec::new(),
+        bun_test_parallel: 4,
         jobs: vec![Job {
             id: JobId::new("rust").unwrap_or_else(|e| unreachable!("{e}")),
             name: None,

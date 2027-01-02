@@ -76,10 +76,11 @@ fn resolve(event: &Event, name: &str) -> Result<Expr, String> {
     let text = |value: &str| Ok(Expr::Str(value.to_owned()));
     match name {
         "github.event_name" => text(event.name),
-        "github.ref" => text(event.git_ref),
+        "github.ref" | "github.event.merge_group.head_ref" => text(event.git_ref),
         "github.repository" => text(REPOSITORY),
         "github.event.repository.id" => text(REPOSITORY_ID),
         "github.event.workflow_run.head_repository.id" => text(event.run_head_repository_id()),
+        "github.sha" => text("1111111111111111111111111111111111111111"),
         "github.event.repository.default_branch" => text("main"),
         "github.event.pull_request.head.repo.full_name" => Ok(event
             .head_repository

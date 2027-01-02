@@ -26,23 +26,51 @@ pub(crate) fn mbx_remote(raw: Option<&RawCache>) -> Result<MbxRemote, Reason> {
     }
 }
 
+/// Resolves `[cache] mbx_remote` / `mbx` together with the top-level `mbx_remote`
+/// and `mbx` aliases. Writing both spellings is refused: one setting, one place.
 pub(crate) fn mbx_settings(
     raw: Option<&RawCache>,
+    top_level_remote: Option<&str>,
+    top_level_mbx: Option<&str>,
     shared_store: Option<bool>,
 ) -> Result<(MbxRemote, MbxStore, MbxMode), Reason> {
-    let remote = mbx_remote(raw)?;
-    let store = shared_store.unwrap_or(false).into();
-    Ok((remote, store, mbx(raw, remote, store)?))
-}
-
-fn mbx(raw: Option<&RawCache>, remote: MbxRemote, store: MbxStore) -> Result<MbxMode, Reason> {
-    match raw.and_then(|cache| cache.mbx) {
-        None => Ok(MbxMode::Default),
-        Some(true) => Ok(MbxMode::Required),
-        Some(false) if remote != MbxRemote::Off => Err(Reason::MbxOffConflict("cache.mbx_remote")),
-        Some(false) if store == MbxStore::Shared => Err(Reason::MbxOffConflict("mbx_shared_store")),
-        Some(false) => Ok(MbxMode::Off),
+    if raw.is_some_and(|cache| cache.mbx_remote.is_some()) && top_level_remote.is_some() {
+        return Err(Reason::InvalidValue {
+            key: "mbx_remote",
+            value: "set either top-level `mbx_remote` or `cache.mbx_remote`, not both".to_owned(),
+        });
     }
+    if raw.is_some_and(|cache| cache.mbx.is_some()) && top_level_mbx.is_some() {
+        return Err(Reason::InvalidValue {
+            key: "mbx",
+            value: "set either top-level `mbx` or `cache.mbx`, not both".to_owned(),
+        });
+    }
+    let remote = match top_level_remote {
+        Some(text) => crate::config_v30::mbx_remote(Some(text))?.unwrap_or(MbxRemote::Off),
+        None => mbx_remote(raw)?,
+    };
+    let store = shared_store.unwrap_or(false).into();
+    let mode = match top_level_mbx {
+        Some(text) => crate::config_v30::mbx_mode(Some(text))?.unwrap_or(MbxMode::Default),
+        None => match raw.and_then(|cache| cache.mbx) {
+            None => MbxMode::Default,
+            Some(true) => MbxMode::Required,
+            Some(false) => MbxMode::Off,
+        },
+    };
+    if mode == MbxMode::Off {
+        if top_level_mbx.is_some() && remote != MbxRemote::Off {
+            return Err(Reason::MbxOffConflict("mbx_remote"));
+        }
+        if remote != MbxRemote::Off {
+            return Err(Reason::MbxOffConflict("cache.mbx_remote"));
+        }
+        if store == MbxStore::Shared {
+            return Err(Reason::MbxOffConflict("mbx_shared_store"));
+        }
+    }
+    Ok((remote, store, mode))
 }
 
 pub(crate) fn private_sources(
@@ -65,4 +93,15 @@ pub(crate) fn private_sources(
         )),
         _ => Ok(cause.map(|cause| crate::private_sources::note(&cause))),
     }
+}
+
+pub(crate) fn mbx_settings_for(
+    raw: &crate::config::RawConfig,
+) -> Result<(MbxRemote, MbxStore, MbxMode), Reason> {
+    mbx_settings(
+        raw.cache.as_ref(),
+        raw.mbx_remote.as_deref(),
+        raw.mbx.as_deref(),
+        raw.mbx_shared_store,
+    )
 }

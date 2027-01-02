@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use super::{BunConfig, GitleaksMode};
 use super::{
     CacheDebug, CheckoutScope, CiDebugInfo, DocsRun, FullRun, JobAuthorityRouting, LaneFeatures,
     MbxRemote, MbxStore, OnMain, PrCi, PushAfterMergeGroup, ReusePrVerdict, RustCiConfig,
@@ -58,6 +59,12 @@ impl RustCiConfig {
             cache_debug: CacheDebug::Off,
             mbx_remote: MbxRemote::Off,
             mbx: MbxMode::Default,
+            bun: BunConfig::default(),
+            linker: None,
+            gitleaks: GitleaksMode::Strict,
+            concurrency_cancel_pr: true,
+            mbx_prefetch: true,
+            mbx_scheduler: true,
             push_after_merge_group: PushAfterMergeGroup::Run,
             cancel_superseded_push: CancelSupersededPush::Off,
             reuse_pr_verdict: ReusePrVerdict::Off,

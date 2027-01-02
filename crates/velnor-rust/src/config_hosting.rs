@@ -17,6 +17,8 @@ pub enum HostingError {
     Undeclared(String),
     /// One label declared hosted in one place and self-hosted in another.
     Conflict(String),
+    /// `hosted = true` on a self-hosted scale-set label.
+    ScaleSetHosted(String),
     /// A test group with `hosted` but no `runner`.
     NoRunner(String),
     SelfHostedOnly(&'static str),
@@ -40,6 +42,10 @@ impl fmt::Display for HostingError {
             Self::Conflict(label) => write!(
                 f,
                 "runner {label} is declared both hosted and self-hosted; one label has one `hosted` value"
+            ),
+            Self::ScaleSetHosted(label) => write!(
+                f,
+                "runner {label} is a self-hosted scale-set label, so `hosted = true` is refused: a job on it runs on the node-shared pool and is never open to fork pull requests; remove `hosted = true` (or use `hosted = false`), or keep `hosted = true` only on a GitHub-hosted label such as ubuntu-26.04 for confined provenance jobs"
             ),
             Self::NoRunner(group) => write!(f, "test group {group} sets `hosted` without `runner`"),
             Self::SelfHostedOnly(why) => write!(f, "self_hosted_only = true {why}"),
@@ -91,6 +97,13 @@ pub(crate) fn resolve(
         Some((&runner.label, runner.hosted))
     }));
     let mut declared: BTreeMap<String, (bool, &RunnerLabel)> = BTreeMap::new();
+    if let Some((label, _)) = uses.iter().find(|(label, hosted)| {
+        *hosted == Some(true) && HostedRunners::is_self_hosted_scale_set(label.as_str())
+    }) {
+        return Err(Reason::Hosting(HostingError::ScaleSetHosted(
+            label.to_string(),
+        )));
+    }
     for (label, hosted) in uses
         .iter()
         .filter_map(|(label, hosted)| Some((*label, (*hosted)?)))

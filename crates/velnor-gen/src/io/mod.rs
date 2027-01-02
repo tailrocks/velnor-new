@@ -19,6 +19,7 @@ mod check;
 mod error;
 mod identity;
 mod pin;
+mod policy;
 pub use identity::repository_name;
 mod read;
 mod recorded;
@@ -189,6 +190,7 @@ fn execute(cli: &Cli) -> Result<(Vec<Drift>, Option<JobAuthorityIdentity>), Erro
     let mut workflows = read_files(&root, &wanted)?;
     let engine_configured = regular_file(&root, &ENGINE_CONFIG)?.is_some();
     let view = read_view(&root, false, None)?.0;
+    policy::check(&root, &view)?;
     if let Ok(Some(listed)) = job_authority_workflows(&view) {
         stored_bytes(&root, &mut workflows, &listed)?;
     }

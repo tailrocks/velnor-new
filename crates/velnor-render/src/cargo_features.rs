@@ -16,7 +16,7 @@ pub(crate) fn nextest_features(
     nextest: &str,
     features: &LaneFeatures,
     filter: &FilterRef,
-    ci_profile: bool,
+    ci_profile: (bool, bool),
 ) -> (String, String, Vec<(String, Value)>) {
     let (_, run, env) = nextest_run(
         &format!("--workspace --locked{nextest}{}", lane_flags(features)),

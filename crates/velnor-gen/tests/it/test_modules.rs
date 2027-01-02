@@ -187,6 +187,7 @@ mod mise_binary_pin;
 mod mise_safety;
 mod resolve_links;
 mod rules_render;
+mod v30_config;
 mod scanner_pins;
 mod detect_private;
 mod detect_private_lock;

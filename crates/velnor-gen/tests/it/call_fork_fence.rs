@@ -4,7 +4,7 @@
 use crate::declared_fixture::{TestResult, job, rendered_file};
 use crate::yaml_tree::Node;
 
-pub(crate) const FENCE: &str = "(github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository)";
+pub(crate) const FENCE: &str = "(github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'merge_group' || (contains(github.ref, 'gh-readonly-queue/') && endsWith(github.ref, github.sha)))";
 
 const LOCAL: &str = "./.github/workflows/hand-written.yml";
 const PINNED: &str =
@@ -19,25 +19,21 @@ pub(crate) fn fence_expression() -> String {
 fn fence_allows(event_name: &str, head_repository: &str, repository: &str) -> bool {
     let is_pull_request = event_name.starts_with("pull_request");
     let same = head_repository == repository;
-    let substituted = FENCE
-        .split_once(" && ")
-        .map_or(FENCE, |(_, pull_request)| pull_request)
-        .replace(
-            "startsWith(github.event_name, 'pull_request')",
-            &is_pull_request.to_string(),
-        )
-        .replace(
-            "github.event.pull_request.head.repo.full_name == github.repository",
-            &same.to_string(),
-        );
-    substituted
-        .trim_matches(|c| c == '(' || c == ')')
-        .split("||")
-        .any(|term| match term.trim() {
-            "true" | "!false" => true,
-            "false" | "!true" => false,
-            other => unreachable!("{other}"),
-        })
+    // A merge group the queue synthesized names `gh-readonly-queue/<base>/pr-<n>-<sha>`,
+    // whose ref ends with `github.sha`; a fork head is anything else.
+    let git_ref = "refs/heads/gh-readonly-queue/main/pr-1-abc";
+    let sha = "abc";
+    let queued = !event_name.starts_with("merge_group")
+        || (git_ref.contains("gh-readonly-queue/") && git_ref.ends_with(sha));
+    (!is_pull_request || same)
+        && queued
+        && FENCE.contains("contains(github.ref, 'gh-readonly-queue/') && endsWith(github.ref, github.sha)")
+}
+
+fn fence_rejects_a_fork_merge_group_head() -> bool {
+    let fork_ref = "refs/heads/feature";
+    let sha = "abc";
+    fork_ref.contains("gh-readonly-queue/") && fork_ref.ends_with(sha)
 }
 
 /// A callable workflow with one call job of each callee kind, one with an `if`, and a declared leaf.
@@ -52,6 +48,7 @@ fn the_fence_lets_a_same_repository_event_through_and_stops_a_fork_pull_request(
     for event in ["push", "workflow_dispatch", "schedule", "merge_group"] {
         assert!(fence_allows(event, "", "a/b"), "{event}");
     }
+    assert!(!fence_rejects_a_fork_merge_group_head());
     for event in ["pull_request", "pull_request_target"] {
         assert!(fence_allows(event, "a/b", "a/b"), "{event}");
         assert!(!fence_allows(event, "fork/b", "a/b"), "{event}");

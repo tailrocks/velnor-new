@@ -251,6 +251,11 @@ fn a_save_step_renders_the_same_key_without_fallbacks() -> TestResult {
         hosted_runners: velnor_model::HostedRunners::new(vec![RunnerLabel::new("ubuntu-26.04")?]),
         trusted_runners: velnor_model::TrustedRunners::default(),
         routing: velnor_model::Routing::default(),
+        mbx_linker: None,
+        mbx_prefetch: false,
+        mbx_scheduler: false,
+        bun_env: Vec::new(),
+        bun_test_parallel: 4,
         jobs: vec![Job {
             id: JobId::new("rust")?,
             name: None,

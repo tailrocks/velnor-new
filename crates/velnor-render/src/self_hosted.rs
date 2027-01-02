@@ -13,10 +13,15 @@ use crate::rules::{
 
 const SAME_REPOSITORY: &str = "(!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository)";
 
+// The merge queue only synthesizes `gh-readonly-queue/<base>/pr-<n>-<sha>` refs in this
+// repository, and the ref ends with the queued head commit (`github.sha`). Anything else
+// naming `merge_group` is a fork head and stays fenced to the hosted fork runner.
+const MERGE_GROUP_QUEUE: &str = "(github.event_name != 'merge_group' || (contains(github.ref, 'gh-readonly-queue/') && endsWith(github.ref, github.sha)))";
+
 const SAME_REPOSITORY_RUN: &str = "(github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id)";
 
 pub(crate) fn fork_fence() -> String {
-    format!("{SAME_REPOSITORY_RUN} && {SAME_REPOSITORY}")
+    format!("{SAME_REPOSITORY_RUN} && {SAME_REPOSITORY} && {MERGE_GROUP_QUEUE}")
 }
 
 pub(crate) fn fork_runner(job: &Job, plan: &WorkflowPlan) -> Option<String> {

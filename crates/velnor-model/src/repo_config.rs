@@ -18,12 +18,20 @@ use crate::test_lane::TestLane;
 
 mod default;
 mod labels;
+mod v30;
+
+#[expect(unreachable_pub, reason = "reachable through RustCiConfig fields")]
+pub use v30::{BunConfig, GitleaksMode, Linker};
 
 pub use crate::setup_phase::SetupPhase;
 use crate::test_group::TestGroup;
 use crate::trusted::TrustedRunners;
 pub use labels::{CheckoutScope, SelfHostedPools};
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent boolean configuration keys on the repository config"
+)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RustCiConfig {
     pub runner: RunnerLabel,
@@ -68,6 +76,18 @@ pub struct RustCiConfig {
     pub cache_debug: CacheDebug,
     pub mbx_remote: MbxRemote,
     pub mbx: MbxMode,
+    /// The `[bun]` table with the `v30.0` soundness defaults.
+    pub bun: BunConfig,
+    /// `linker = "mold" | "wild"`; `None` lets the renderer pick `mold` on Linux self-hosted.
+    pub linker: Option<Linker>,
+    /// `gitleaks = "strict"`: the tree scan runs with `--ignore-gitleaks-allow`.
+    pub gitleaks: GitleaksMode,
+    /// `concurrency_cancel_pr`: cancelling superseded PR runs is mandatory, so this is always true.
+    pub concurrency_cancel_pr: bool,
+    /// Run `mbx prefetch` before Cargo when a remote `mbx-cache` is configured.
+    pub mbx_prefetch: bool,
+    /// Pass `mbx`'s cgroup-aware scheduler settings to every mbx job.
+    pub mbx_scheduler: bool,
     pub push_after_merge_group: PushAfterMergeGroup,
     pub cancel_superseded_push: crate::CancelSupersededPush,
     pub reuse_pr_verdict: ReusePrVerdict,

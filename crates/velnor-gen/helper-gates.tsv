@@ -193,6 +193,13 @@ rust-ci:budget.none.setup_seconds	104	1a20fc47fe
 rust-ci:budget.pr_wall_seconds	92	1605e9c34d
 rust-ci:budget.runner_seconds	92	1605e9c34d
 rust-ci:budget.setup_seconds	92	1605e9c34d
+rust-ci:bun	144	-
+rust-ci:bun.formatter	144	-
+rust-ci:bun.oxlint_threads	144	-
+rust-ci:bun.playwright_cache	144	-
+rust-ci:bun.playwright_shards	144	-
+rust-ci:bun.test_parallel	144	-
+rust-ci:bun.tsrs_fast	144	-
 rust-ci:cache	88	08d1b3495d
 rust-ci:cache.mbx	109	a755b81e3a
 rust-ci:cache.mbx_remote	88	08d1b3495d
@@ -211,6 +218,7 @@ rust-ci:ci.route_by_job_authority	125	6a8b0be5f8
 rust-ci:ci.skip_push_after_merge_group	88	5e731ce593
 rust-ci:ci_debuginfo	81	-
 rust-ci:cleanup_runner	125	-
+rust-ci:concurrency_cancel_pr	144	-
 rust-ci:crates_mirror	93	3147d5485a
 rust-ci:crates_mirror.cainfo	93	3147d5485a
 rust-ci:crates_mirror.registry	93	3147d5485a
@@ -225,6 +233,7 @@ rust-ci:external_workflows	109	579150def8
 rust-ci:fork_runner	82	b2413d7709
 rust-ci:full_run	81	-
 rust-ci:gate_runner	130	-
+rust-ci:gitleaks	144	-
 rust-ci:helper	81	-
 rust-ci:helper.path	81	-
 rust-ci:hosted	99	0b991d8ce7
@@ -272,6 +281,7 @@ rust-ci:image.timeout_minutes	116	-
 rust-ci:inputs	81	-
 rust-ci:inputs.glob	81	-
 rust-ci:inputs.packages	81	-
+rust-ci:linker	144	-
 rust-ci:lint	89	330573ef6d
 rust-ci:lint.allow	129	-
 rust-ci:lint.config	89	330573ef6d
@@ -290,6 +300,8 @@ rust-ci:lint.task	89	330573ef6d
 rust-ci:lint.timeout_minutes	89	330573ef6d
 rust-ci:lint.tools	89	-
 rust-ci:lint.tools@alint	126	f45d50ee6c
+rust-ci:mbx	144	-
+rust-ci:mbx_remote	144	-
 rust-ci:mbx_shared_store	85	e79060d249
 rust-ci:nested_target_dirs	132	-
 rust-ci:nextest_harnesses	81	-

@@ -276,6 +276,7 @@ impl RootJobs<'_> {
                     threads: group.and_then(|group| group.test_threads),
                     partition,
                     ci_profile: self.member().root.nextest_ci_profile,
+                    ci_default_filter: self.member().root.nextest_ci_default_filter,
                     no_tests: group.map_or(NoTests::Pass, TestGroup::no_tests_mode),
                 }],
             )

@@ -53,4 +53,10 @@ pub const KEYS: &[&str] = &[
     "external_workflows",
     "release_assets",
     "image",
+    "bun",
+    "linker",
+    "mbx",
+    "mbx_remote",
+    "gitleaks",
+    "concurrency_cancel_pr",
 ];

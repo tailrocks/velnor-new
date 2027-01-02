@@ -17,6 +17,9 @@ pub(crate) struct Event {
 }
 
 pub(crate) const REPOSITORY_ID: &str = "1";
+const HEAD_SHA: &str = "1111111111111111111111111111111111111111";
+const MERGE_GROUP_HEAD_REF: &str =
+    "refs/heads/gh-readonly-queue/main/pr-7-1111111111111111111111111111111111111111";
 
 impl Event {
     pub(crate) fn started_by_fork(&self) -> bool {
@@ -113,7 +116,7 @@ pub(crate) fn events() -> Vec<(Event, &'static str)> {
             NORMAL,
         ),
         (
-            event("merge_group", "refs/heads/gh-readonly-queue/main/pr-7"),
+            event("merge_group", MERGE_GROUP_HEAD_REF),
             NORMAL,
         ),
         (event("workflow_run", "refs/heads/main"), NORMAL),
@@ -133,11 +136,12 @@ pub(crate) fn runs_on(
         let text = |value: &str| Ok(Value::Str(value.to_owned()));
         match name {
             "github.event_name" => text(event.name),
-            "github.ref" => text(event.git_ref),
+            "github.ref" | "github.event.merge_group.head_ref" => text(event.git_ref),
             "github.ref_protected" => Ok(Value::Bool(event.ref_protected)),
             "github.repository" => text(REPOSITORY),
             "github.event.repository.id" => text(REPOSITORY_ID),
             "github.event.workflow_run.head_repository.id" => text(event.run_head_repository_id()),
+            "github.sha" => text(HEAD_SHA),
             "github.event.repository.default_branch" => Ok(event
                 .default_branch
                 .map_or(Value::Null, |branch| Value::Str(branch.to_owned()))),

@@ -150,6 +150,12 @@ Every key of `.velnor/rust-ci.toml`, with its default. `generator/CONFIG.md` has
 | Key | Default | Meaning |
 |---|---|---|
 | `shape` | `"auto"` | `one-job`, `lint-test`, `groups` or `auto` |
+| `bun` | see below | table of Bun/Oxc soundness defaults: `tsrs_fast = false` (`TSRS_FAST=0` on every blocking gate), `oxlint_threads = 4` (`OXLINT_THREADS=4`, with `RAYON_NUM_THREADS=4`), `formatter = "oxfmt"` (prettier is refused), `test_parallel = 4` (`--parallel=4 --max-concurrency=4` on `bun test`), `playwright_cache = true` and `playwright_shards = 0` (up to 16), see `generator/CONFIG.md` |
+| `linker` | `"mold"` on Linux self-hosted pools | `mold` or `wild`, passed to `mbx` as `MBX_LINKER`; nothing is selected on GitHub-hosted runners |
+| `mbx` | `"default"` | `required`, `default` or `off`; together with the `mise.toml` pin it requires `mr-boxington >= 2.7.0` (the release the fleet pins is 2.7.1) and emits the mbx shim, scheduler, linker and remote prefetch wiring |
+| `mbx_remote` | none | `off`, `github-actions` or `cluster`; also accepted in the `[cache]` table |
+| `gitleaks` | `"strict"` | `strict`: every generated tree scan requires `--ignore-gitleaks-allow` and refuses diff-only scans |
+| `concurrency_cancel_pr` | `true` | PR runs cancel superseded runs; `false` is refused |
 | `runner_cost` | none | `[runner_cost] second_job_seconds`: what `auto` counts a second job as costing on a self-hosted `runner` (120 s by default, an estimate of a fresh pod's start, checkout and tool restore; a hosted runner, or a pin older than 0.1.134, always counts 5 s; 0 is refused), see `generator/CONFIG.md` (needs velnor-ci 0.1.134 or later) |
 | `test_groups` | none | `[[test_groups]]` entries, see above |
 | `test_lane` | none | `[[test_lane]]` feature test lanes; a lane with `filter` also gets a `Test lane guard` step, `job = "parallel"` runs the lane as its own job (needs velnor-ci 0.1.107 or later), `runner`, `hosted`, `needs = ["docker"]` and `exclusive` give that job its own runner and a Docker check and take the lane's tests out of the root's default steps (need velnor-ci 0.1.119 or later), and any lane needs velnor-ci 0.1.93 or later, see `generator/CONFIG.md` |

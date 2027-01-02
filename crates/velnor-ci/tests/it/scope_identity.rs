@@ -18,6 +18,7 @@ fn util(directory: &str) -> RustRoot {
         manifest: path(&format!("{directory}/Cargo.toml")),
         target_dir: path(&format!("{directory}/target")),
         nextest_ci_profile: false,
+        nextest_ci_default_filter: false,
         members: vec![RustMember {
             features: Vec::new(),
             version: None,

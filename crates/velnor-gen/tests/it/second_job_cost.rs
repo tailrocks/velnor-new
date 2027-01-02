@@ -188,7 +188,7 @@ fn a_fork_pull_request_stays_on_the_fork_runner_in_the_single_job() -> TestResul
     let rust = job_text(&text, "rust");
     assert!(
         rust.contains(
-            "(!startsWith(github.event_name, ''pull_request'') || github.event.pull_request.head.repo.full_name == github.repository) && ''ubuntu-26.04-scale-set'' || ''ubuntu-26.04'' }}'"
+            "(!startsWith(github.event_name, ''pull_request'') || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != ''merge_group'' || (contains(github.ref, ''gh-readonly-queue/'') && endsWith(github.ref, github.sha))) && ''ubuntu-26.04-scale-set'' || ''ubuntu-26.04'' }}'"
         ),
         "{text}"
     );

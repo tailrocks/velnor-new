@@ -58,7 +58,7 @@ pub(crate) fn shared_key(reason: Reason) -> Result<&'static str, Box<dyn Error>>
 
 fn fenced(label: &str) -> String {
     format!(
-        "${{{{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && '{label}' || 'ubuntu-26.04' }}}}"
+        "${{{{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'merge_group' || (contains(github.ref, 'gh-readonly-queue/') && endsWith(github.ref, github.sha))) && '{label}' || 'ubuntu-26.04' }}}}"
     )
 }
 

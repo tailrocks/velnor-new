@@ -131,20 +131,20 @@ fn cargo_command(
     let (cargo, nextest) = (cargo.as_str(), nextest.as_str());
     let path = manifest_flag(manifest);
     match command {
-        CargoCommand::FmtCheck => (
-            "Format".into(),
-            format!("cargo-fmt{path} --all --check"),
-            vec![],
-        ),
+        CargoCommand::FmtCheck => unit("Format", format!("cargo-fmt{path} --all --check")),
         CargoCommand::Clippy { extra } => clippy(cargo, extra, &path),
         CargoCommand::ClippyFeatures { features } => {
             crate::cargo_features::clippy_features(cargo, features)
         }
         CargoCommand::NextestBuild => nextest_build(nextest, &path),
-        CargoCommand::NextestRun { filter, ci_profile } => nextest_run(
+        CargoCommand::NextestRun {
+            filter,
+            ci_profile,
+            ci_default_filter,
+        } => nextest_run(
             &format!("--workspace --locked{nextest}"),
             filter,
-            *ci_profile,
+            (*ci_profile, *ci_default_filter),
             NO_TESTS_PASS,
             &path,
         ),
@@ -152,8 +152,14 @@ fn cargo_command(
             features,
             filter,
             ci_profile,
+            ci_default_filter,
             ..
-        } => crate::cargo_features::nextest_features(nextest, features, filter, *ci_profile),
+        } => crate::cargo_features::nextest_features(
+            nextest,
+            features,
+            filter,
+            (*ci_profile, *ci_default_filter),
+        ),
         CargoCommand::LaneGuard {
             features,
             filter,
@@ -167,18 +173,12 @@ fn cargo_command(
             threads,
             partition,
             ci_profile,
+            ci_default_filter,
             no_tests,
         } => nextest_run(
-            &format!(
-                "--archive-file '{}' --extract-to . --extract-overwrite --workspace-remap .{}{}",
-                file.as_str().replace('\'', "'\\''"),
-                threads.map_or_else(String::new, |count| format!(" --test-threads {count}")),
-                partition.map_or_else(String::new, |(index, count)| format!(
-                    " --partition hash:{index}/{count}"
-                ))
-            ),
+            &archive_scope(file, *threads, *partition),
             filter,
-            *ci_profile,
+            (*ci_profile, *ci_default_filter),
             no_tests.flag(),
             &path,
         ),
@@ -189,43 +189,42 @@ fn cargo_command(
             kind,
             features,
         } => test_target(cargo, package, target, *kind, features, &path),
-        CargoCommand::Doctest => (
-            "Doctests".into(),
+        CargoCommand::Doctest => unit(
+            "Doctests",
             format!("cargo test{path} --doc --workspace --locked{cargo}"),
-            vec![],
         ),
-        CargoCommand::Doc => (
-            "Documentation".into(),
+        CargoCommand::Doc => unit(
+            "Documentation",
             format!(
                 "cargo doc{path} --workspace --no-deps --locked --config 'build.rustdocflags=[\"-D\",\"warnings\"]'{cargo}"
             ),
-            vec![],
         ),
         CargoCommand::DocFeatures { features } => {
             crate::cargo_features::doc_features(cargo, features)
         }
-        CargoCommand::CheckAlone { package } => (
+        CargoCommand::CheckAlone { package } => unit(
             format!("Check {package} alone"),
             format!("cargo check{path} -p {package} --locked{cargo}"),
-            vec![],
         ),
-        CargoCommand::BuildBinary { package, binary } => (
+        CargoCommand::BuildBinary { package, binary } => unit(
             format!("Build {package}"),
             format!("cargo build{path} -p {package} --bin {binary} --locked{cargo}"),
-            vec![],
         ),
-        CargoCommand::BuildAll => (
-            "Build every target".into(),
+        CargoCommand::BuildAll => unit(
+            "Build every target",
             format!("cargo build{path} --workspace --all-targets --locked{cargo}"),
-            vec![],
         ),
         CargoCommand::Deny {
             manifest,
             config,
             checks,
         } => crate::lint_steps::deny(manifest, config.as_ref(), checks.as_deref()),
-        CargoCommand::Machete => ("Unused dependencies".into(), "cargo machete".into(), vec![]),
+        CargoCommand::Machete => unit("Unused dependencies", "cargo machete".to_owned()),
     }
+}
+
+fn unit(name: impl Into<String>, run: String) -> (String, String, Vec<(String, Value)>) {
+    (name.into(), run, Vec::new())
 }
 
 fn inventory_prefix(command: &CargoCommand, audit: bool) -> &'static str {
@@ -306,18 +305,36 @@ fn nextest_build(format: &str, path: &str) -> (String, String, Vec<(String, Valu
 pub(crate) fn nextest_run(
     scope: &str,
     filter: &FilterRef,
-    ci_profile: bool,
+    (ci_profile, ci_default_filter): (bool, bool),
     no_tests: &str,
     path: &str,
 ) -> (String, String, Vec<(String, Value)>) {
     let profile = if ci_profile { " --profile ci" } else { "" };
+    // V7: `[profile.ci]` with a `default-filter` is honored; the filter only applies to
+    // the `ci` profile, so every other profile still ignores it.
+    let ignore = if ci_profile && ci_default_filter {
+        ""
+    } else {
+        " --ignore-default-filter"
+    };
     (
         TEST_STEP.into(),
         format!(
-            "cargo-nextest nextest run{path} {scope}{profile} --no-fail-fast --ignore-default-filter --status-level pass -E \"{}\" --no-tests={no_tests}",
+            "cargo-nextest nextest run{path} {scope}{profile} --no-fail-fast{ignore} --status-level pass -E \"{}\" --no-tests={no_tests}",
             nextest_filter(filter)
         ),
         vec![],
+    )
+}
+
+fn archive_scope(file: &RepoPath, threads: Option<u16>, partition: Option<(u16, u16)>) -> String {
+    let threads = threads.map_or_else(String::new, |count| format!(" --test-threads {count}"));
+    let partition = partition.map_or_else(String::new, |(index, count)| {
+        format!(" --partition hash:{index}/{count}")
+    });
+    format!(
+        "--archive-file '{}' --extract-to . --extract-overwrite --workspace-remap .{threads}{partition}",
+        file.as_str().replace('\'', "'\\''")
     )
 }
 

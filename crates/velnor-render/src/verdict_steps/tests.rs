@@ -84,6 +84,7 @@ fn a_build_only_twin_named_like_a_user_step_is_refused() {
 fn violations(steps: Vec<RenderedStep>) -> Vec<Rule> {
     let job = RenderedJob {
         id: "rust-root".to_owned(),
+        timeout_minutes: 30,
         steps,
         ..RenderedJob::default()
     };
@@ -148,6 +149,7 @@ fn test_step() -> Result<Step, Box<dyn std::error::Error>> {
         kind: StepKind::Cargo(CargoCommand::NextestRun {
             filter: FilterRef::All,
             ci_profile: false,
+            ci_default_filter: false,
         }),
         directory: None,
         manifest: None,
@@ -196,6 +198,7 @@ fn a_run_the_word_splitter_cannot_parse_is_refused() -> Result<(), Box<dyn std::
     };
     let job = RenderedJob {
         id: "rust-root".to_owned(),
+        timeout_minutes: 30,
         steps: with_twin(&test_step()?, body),
         ..RenderedJob::default()
     };

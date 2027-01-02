@@ -301,6 +301,7 @@ fn lane_commands(
             None => FilterRef::AllExcept(direct.to_vec()),
         },
         ci_profile: root.nextest_ci_profile,
+        ci_default_filter: root.nextest_ci_default_filter,
         reports: lane.job.parallel().is_some(),
     }];
     if let Some(expr) = selection {

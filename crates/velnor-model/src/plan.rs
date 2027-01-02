@@ -55,6 +55,16 @@ pub struct WorkflowPlan {
     pub hosted_runners: HostedRunners,
     pub trusted_runners: TrustedRunners,
     pub routing: crate::Routing,
+    /// The native linker `mbx` selects on Linux self-hosted runners (`mold` or `wild`).
+    pub mbx_linker: Option<&'static str>,
+    /// Run `mbx prefetch` before Cargo when a remote `mbx-cache` is configured.
+    pub mbx_prefetch: bool,
+    /// Pass `mbx`'s cgroup-aware scheduler settings to every mbx job.
+    pub mbx_scheduler: bool,
+    /// Job-level env of a Bun/TS job (`TSRS_FAST=0`, `OXLINT_THREADS`, `RAYON_NUM_THREADS`).
+    pub bun_env: Vec<(String, String)>,
+    /// `--parallel` / `--max-concurrency` of `bun test`.
+    pub bun_test_parallel: u16,
     pub jobs: Vec<Job>,
 }
 
@@ -268,12 +278,15 @@ pub enum CargoCommand {
     NextestRun {
         filter: FilterRef,
         ci_profile: bool,
+        /// `[profile.ci]` declares a `default-filter`: honor it instead of `--ignore-default-filter` (V7).
+        ci_default_filter: bool,
     },
     NextestFeatures {
         features: LaneFeatures,
         packages: Vec<PackageName>,
         filter: FilterRef,
         ci_profile: bool,
+        ci_default_filter: bool,
         reports: bool,
     },
     ClippyFeatures {
@@ -298,6 +311,7 @@ pub enum CargoCommand {
         threads: Option<u16>,
         partition: Option<(u16, u16)>,
         ci_profile: bool,
+        ci_default_filter: bool,
         no_tests: NoTests,
     },
     TestTarget {
