@@ -103,7 +103,9 @@ fn oxlint_jobs_need_soundness_env_and_gitleaks_needs_ignore_allow() -> TestResul
     let disabled = "jobs:\n  scan:\n    timeout-minutes: 10\n    steps:\n      - run: gitleaks git . --ignore-gitleaks-allow=false\n";
     assert!(refused(&[(".github/workflows/ci.yml", disabled)])?.contains("gitleaks"));
     let hardened = "jobs:\n  scan:\n    timeout-minutes: 10\n    steps:\n      - run: gitleaks git . --ignore-gitleaks-allow\n";
-    accepted(&[(".github/workflows/ci.yml", hardened)])
+    accepted(&[(".github/workflows/ci.yml", hardened)])?;
+    let comment_only = "jobs:\n  lint:\n    timeout-minutes: 10\n    steps:\n      - run: |\n          # oxlint is installed separately\n          true\n";
+    accepted(&[(".github/workflows/ci.yml", comment_only)])
 }
 
 #[test]
@@ -342,4 +344,5 @@ fn prettier_package_dependency_is_refused() -> TestResult {
 }
 
 mod gitleaks;
+mod gitleaks_dynamic;
 mod samples;

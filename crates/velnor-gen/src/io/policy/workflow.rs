@@ -4,8 +4,8 @@
 use serde_json::Value;
 use velnor_model::RepoPath;
 use velnor_render::{
-    argv_sets_sccache, gitleaks_argv_unhardened, gitleaks_unhardened, mentions_prettier, merge_env,
-    oxc_threads_over_cap, runs_oxc, shell_commands,
+    argv_sets_sccache, gitleaks_unhardened, mentions_prettier, merge_env, oxc_threads_over_cap,
+    runs_oxc, shell_commands,
 };
 
 use super::{Error, check_env_entries, check_oxc_env, refuse};
@@ -82,6 +82,7 @@ fn check_step(
         return Ok(());
     };
     let step_base = merge_env(base, &step_env);
+    let gitleaks_unhardened = gitleaks_unhardened(run);
     let mut exported: Vec<(String, String)> = Vec::new();
     for command in shell_commands(run) {
         check_env_entries(
@@ -107,7 +108,7 @@ fn check_step(
                 "{context} runs prettier; the formatter is oxfmt"
             )));
         }
-        if gitleaks_argv_unhardened(&command.argv) {
+        if gitleaks_unhardened {
             return Err(refuse(format!(
                 "{context} runs gitleaks without --ignore-gitleaks-allow or as a diff-only scan"
             )));

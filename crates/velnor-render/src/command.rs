@@ -1,8 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+mod ansi_c;
 mod checks;
 mod gitleaks;
+mod gitleaks_dynamic;
+mod gitleaks_flow;
+mod gitleaks_redirect;
+mod gitleaks_subst;
+mod segment;
 
 pub use checks::{mentions_prettier, mentions_word, oxc_threads_over_cap, runs_oxc};
 pub use gitleaks::{gitleaks_argv_unhardened, gitleaks_unhardened};
@@ -31,9 +37,36 @@ fn assignment(token: &str) -> Option<(&str, &str)> {
     Some((name, value))
 }
 
-fn flush(out: &mut Vec<Piece>, token: &mut String, start: &mut Option<usize>, end: usize) {
-    if let Some(begin) = start.take() {
-        out.push(Piece::Word(std::mem::take(token), begin, end));
+struct PieceBuilder {
+    out: Vec<Piece>,
+    token: String,
+    start: Option<usize>,
+    end: usize,
+    redirection: bool,
+}
+
+impl PieceBuilder {
+    fn push(&mut self, character: char, byte: usize, next_end: usize) {
+        self.token.push(character);
+        self.start.get_or_insert(byte);
+        self.end = next_end;
+        self.redirection = false;
+    }
+
+    fn flush(&mut self) {
+        if let Some(begin) = self.start.take() {
+            self.out.push(Piece::Word(
+                std::mem::take(&mut self.token),
+                begin,
+                self.end,
+            ));
+        }
+        self.redirection = false;
+    }
+
+    fn separator(&mut self) {
+        self.flush();
+        self.out.push(Piece::Separator);
     }
 }
 
@@ -52,95 +85,141 @@ fn escaped_character(characters: &[(usize, char)], index: usize) -> Option<(usiz
     Some((next_byte + next.len_utf8(), next))
 }
 
+fn quoted_step(
+    characters: &[(usize, char)],
+    index: &mut usize,
+    quote: &mut Option<char>,
+    builder: &mut PieceBuilder,
+) {
+    let Some(active) = *quote else {
+        return;
+    };
+    let (byte, character) = characters[*index];
+    let width = character.len_utf8();
+    if character == '\\' && active == '"' {
+        if let Some(skip) = escaped_newline(characters, *index) {
+            *index += skip;
+            return;
+        }
+        if let Some((next_end, next)) = escaped_character(characters, *index)
+            && matches!(next, '$' | '`' | '"' | '\\')
+        {
+            builder.push(next, byte, next_end);
+            *index += 2;
+            return;
+        }
+        builder.push('\\', byte, byte + width);
+        *index += 1;
+        return;
+    }
+    if character == active {
+        *quote = None;
+        builder.start.get_or_insert(byte);
+        builder.end = byte + width;
+        builder.redirection = false;
+        *index += 1;
+        return;
+    }
+    builder.push(character, byte, byte + width);
+    *index += 1;
+}
+
 fn pieces(input: &str) -> Vec<Piece> {
     let characters: Vec<(usize, char)> = input.char_indices().collect();
-    let mut out = Vec::new();
-    let mut token = String::new();
-    let mut start: Option<usize> = None;
-    let mut end = 0;
+    let mut builder = PieceBuilder {
+        out: Vec::new(),
+        token: String::new(),
+        start: None,
+        end: 0,
+        redirection: false,
+    };
     let mut quote: Option<char> = None;
+    let mut continued_pipe = false;
     let mut index = 0;
     while index < characters.len() {
+        if quote.is_some() {
+            quoted_step(&characters, &mut index, &mut quote, &mut builder);
+            continue;
+        }
         let (byte, character) = characters[index];
-        if let Some(active) = quote {
-            if character == '\\' && active == '"' {
-                if let Some(skip) = escaped_newline(&characters, index) {
-                    index += skip;
-                    continue;
-                }
-                if let Some((next_end, next)) = escaped_character(&characters, index) {
-                    token.push(next);
-                    start.get_or_insert(byte);
-                    end = next_end;
-                    index += 2;
-                    continue;
-                }
-            }
-            if character == active {
-                quote = None;
-                start.get_or_insert(byte);
-                end = byte + character.len_utf8();
+        let width = character.len_utf8();
+        let next = characters.get(index + 1).map(|(_, c)| *c);
+        if character == '#' && builder.token.is_empty() && builder.start.is_none() {
+            while index < characters.len() && characters[index].1 != '\n' {
                 index += 1;
-                continue;
             }
-            token.push(character);
-            start.get_or_insert(byte);
-            end = byte + character.len_utf8();
-            index += 1;
+            continued_pipe = false;
             continue;
         }
         match character {
+            '$' if next == Some('\'') => {
+                continued_pipe = false;
+                builder.redirection = false;
+                ansi_c::step(&characters, &mut index, &mut builder);
+            }
             '\'' | '"' => {
+                continued_pipe = false;
+                builder.redirection = false;
                 quote = Some(character);
-                start.get_or_insert(byte);
-                end = byte + character.len_utf8();
+                builder.start.get_or_insert(byte);
+                builder.end = byte + width;
                 index += 1;
             }
             '\\' => {
+                continued_pipe = false;
+                builder.redirection = false;
                 if let Some(skip) = escaped_newline(&characters, index) {
                     index += skip;
                 } else if let Some((next_end, next)) = escaped_character(&characters, index) {
-                    token.push(next);
-                    start.get_or_insert(byte);
-                    end = next_end;
+                    builder.push(next, byte, next_end);
                     index += 2;
                 } else {
                     index += 1;
                 }
             }
             ' ' | '\t' | '\r' => {
-                flush(&mut out, &mut token, &mut start, end);
+                builder.flush();
+                index += 1;
+            }
+            '\n' if continued_pipe => {
+                builder.flush();
                 index += 1;
             }
             '\n' | ';' => {
-                flush(&mut out, &mut token, &mut start, end);
-                out.push(Piece::Separator);
+                continued_pipe = false;
+                builder.separator();
                 index += 1;
             }
-            '&' if characters.get(index + 1).map(|(_, c)| *c) == Some('&') => {
-                flush(&mut out, &mut token, &mut start, end);
-                out.push(Piece::Separator);
-                index += 2;
+            '&' => {
+                continued_pipe = false;
+                if builder.redirection || (builder.token.is_empty() && next == Some('>')) {
+                    builder.push('&', byte, byte + width);
+                    index += 1;
+                } else {
+                    builder.separator();
+                    index += if next == Some('&') { 2 } else { 1 };
+                }
             }
             '|' => {
-                flush(&mut out, &mut token, &mut start, end);
-                out.push(Piece::Separator);
-                index += if characters.get(index + 1).map(|(_, c)| *c) == Some('|') {
+                continued_pipe = next != Some('|');
+                builder.redirection = false;
+                builder.separator();
+                index += if matches!(next, Some('|' | '&')) {
                     2
                 } else {
                     1
                 };
             }
             _ => {
-                token.push(character);
-                start.get_or_insert(byte);
-                end = byte + character.len_utf8();
+                continued_pipe = false;
+                builder.push(character, byte, byte + width);
+                builder.redirection = matches!(character, '<' | '>');
                 index += 1;
             }
         }
     }
-    flush(&mut out, &mut token, &mut start, end);
-    out
+    builder.flush();
+    builder.out
 }
 
 #[must_use]
@@ -163,73 +242,11 @@ pub fn shell_spans(input: &str) -> Vec<Vec<(String, usize, usize)>> {
     segments
 }
 
-fn parse_segment(tokens: &[(String, usize, usize)]) -> ShellCommand {
-    let words: Vec<&str> = tokens.iter().map(|(word, _, _)| word.as_str()).collect();
-    let mut env = Vec::new();
-    let mut index = 0;
-    let mut collect = |index: &mut usize| {
-        while let Some(word) = words.get(*index)
-            && let Some((name, value)) = assignment(word)
-        {
-            env.push((name.to_owned(), value.to_owned()));
-            *index += 1;
-        }
-    };
-    collect(&mut index);
-    if words.get(index) == Some(&"export") {
-        index += 1;
-        collect(&mut index);
-        return ShellCommand {
-            env,
-            argv: words
-                .get(index..)
-                .unwrap_or_default()
-                .iter()
-                .map(|word| (*word).to_owned())
-                .collect(),
-            exported: true,
-        };
-    }
-    if words.get(index) == Some(&"env") {
-        index += 1;
-        while let Some(word) = words.get(index) {
-            if *word == "--" {
-                index += 1;
-                break;
-            }
-            if matches!(*word, "-u" | "--unset") {
-                index += 2;
-                continue;
-            }
-            if word.starts_with('-') {
-                index += 1;
-                continue;
-            }
-            if let Some((name, value)) = assignment(word) {
-                env.push((name.to_owned(), value.to_owned()));
-                index += 1;
-                continue;
-            }
-            break;
-        }
-    }
-    ShellCommand {
-        env,
-        argv: words
-            .get(index..)
-            .unwrap_or_default()
-            .iter()
-            .map(|word| (*word).to_owned())
-            .collect(),
-        exported: false,
-    }
-}
-
 #[must_use]
 pub fn shell_commands(input: &str) -> Vec<ShellCommand> {
     shell_spans(input)
         .iter()
-        .map(|segment| parse_segment(segment))
+        .map(|segment| segment::parse_segment(segment))
         .collect()
 }
 

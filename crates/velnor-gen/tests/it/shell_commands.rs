@@ -48,3 +48,39 @@ fn escaped_newlines_span_the_continued_word_verbatim() {
         vec![vec![("echo".to_owned(), 0, 4), ("xyy".to_owned(), 5, 10)]]
     );
 }
+
+#[test]
+fn comments_and_single_ampersands_split_commands() {
+    assert_eq!(shell_commands("# gitleaks dir ."), Vec::<ShellCommand>::new());
+    assert_eq!(
+        shell_commands("echo x & gitleaks dir ."),
+        vec![
+            command(&[], &["echo", "x"], false),
+            command(&[], &["gitleaks", "dir", "."], false),
+        ]
+    );
+    assert_eq!(
+        shell_commands("echo 'a & b'"),
+        vec![command(&[], &["echo", "a & b"], false)]
+    );
+}
+
+#[test]
+fn env_split_string_expands_assignments_and_commands() {
+    for (input, expected) in [
+        (
+            "env -S 'RUSTC_WRAPPER=sccache' cargo test",
+            command(&[("RUSTC_WRAPPER", "sccache")], &["cargo", "test"], false),
+        ),
+        (
+            "env -S'OXLINT_THREADS=64' bunx oxlint .",
+            command(&[("OXLINT_THREADS", "64")], &["bunx", "oxlint", "."], false),
+        ),
+        (
+            "env --split-string 'gitleaks dir .'",
+            command(&[], &["gitleaks", "dir", "."], false),
+        ),
+    ] {
+        assert_eq!(shell_commands(input), vec![expected], "{input:?}");
+    }
+}

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use crate::command::{
-    argv_sets_sccache, env_get, env_sets_sccache, gitleaks_argv_unhardened, mentions_prettier,
+    argv_sets_sccache, env_get, env_sets_sccache, gitleaks_unhardened, mentions_prettier,
     merge_env, oxc_threads_over_cap, runs_oxc, shell_commands, truthy_value,
 };
 use crate::rules::{RenderedJob, Rule, RuleViolation, Value};
@@ -82,7 +82,7 @@ pub(super) fn soundness_violations(
         let base = merge_env(&job_env, &step_env);
         let mut exported: Vec<(String, String)> = Vec::new();
         let mut prettier = false;
-        let mut gitleaks = false;
+        let gitleaks = gitleaks_unhardened(run);
         for command in shell_commands(run) {
             check_env(&mut push, index, &command.env, false);
             let inline = merge_env(&exported, &command.env);
@@ -92,9 +92,6 @@ pub(super) fn soundness_violations(
             let line = command.argv.join(" ");
             if mentions_prettier(&line) {
                 prettier = true;
-            }
-            if gitleaks_argv_unhardened(&command.argv) {
-                gitleaks = true;
             }
             if job_runs_oxc && runs_oxc(&line) {
                 let effective = merge_env(&base, &inline);
@@ -221,6 +218,14 @@ mod soundness_tests {
             rules_of(job("j", vec![("RUSTC_WRAPPER", "mbx")], "cargo test")),
             Vec::new()
         );
+        assert_eq!(
+            rules_of(job(
+                "j",
+                vec![],
+                "env -C /tmp -S'RUSTC_WRAPPER=sccache' cargo test"
+            )),
+            vec![Rule::SccacheWrapper { job_level: false }]
+        );
     }
 
     #[test]
@@ -264,6 +269,29 @@ mod soundness_tests {
                 "sudo gitleaks git . --ignore-gitleaks-allow"
             )),
             Vec::new()
+        );
+        assert_eq!(
+            rules_of(job(
+                "j",
+                vec![],
+                "docker run --rm ghcr.io/gitleaks/gitleaks:latest git ."
+            )),
+            vec![Rule::GitleaksWithoutIgnoreAllow]
+        );
+        assert_eq!(
+            rules_of(job("j", vec![], "bash -c'gitleaks git .'")),
+            vec![Rule::GitleaksWithoutIgnoreAllow]
+        );
+        assert_eq!(
+            rules_of(job("j", vec![], "echo 'gitleaks git .' > /tmp/scan.sh")),
+            vec![Rule::GitleaksWithoutIgnoreAllow]
+        );
+        for run in ["# gitleaks git .", "echo gitleaks git ."] {
+            assert_eq!(rules_of(job("j", vec![], run)), Vec::new(), "{run}");
+        }
+        assert!(
+            !rules_of(job("j", vec![], "echo 'gitleaks git .' | cat"))
+                .contains(&Rule::GitleaksWithoutIgnoreAllow)
         );
     }
 
