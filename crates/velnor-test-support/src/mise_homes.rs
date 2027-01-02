@@ -2,16 +2,36 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::VecDeque;
+use std::ffi::{OsStr, OsString};
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
-pub fn isolate_mise<'a>(command: &'a mut Command, scratch: &Path) -> &'a mut Command {
-    for (name, _) in std::env::vars_os() {
-        let text = name.to_string_lossy();
-        if text.starts_with("__MISE_") || text == "MISE_SHELL" {
-            command.env_remove(&name);
-        }
+const MISE_ACTIVATION_NAMES: [&str; 2] = ["MISE_SHELL", "MISE_DIFF"];
+
+fn is_mise_activation(name: &OsStr) -> bool {
+    let text = name.to_string_lossy();
+    text.starts_with("__MISE_") || MISE_ACTIVATION_NAMES.contains(&text.as_ref())
+}
+
+pub fn clear_mise_activation(command: &mut Command) {
+    let mut names: Vec<OsString> = std::env::vars_os()
+        .map(|(name, _)| name)
+        .chain(
+            command
+                .get_envs()
+                .filter_map(|(name, value)| value.map(|_| name.to_os_string())),
+        )
+        .filter(|name| is_mise_activation(name))
+        .collect();
+    names.sort();
+    names.dedup();
+    for name in names {
+        command.env_remove(name);
     }
+}
+
+pub fn isolate_mise<'a>(command: &'a mut Command, scratch: &Path) -> &'a mut Command {
+    clear_mise_activation(command);
     let mise = scratch.join("mise");
     for (name, file) in [
         ("MISE_DATA_DIR", "data"),

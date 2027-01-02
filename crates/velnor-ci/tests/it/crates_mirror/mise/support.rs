@@ -106,6 +106,7 @@ impl Mise {
 
     fn base_command(root: &Path, program: &Path) -> Command {
         let mut command = Command::new(program);
+        velnor_test_support::clear_mise_activation(&mut command);
         command
             .current_dir(root)
             .env_remove("RUSTUP_TOOLCHAIN")
@@ -113,7 +114,6 @@ impl Mise {
             .env_remove("MISE_NO_CONFIG")
             .env_remove("MISE_NO_ENV")
             .env_remove("MISE_NO_HOOKS")
-            .env_remove("__MISE_ACTIVE_WRAPPERS")
             .env_remove("MBX_CARGO_SHIM_MODE")
             .env_remove("VELNOR_CARGO_REAL")
             .env_remove("RUSTC_WRAPPER")
