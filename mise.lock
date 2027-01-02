@@ -77,6 +77,10 @@ url_api = "https://api.github.com/repos/nextest-rs/nextest/releases/assets/74540
 version = "0.4.3"
 backend = "aqua:release-plz/release-plz"
 specifiers = ["0.4.3"]
+unsupported_platforms = [
+    "macos-x64",
+    "macos-x64-baseline",
+]
 
 [tools."aqua:release-plz/release-plz"."platforms.linux-arm64"]
 checksum = "sha256:2cde0ccd8355abb8f710f0173d37fcd2eb216d6d91d81cf340ca6c047a9119c9"
@@ -674,6 +678,10 @@ url_api = "https://api.github.com/repos/gitleaks/gitleaks/releases/assets/378333
 version = "2.20.0"
 backend = "packslip:github.com/jdx/hk"
 specifiers = ["2.20.0"]
+unsupported_platforms = [
+    "macos-x64",
+    "macos-x64-baseline",
+]
 
 [tools.hk."platforms.linux-arm64"]
 checksum = "sha256:b2495e12a4cd8d163d1b98f3b6f530e2a3829fbfddf110aea0d2345f661bb93e"
@@ -934,6 +942,10 @@ provenance = "minisign"
 version = "2.7.1"
 backend = "packslip:github.com/jdx/mr-boxington"
 specifiers = ["v2.7.1"]
+unsupported_platforms = [
+    "macos-x64",
+    "macos-x64-baseline",
+]
 
 [tools.mr-boxington."platforms.linux-arm64"]
 checksum = "sha256:f9c8f7d5ff6e4e42dfff70bbbf4682e96df50f052b9a043e6509524c477eb5a5"
