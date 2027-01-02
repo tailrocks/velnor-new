@@ -225,7 +225,7 @@ impl fmt::Display for Reason {
             Self::FeatureForwardedThroughTargetTable { dependency, feature } => {
                 fmt_forwarded_feature(f, dependency, feature)
             }
-            Self::HelperLock(error) => error.fmt(f),
+            Self::HelperLock(error) | Self::CargoLock(error) => error.fmt(f),
             Self::OverlappingRules { .. }
             | Self::UnknownInputPackage(_)
             | Self::AmbiguousNextestHarness(_)

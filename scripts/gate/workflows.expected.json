@@ -345,6 +345,20 @@
   },
   {
     "job": "rust",
+    "step": "Check velnor-cow alone",
+    "command": "target/debug/velnor-ci inputs build -- cargo check -p velnor-cow --locked",
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-cow",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
+    "shell": "bash -p -e -o pipefail {0}"
+  },
+  {
+    "job": "rust",
     "step": "Check velnor-gen alone",
     "command": "target/debug/velnor-ci inputs build -- cargo check -p velnor-gen --locked",
     "guard": {
@@ -547,6 +561,20 @@
       "kind": "any",
       "tokens": [
         "-p velnor-rust",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
+    "shell": "bash -p -e -o pipefail {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Check velnor-sys alone",
+    "command": "target/debug/velnor-ci inputs build -- cargo check -p velnor-sys --locked",
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-sys",
         "--workspace"
       ]
     },

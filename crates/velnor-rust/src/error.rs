@@ -76,6 +76,7 @@ pub enum Reason {
     },
     UnmatchedExclude(PathGlob),
     HelperLock(LockError),
+    CargoLock(LockError),
     InvalidPatch(String),
     OverlappingRules {
         non_input: PathGlob,

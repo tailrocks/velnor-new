@@ -3,6 +3,7 @@
 
 use std::fs;
 use std::process::Output;
+use std::time::{Duration, SystemTime};
 
 use super::migration::outputs::run_outputs;
 use super::{audit, velnor_ci};
@@ -102,6 +103,65 @@ fn refused(output: &Output) {
     );
 }
 
+struct RestoredRun {
+    unit: String,
+    stdout: String,
+    text: String,
+    modified: SystemTime,
+}
+
+fn compiled_build_script(repo: &Repo) -> String {
+    let mut found: Vec<String> = fs::read_dir(repo.root().join("rust/target/debug/build/lib"))
+        .unwrap_or_else(|e| unreachable!("{e}"))
+        .map(|entry| entry.unwrap_or_else(|e| unreachable!("{e}")).path())
+        .map(|unit| unit.join("out/build_script_build.d"))
+        .filter(|file| file.is_file())
+        .map(|file| {
+            file.strip_prefix(repo.root())
+                .unwrap_or_else(|_| unreachable!("{file:?}"))
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    found.sort_unstable();
+    assert_eq!(found.len(), 1, "{found:?}");
+    found.into_iter().next().unwrap_or_else(|| unreachable!())
+}
+
+fn restored_run_older_than_its_build_script(repo: &Repo) -> RestoredRun {
+    let script = compiled_build_script(repo);
+    let runs = run_outputs(&repo.root().join("rust/target/debug/build"), "lib");
+    assert_eq!(runs.len(), 1);
+    let run = runs.into_iter().next().unwrap_or_else(|| unreachable!());
+    let stdout = run
+        .stdout
+        .strip_prefix(repo.root())
+        .unwrap_or_else(|_| unreachable!("{:?}", run.stdout))
+        .to_string_lossy()
+        .into_owned();
+    let text = fs::read_to_string(&run.stdout).unwrap_or_else(|e| unreachable!("{e}"));
+    let modified = repo.mtime(&stdout);
+    save_then_restore(repo);
+    rebuilt_under_a_new_version(repo);
+    repo.set_mtime(&script, SystemTime::now() + Duration::from_secs(60));
+    RestoredRun {
+        unit: run.unit,
+        stdout,
+        text,
+        modified,
+    }
+}
+
+fn refused_older(repo: &Repo, unit: &str, output: &Output) {
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stderr)
+            .contains(&format!("output older than its build script (unit {unit})")),
+        "{output:?}"
+    );
+    assert!(!repo.root().join(".velnor/rust-inputs.lock").exists());
+}
+
 #[test]
 fn a_restored_build_script_run_that_no_unit_of_this_build_owns_does_not_refuse_the_audit() {
     let repo = library_that_reruns_on_its_manifest();
@@ -135,4 +195,30 @@ fn a_build_script_run_of_this_build_whose_input_changed_still_refuses_the_audit(
 
     refused(&audit(&repo, &["--write"]));
     assert!(!repo.root().join(".velnor/rust-inputs.lock").exists());
+}
+
+#[test]
+fn a_restored_build_script_run_older_than_its_recompiled_build_script_does_not_refuse_the_audit() {
+    let repo = library_that_reruns_on_its_manifest();
+    build(&repo);
+    restored_run_older_than_its_build_script(&repo);
+
+    let output = audit(&repo, &["--write"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(repo.root().join(".velnor/rust-inputs.lock").exists());
+}
+
+#[test]
+fn a_restored_build_script_run_older_than_its_build_script_whose_output_changed_still_refuses_the_audit()
+ {
+    let repo = library_that_reruns_on_its_manifest();
+    build(&repo);
+    let run = restored_run_older_than_its_build_script(&repo);
+    repo.write_unstaged(
+        &run.stdout,
+        &format!("{}cargo:rerun-if-changed=build.rs\n", run.text),
+    );
+    repo.set_mtime(&run.stdout, run.modified);
+
+    refused_older(&repo, &run.unit, &audit(&repo, &["--write"]));
 }

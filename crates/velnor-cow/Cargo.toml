@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: 2026 Alexey Zhokhov
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "velnor-cow"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+autotests = false
+
+[lints]
+workspace = true
+
+[lib]
+path = "src/lib.rs"
+doctest = false
+
+[dependencies]
+blake3.workspace = true
+rustix.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+velnor-sys.workspace = true
+
+[dev-dependencies]
+blake3.workspace = true
+rustix.workspace = true
+tempfile = "=3.27.0"
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
