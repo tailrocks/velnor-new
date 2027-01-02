@@ -51,7 +51,7 @@ toml = { version = "=1.2.3" }
 tera = { version = "=2.4.0" }
 sha1_smol = { version = "=1.0.1" }
 flate2 = { version = "=1.1.11" }
-zip = { version = "=9.9.0", default-features = false, features = ["deflate-flate2"] }
+zip = { version = "=9.10.0", default-features = false, features = ["deflate-flate2"] }
 velnor-model = { version = "=0.0.0", path = "crates/velnor-model" }
 velnor-sys = { version = "=0.0.0", path = "crates/velnor-sys" }
 velnor-rust = { version = "=0.0.0", path = "crates/velnor-rust" }

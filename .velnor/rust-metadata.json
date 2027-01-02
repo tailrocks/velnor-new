@@ -2866,7 +2866,7 @@
     }
   },
   "manifests": {
-    "Cargo.toml": "0c6d46ba17cfbc5e35a6e6e9641e405d4d0f84b6e29318c683b6d9f6a0922d0b",
+    "Cargo.toml": "cff475ef1d7da4ebd52e883cd91b9089963bb41c721c6ea9d5b2ebe5b144535a",
     "crates/velnor-archive-guard/Cargo.toml": "baca879d0a490d66e9ff6ceedb8ef927325a64110bea6b5620ea8fcd09421787",
     "crates/velnor-cache-rules/Cargo.toml": "c49e4864fd3126e8ab1e3df4ea44436cf09252c9f871a3ebe87bc13e5986a79d",
     "crates/velnor-ci/Cargo.toml": "d3de1a368a6a59ea564fe54b10c9323dbf68e1f51f61746c729dcc5ab8d5e98b",
