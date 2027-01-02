@@ -3,6 +3,7 @@
 
 mod cleanup;
 mod containment;
+mod destination;
 mod fsutil;
 mod reflink;
 mod tree;
@@ -13,14 +14,18 @@ use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex, PoisonError};
 
 use rustix::fd::OwnedFd;
-use rustix::fs::{Mode, Stat, Timestamps, fstat, mkdirat};
-use rustix::io::Errno;
+use rustix::fs::{Mode, Stat, Timestamps, fstat};
+use rustix::process::{Resource, getrlimit};
 
 use crate::error::CowError;
 use crate::walk::DirWalker;
+use containment::inside_source;
+use destination::Destination;
 use fsutil::{dev_ino, open_dir_at};
 
-const MAX_JOBS: usize = 64;
+const MAX_JOBS: usize = 32;
+const RESERVED_FDS: u64 = 48;
+const FDS_PER_WORKER: u64 = 8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CowPolicy {
@@ -42,6 +47,17 @@ pub struct CloneReport {
 #[derive(Debug)]
 pub struct CowEngine;
 
+struct CloneRequest<'a> {
+    src_fd: OwnedFd,
+    root_stat: &'a Stat,
+    src: &'a Path,
+    dst: &'a Path,
+    root_fd: OwnedFd,
+    destination: Destination,
+    policy: CowPolicy,
+    jobs: usize,
+}
+
 impl CowEngine {
     pub fn clone_tree(
         src: &Path,
@@ -49,44 +65,59 @@ impl CowEngine {
         policy: CowPolicy,
         jobs: usize,
     ) -> Result<CloneReport, CowError> {
-        let jobs = jobs.clamp(1, MAX_JOBS);
+        let jobs = effective_jobs(jobs);
         let src_fd = open_dir_at(src).map_err(|error| CowError::io(src, error))?;
         let root_stat = fstat(&src_fd).map_err(|error| CowError::io(src, error))?;
-        containment::ensure_outside(&root_stat, src, dst)?;
-        mkdirat(rustix::fs::CWD, dst, Mode::RWXU).map_err(|error| match error {
-            Errno::EXIST => CowError::DestinationExists {
-                path: dst.to_path_buf(),
-            },
-            other => CowError::io(dst, other),
-        })?;
-        let result = clone_into(src_fd, &root_stat, dst, policy, jobs);
-        match result {
-            Ok(report) => Ok(report),
-            Err(original) => match cleanup::cleanup_tree(dst) {
-                Ok(()) => Err(original),
-                Err(cleanup) => Err(CowError::CleanupFailed {
-                    original: Box::new(original),
-                    cleanup: Box::new(cleanup),
-                }),
-            },
+        let resolved = containment::resolve_destination(dst)?;
+        containment::ensure_outside(&root_stat, src, dst, &resolved.path)?;
+        if let Some(check) = &resolved.check {
+            containment::ensure_outside(&root_stat, src, dst, check)?;
         }
+        let created = destination::create(&resolved.path, dst)?;
+        if created.destination.ident == dev_ino(&root_stat) {
+            return Err(inside_source(src, dst));
+        }
+        clone_into(CloneRequest {
+            src_fd,
+            root_stat: &root_stat,
+            src,
+            dst,
+            root_fd: created.root_fd,
+            destination: created.destination,
+            policy,
+            jobs,
+        })
     }
 }
 
-fn clone_into(
-    src_fd: OwnedFd,
-    root_stat: &Stat,
-    dst: &Path,
-    policy: CowPolicy,
-    jobs: usize,
-) -> Result<CloneReport, CowError> {
-    let dst_fd = open_dir_at(dst).map_err(|error| CowError::io(dst, error))?;
+fn effective_jobs(requested: usize) -> usize {
+    let soft_limit = getrlimit(Resource::Nofile).current.unwrap_or(u64::MAX);
+    let by_descriptors = soft_limit.saturating_sub(RESERVED_FDS) / FDS_PER_WORKER;
+    let max_jobs = u64::try_from(MAX_JOBS).unwrap_or(u64::MAX);
+    let cap = usize::try_from(by_descriptors.min(max_jobs)).unwrap_or(MAX_JOBS);
+    requested.clamp(1, cap.max(1))
+}
+
+fn clone_into(request: CloneRequest<'_>) -> Result<CloneReport, CowError> {
+    let CloneRequest {
+        src_fd,
+        root_stat,
+        src,
+        dst,
+        root_fd,
+        destination,
+        policy,
+        jobs,
+    } = request;
+    let dst_ident = destination.ident;
     let state = Shared {
         roots: Roots {
             src: src_fd,
-            dst: dst_fd,
+            dst: root_fd,
         },
+        src_root: src.to_path_buf(),
         dst_root: dst.to_path_buf(),
+        dst_ident,
         queue: Mutex::new(Queue {
             tasks: VecDeque::from([Task {
                 rel: PathBuf::new(),
@@ -98,6 +129,20 @@ fn clone_into(
         }),
         wake: Condvar::new(),
     };
+    match run_clone(state, root_stat, dst, &destination, policy, jobs) {
+        Ok(report) => Ok(report),
+        Err(original) => Err(with_cleanup(original, &destination)),
+    }
+}
+
+fn run_clone(
+    state: Shared,
+    root_stat: &Stat,
+    dst: &Path,
+    destination: &Destination,
+    policy: CowPolicy,
+    jobs: usize,
+) -> Result<CloneReport, CowError> {
     let totals = run_workers(&state, policy, jobs)?;
     let mut queue = state
         .queue
@@ -106,7 +151,13 @@ fn clone_into(
     if let Some(error) = queue.error {
         return Err(error);
     }
-    fsutil::finalize_dirs(dst, root_stat, &mut queue.dirs)?;
+    fsutil::finalize_dirs(
+        &state.roots.dst,
+        root_stat,
+        destination.ident,
+        dst,
+        &mut queue.dirs,
+    )?;
     let mut report = CloneReport::default();
     for total in totals {
         report.files_cloned += total.files_cloned;
@@ -118,6 +169,16 @@ fn clone_into(
         report.sockets_skipped += total.sockets_skipped;
     }
     Ok(report)
+}
+
+fn with_cleanup(original: CowError, destination: &Destination) -> CowError {
+    match cleanup::cleanup_tree(destination) {
+        Ok(()) => original,
+        Err(cleanup) => CowError::CleanupFailed {
+            original: Box::new(original),
+            cleanup: Box::new(cleanup),
+        },
+    }
 }
 
 #[derive(Debug)]
@@ -151,7 +212,9 @@ struct Queue {
 #[derive(Debug)]
 struct Shared {
     roots: Roots,
+    src_root: PathBuf,
     dst_root: PathBuf,
+    dst_ident: (u64, u64),
     queue: Mutex<Queue>,
     wake: Condvar,
 }
@@ -233,22 +296,25 @@ fn process_task(
     let src = src_walker
         .open(&task.rel)
         .map_err(|error| CowError::io(&task.rel, error))?;
-    if let Some(expected) = task.ident {
-        let opened = fstat(&src).map_err(|error| CowError::io(&task.rel, error))?;
-        if dev_ino(&opened) != expected {
-            return Err(CowError::io(
-                &task.rel,
-                io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "source directory changed during clone",
-                ),
-            ));
-        }
+    let opened = fstat(&src).map_err(|error| CowError::io(&task.rel, error))?;
+    if dev_ino(&opened) == state.dst_ident {
+        return Err(inside_source(&state.src_root, &state.dst_root));
+    }
+    if let Some(expected) = task.ident
+        && dev_ino(&opened) != expected
+    {
+        return Err(CowError::io(
+            &task.rel,
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                "source directory changed during clone",
+            ),
+        ));
     }
     let dst = dst_walker
         .open(&task.rel)
         .map_err(|error| CowError::io(&task.rel, error))?;
-    tree::process_dir(&task.rel, &src, &dst, &state.dst_root, policy, totals)
+    tree::process_dir(&task.rel, &src, &dst, state, policy, totals)
 }
 
 fn next_task(state: &Shared) -> Option<Task> {

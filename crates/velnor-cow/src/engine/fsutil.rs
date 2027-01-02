@@ -30,6 +30,16 @@ pub(super) fn finalize_file(
         Mode::empty(),
     )
     .map_err(|error| CowError::io(rel, error))?;
+    let opened = fstat(&fd).map_err(|error| CowError::io(rel, error))?;
+    if FileType::from_raw_mode(opened.st_mode) != FileType::RegularFile {
+        return Err(CowError::io(
+            rel,
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                "destination entry changed during clone",
+            ),
+        ));
+    }
     #[cfg(target_os = "macos")]
     velnor_sys::clear_immutable_fd(fd.as_fd()).map_err(|error| CowError::io(rel, error))?;
     futimens(&fd, &timestamps(stat)).map_err(|error| CowError::io(rel, error))?;
@@ -38,15 +48,15 @@ pub(super) fn finalize_file(
 }
 
 pub(super) fn finalize_dirs(
-    dst: &Path,
+    root_fd: &OwnedFd,
     root_stat: &Stat,
+    expected_root: (u64, u64),
+    dst: &Path,
     dirs: &mut [super::DirMeta],
 ) -> Result<(), CowError> {
     dirs.sort_by_key(|meta| std::cmp::Reverse(meta.rel.components().count()));
-    let root_fd = open_dir_at(dst).map_err(|error| CowError::io(dst, error))?;
-    let created = fstat(&root_fd).map_err(|error| CowError::io(dst, error))?;
-    apply_dir_meta(&root_fd, dst, root_stat, dev_ino(&created))?;
-    let mut walker = DirWalker::new(&root_fd, true);
+    apply_dir_meta(root_fd, dst, root_stat, expected_root)?;
+    let mut walker = DirWalker::new(root_fd, true);
     for meta in dirs.iter() {
         let fd = walker
             .open(&meta.rel)

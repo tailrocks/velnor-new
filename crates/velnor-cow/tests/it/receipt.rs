@@ -8,7 +8,7 @@ use std::path::Path;
 
 use velnor_cow::{CowEngine, CowError, CowPolicy, EntryKind, ReceiptV3};
 
-use crate::support::{TestResult, sorted_names, write};
+use crate::support::{TestResult, make_fifo, sorted_names, write};
 
 fn mode_of(path: &Path) -> TestResult<u32> {
     Ok(fs::symlink_metadata(path)?.permissions().mode() & 0o7777)
@@ -264,5 +264,28 @@ fn verify_tree_detects_every_content_metadata_and_entry_change() -> TestResult {
     set_mode(&src.join("a.txt"), 0o640)?;
     set_mode(&src.join("empty"), 0o755)?;
     assert_mismatch(&receipt, &src)?;
+    Ok(())
+}
+
+#[test]
+fn read_refuses_fifos_and_directories_without_blocking() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let base = dir.path();
+    let pipe = base.join("receipt.fifo");
+    make_fifo(&pipe)?;
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let fifo = pipe.clone();
+    std::thread::spawn(move || {
+        let _ = sender.send(ReceiptV3::read(&fifo));
+    });
+    match receiver.recv_timeout(std::time::Duration::from_secs(10)) {
+        Ok(Err(CowError::Io { path, .. })) => assert_eq!(path, pipe),
+        Ok(other) => panic!("expected Io for a FIFO receipt path, got {other:?}"),
+        Err(error) => panic!("receipt read blocked on a FIFO: {error}"),
+    }
+    match ReceiptV3::read(base) {
+        Err(CowError::Io { path, .. }) => assert_eq!(path, base),
+        other => panic!("expected Io for a directory receipt path, got {other:?}"),
+    }
     Ok(())
 }

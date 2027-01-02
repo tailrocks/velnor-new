@@ -4,6 +4,7 @@
 mod destination;
 mod hardening;
 mod limits;
+mod long_paths;
 mod policy;
 mod receipt;
 mod sockets;

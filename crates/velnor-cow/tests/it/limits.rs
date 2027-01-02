@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 
 use velnor_cow::{CowEngine, CowError, CowPolicy, ReceiptV3};
 
-use crate::support::{TestResult, in_low_fd_child, make_fifo, run_in_low_fd_child};
+use crate::support::{
+    TestResult, in_low_fd_child, make_fifo, run_in_fd_child, run_in_low_fd_child,
+};
 
 const DEEP: usize = 300;
 const WIDE: usize = 600;
@@ -128,5 +130,31 @@ fn failed_clone_removes_a_deep_tree_under_256_descriptors() -> TestResult {
         );
     }
     assert!(fs::symlink_metadata(deep_leaf(&src, "pipe")).is_ok());
+    Ok(())
+}
+
+const MANY: usize = 1100;
+
+#[test]
+fn clone_tree_clamps_jobs_to_fit_the_descriptor_limit() -> TestResult {
+    if !in_low_fd_child() {
+        return run_in_fd_child(
+            "limits::clone_tree_clamps_jobs_to_fit_the_descriptor_limit",
+            128,
+        );
+    }
+    let dir = tempfile::tempdir()?;
+    let base = dir.path();
+    let src = base.join("wide-src");
+    fs::create_dir_all(&src)?;
+    for index in 0..MANY {
+        fs::create_dir(src.join(format!("d{index:04}")))?;
+    }
+    fs::write(src.join("d0000/file.txt"), b"wide")?;
+    let dst = base.join("wide-dst");
+    let report = CowEngine::clone_tree(&src, &dst, CowPolicy::Fallback, 64)?;
+    assert_eq!(report.dirs, MANY as u64);
+    assert_eq!(fs::read(dst.join("d0000/file.txt"))?, b"wide");
+    assert!(fs::symlink_metadata(dst.join("d1099"))?.is_dir());
     Ok(())
 }

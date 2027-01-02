@@ -5,14 +5,12 @@ use std::error::Error;
 use std::ffi::CString;
 use std::fs;
 use std::io::ErrorKind;
-use std::os::fd::AsFd;
+use std::os::fd::{AsFd, FromRawFd, OwnedFd};
 use std::os::unix::fs::symlink;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 
-use super::{
-    CloneFlags, clear_immutable_fd, clear_immutable_path, clonefileat, current_dir_of, peer_pid,
-};
+use super::{CloneFlags, clear_immutable_fd, clonefileat, current_dir_of, peer_pid};
 
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 
@@ -115,35 +113,88 @@ fn current_dir_of_reports_another_process_in_its_own_directory() -> TestResult {
     Ok(())
 }
 
-fn set_uchg(path: &Path) {
+fn set_flags(path: &Path, flags: libc::c_uint) {
     let path = cstr(path);
     // SAFETY: `path` is a valid NUL-terminated string that outlives the call; lchflags reads it during the call and retains no pointer.
-    let status = unsafe { libc::lchflags(path.as_ptr(), libc::UF_IMMUTABLE) };
+    let status = unsafe { libc::lchflags(path.as_ptr(), flags) };
     assert_eq!(status, 0, "lchflags failed");
 }
 
+fn open_symlink(path: &Path) -> OwnedFd {
+    let path = cstr(path);
+    // SAFETY: `path` is a valid NUL-terminated string that outlives the call; open returns a fresh descriptor and retains no pointer.
+    let fd = unsafe {
+        libc::open(
+            path.as_ptr(),
+            libc::O_RDONLY | libc::O_SYMLINK | libc::O_NONBLOCK | libc::O_CLOEXEC,
+        )
+    };
+    assert!(fd >= 0, "open symlink failed");
+    // SAFETY: `fd` is a fresh descriptor returned by open and not owned elsewhere.
+    unsafe { OwnedFd::from_raw_fd(fd) }
+}
+
 #[test]
-fn clear_immutable_helpers_remove_uchg_from_files_and_symlinks() -> TestResult {
+fn clear_immutable_fd_removes_uchg_from_files_and_symlinks() -> TestResult {
     let dir = tempfile::tempdir()?;
     let root = dir.path();
     let file = root.join("locked");
     fs::write(&file, b"payload")?;
-    set_uchg(&file);
+    set_flags(&file, libc::UF_IMMUTABLE);
     assert!(fs::remove_file(&file).is_err());
-    clear_immutable_path(&cstr(&file))?;
-    fs::write(&file, b"rewritten")?;
-
-    set_uchg(&file);
     let handle = fs::File::open(&file)?;
     clear_immutable_fd(handle.as_fd())?;
+    drop(handle);
+    fs::write(&file, b"rewritten")?;
+
+    set_flags(&file, libc::UF_IMMUTABLE);
+    let handle = fs::File::open(&file)?;
+    clear_immutable_fd(handle.as_fd())?;
+    drop(handle);
     fs::remove_file(&file)?;
 
     let target = root.join("target");
     fs::write(&target, b"target")?;
     let link = root.join("link");
     symlink("target", &link)?;
-    set_uchg(&link);
-    clear_immutable_path(&cstr(&link))?;
+    set_flags(&link, libc::UF_IMMUTABLE);
+    assert!(fs::remove_file(&link).is_err());
+    let handle = open_symlink(&link);
+    clear_immutable_fd(handle.as_fd())?;
+    drop(handle);
+    fs::remove_file(&link)?;
+    assert_eq!(fs::read(&target)?, b"target");
+    Ok(())
+}
+
+#[test]
+fn clear_immutable_fd_removes_uappnd_from_files_and_symlinks() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let file = root.join("append");
+    fs::write(&file, b"payload")?;
+    set_flags(&file, libc::UF_APPEND);
+    assert!(fs::remove_file(&file).is_err());
+    let handle = fs::File::open(&file)?;
+    clear_immutable_fd(handle.as_fd())?;
+    drop(handle);
+    fs::write(&file, b"rewritten")?;
+
+    set_flags(&file, libc::UF_APPEND);
+    let handle = fs::File::open(&file)?;
+    clear_immutable_fd(handle.as_fd())?;
+    drop(handle);
+    fs::remove_file(&file)?;
+
+    let target = root.join("target");
+    fs::write(&target, b"target")?;
+    let link = root.join("link");
+    symlink("target", &link)?;
+    set_flags(&link, libc::UF_APPEND);
+    assert!(fs::remove_file(&link).is_err());
+    let handle = open_symlink(&link);
+    clear_immutable_fd(handle.as_fd())?;
+    drop(handle);
     fs::remove_file(&link)?;
     assert_eq!(fs::read(&target)?, b"target");
     Ok(())

@@ -36,19 +36,30 @@ pub(crate) fn in_low_fd_child() -> bool {
 }
 
 pub(crate) fn run_in_low_fd_child(test_name: &str) -> TestResult {
+    run_in_fd_child(test_name, 256)
+}
+
+pub(crate) fn run_in_fd_child(test_name: &str, limit: u32) -> TestResult {
     let exe = std::env::current_exe()?;
-    let status = Command::new("sh")
+    let output = Command::new("sh")
         .arg("-c")
-        .arg("ulimit -n 256 && exec \"$0\" --exact \"$1\" --nocapture")
+        .arg(format!(
+            "ulimit -n {limit} && exec \"$0\" --exact \"$1\" --nocapture"
+        ))
         .arg(&exe)
         .arg(test_name)
         .env(LOW_FD_ENV, "1")
-        .status()?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(format!("low-fd child for {test_name} exited with {status}").into())
+        .output()?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    if !output.status.success() || !stdout.contains("1 passed") {
+        return Err(format!(
+            "fd-limit child for {test_name} failed with {}\nstdout:\n{stdout}\nstderr:\n{}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        )
+        .into());
     }
+    Ok(())
 }
 
 fn kind(meta: &fs::Metadata) -> u8 {

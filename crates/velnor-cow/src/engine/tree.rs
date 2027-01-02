@@ -2,25 +2,28 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::ffi::CStr;
+#[cfg(target_os = "macos")]
+use std::io;
 use std::path::Path;
 
-#[cfg(target_os = "macos")]
-use rustix::fd::AsFd;
 use rustix::fd::OwnedFd;
 use rustix::fs::{
     AtFlags, Dir, FileType, Mode, Stat, fstat, mkdirat, readlinkat, statat, symlinkat,
 };
+#[cfg(target_os = "macos")]
+use rustix::fs::{OFlags, openat};
 
+use super::containment::inside_source;
 use super::fsutil::{copy_file, dev_ino, finalize_file, is_dot, join_rel, timestamps};
 use super::reflink::{self, ReflinkFailure};
-use super::{CowPolicy, DirMeta, Outcome, Task, Totals};
+use super::{CowPolicy, DirMeta, Outcome, Shared, Task, Totals};
 use crate::error::CowError;
 
 pub(super) fn process_dir(
     rel: &Path,
     src: &OwnedFd,
     dst: &OwnedFd,
-    dst_root: &Path,
+    state: &Shared,
     policy: CowPolicy,
     totals: &mut Totals,
 ) -> Result<Outcome, CowError> {
@@ -37,6 +40,9 @@ pub(super) fn process_dir(
             .map_err(|error| CowError::io(&child_rel, error))?;
         match FileType::from_raw_mode(stat.st_mode) {
             FileType::Directory => {
+                if dev_ino(&stat) == state.dst_ident {
+                    return Err(inside_source(&state.src_root, &state.dst_root));
+                }
                 mkdirat(dst, name, Mode::RWXU).map_err(|error| CowError::io(&child_rel, error))?;
                 totals.dirs += 1;
                 children.push(Task {
@@ -47,7 +53,7 @@ pub(super) fn process_dir(
             FileType::RegularFile => {
                 clone_file(src, dst, name, &child_rel, &stat, policy, totals)?;
             }
-            FileType::Symlink => copy_symlink(src, dst, name, &child_rel, dst_root, totals)?,
+            FileType::Symlink => copy_symlink(src, dst, name, &child_rel, &stat, totals)?,
             FileType::Socket => totals.sockets_skipped += 1,
             _ => return Err(CowError::UnsupportedEntry { path: child_rel }),
         }
@@ -104,20 +110,39 @@ fn copy_symlink(
     dst: &OwnedFd,
     name: &CStr,
     rel: &Path,
-    dst_root: &Path,
+    stat: &Stat,
     totals: &mut Totals,
 ) -> Result<(), CowError> {
     #[cfg(target_os = "macos")]
     {
-        let flags = velnor_sys::CloneFlags::NOFOLLOW.union(velnor_sys::CloneFlags::NOOWNERCOPY);
-        if velnor_sys::clonefileat(src.as_fd(), name, dst.as_fd(), name, flags).is_ok() {
-            super::cleanup::clear_immutable(&dst_root.join(rel), rel)?;
+        let opened = openat(
+            src,
+            name,
+            OFlags::RDONLY | OFlags::SYMLINK | OFlags::NONBLOCK | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .map_err(|error| CowError::io(rel, error))?;
+        let info = fstat(&opened).map_err(|error| CowError::io(rel, error))?;
+        let same = FileType::from_raw_mode(info.st_mode) == FileType::Symlink
+            && dev_ino(&info) == dev_ino(stat);
+        if !same {
+            return Err(CowError::io(
+                rel,
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "source entry changed during clone",
+                ),
+            ));
+        }
+        if rustix::fs::fclonefileat(&opened, dst, name, rustix::fs::CloneFlags::NOOWNERCOPY).is_ok()
+        {
+            super::cleanup::clear_immutable_at(dst, name, rel)?;
             totals.symlinks += 1;
             return Ok(());
         }
     }
     #[cfg(not(target_os = "macos"))]
-    let _ = dst_root;
+    let _ = stat;
     let target = readlinkat(src, name, Vec::new()).map_err(|error| CowError::io(rel, error))?;
     symlinkat(target.as_c_str(), dst, name).map_err(|error| CowError::io(rel, error))?;
     totals.symlinks += 1;

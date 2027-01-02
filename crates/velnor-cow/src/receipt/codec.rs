@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use blake3::Hasher;
 use rustix::fd::OwnedFd;
-use rustix::fs::{AtFlags, CWD, Mode, OFlags, fsync, openat, renameat, unlinkat};
+use rustix::fs::{AtFlags, CWD, FileType, Mode, OFlags, fstat, fsync, openat, renameat, unlinkat};
 use rustix::io::Errno;
 
 use super::{EntryKind, ReceiptEntry, ReceiptV3, invalid};
@@ -136,10 +136,17 @@ impl ReceiptV3 {
         let fd = openat(
             CWD,
             path,
-            OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
             Mode::empty(),
         )
         .map_err(|error| CowError::io(path, error))?;
+        let opened = fstat(&fd).map_err(|error| CowError::io(path, error))?;
+        if FileType::from_raw_mode(opened.st_mode) != FileType::RegularFile {
+            return Err(CowError::io(
+                path,
+                io::Error::new(io::ErrorKind::InvalidInput, "receipt is not a regular file"),
+            ));
+        }
         let mut bytes = Vec::new();
         File::from(fd)
             .take(MAX_RECEIPT_BYTES + 1)
