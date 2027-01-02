@@ -8,8 +8,8 @@ use anyhow::{Context, Result};
 use futures_util::FutureExt;
 use serde_json::{Value, json};
 use velnor_runner::exec::{
-    AdapterRegistry, Annotation, JobCancel, JobResult, StepAdapter, StepContext, StepFuture,
-    StepResult, run_job,
+    ActionId, AdapterRegistry, Annotation, BuiltinAction, JobCancel, JobResult, StepContext,
+    StepFuture, StepResult, run_job,
 };
 
 use crate::exec_builder::{
@@ -190,7 +190,11 @@ enum Mode {
 
 struct Probe(Mode);
 
-impl StepAdapter for Probe {
+impl BuiltinAction for Probe {
+    fn id(&self) -> ActionId {
+        ActionId::SetupVelnor
+    }
+
     fn handles(&self, reference: &str) -> bool {
         reference == "actions/foo@v1"
     }
@@ -221,7 +225,7 @@ impl StepAdapter for Probe {
                     ctx.log(&format!("captured {} bytes", printed.len()));
                 }
             }
-            Ok(StepResult::Succeeded)
+            Ok((StepResult::Succeeded, None))
         }
         .boxed()
     }

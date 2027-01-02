@@ -26,11 +26,11 @@
           {
             "key": {
               "type": 0,
-              "lit": "ref"
+              "lit": "fetch-depth"
             },
             "value": {
               "type": 0,
-              "lit": "refs/tags/v1"
+              "lit": "1"
             }
           },
           {
@@ -41,6 +41,26 @@
             "value": {
               "type": 0,
               "lit": "false"
+            }
+          },
+          {
+            "key": {
+              "type": 0,
+              "lit": "sparse-checkout"
+            },
+            "value": {
+              "type": 0,
+              "lit": "keep"
+            }
+          },
+          {
+            "key": {
+              "type": 0,
+              "lit": "sparse-checkout-cone-mode"
+            },
+            "value": {
+              "type": 0,
+              "lit": "true"
             }
           }
         ]

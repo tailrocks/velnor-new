@@ -2,15 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use anyhow::{Context, Result, bail};
-use tokio::io::AsyncReadExt;
+use anyhow::{Result, bail};
 
-use super::facts::{CommitId, TrustedFacts};
-use super::git::{git, git_args, has_tree, output, update};
+use super::facts::TrustedFacts;
+use super::git::{git, git_args, has_tree, update};
 use super::repair::refs;
-use super::trusted::TrustedRef;
 
 #[derive(Clone, Copy)]
 pub(super) enum Transfer {
@@ -77,75 +75,7 @@ pub(super) async fn fetch_wanted(
     fetched
 }
 
-pub(super) async fn fetch_trusted(
-    mirror: &Path,
-    clone_url: &str,
-    trusted: &TrustedRef,
-    env: &[(OsString, OsString)],
-    transfer: Transfer,
-) -> Result<()> {
-    let tip = match transfer {
-        Transfer::Incremental => read_tip(mirror).await,
-        Transfer::Refetch => None,
-    };
-    let specs = vec![trusted.remote().to_owned()];
-    let mut fetched = fetch_refs(
-        mirror,
-        clone_url,
-        specs.clone(),
-        tip.as_deref(),
-        env,
-        transfer,
-    )
-    .await;
-    if fetched.is_err() && tip.is_some() {
-        let _ = tokio::fs::remove_file(tip_file(mirror)).await;
-        fetched = fetch_refs(mirror, clone_url, specs, None, env, transfer).await;
-    }
-    fetched?;
-    if matches!(transfer, Transfer::Incremental) {
-        let _ = write_tip(mirror).await;
-    }
-    Ok(())
-}
-
 pub(super) const TIP_FILE: &str = "velnor-negotiation-tip";
-
-fn tip_file(mirror: &Path) -> PathBuf {
-    mirror.join(TIP_FILE)
-}
-
-const TIP_READ_LIMIT: u64 = 128;
-
-async fn read_tip(mirror: &Path) -> Option<String> {
-    let file = tokio::fs::File::open(tip_file(mirror)).await.ok()?;
-    let mut text = String::new();
-    file.take(TIP_READ_LIMIT)
-        .read_to_string(&mut text)
-        .await
-        .ok()?;
-    let id = CommitId::try_from(text.trim().to_owned()).ok()?;
-    Some(id.as_str().to_owned())
-}
-
-async fn write_tip(mirror: &Path) -> Result<()> {
-    let args = git_args(
-        Some(mirror),
-        &["rev-parse", "--verify", "--quiet", "FETCH_HEAD^{commit}"],
-    );
-    let found = output(&args, None).await?;
-    if !found.succeeded {
-        return Ok(());
-    }
-    let id = CommitId::try_from(found.stdout.trim().to_owned())?;
-    let staged = mirror.join(format!("{TIP_FILE}.tmp"));
-    tokio::fs::write(&staged, format!("{}\n", id.as_str()))
-        .await
-        .with_context(|| format!("write {}", staged.display()))?;
-    tokio::fs::rename(&staged, tip_file(mirror))
-        .await
-        .with_context(|| format!("replace {}", tip_file(mirror).display()))
-}
 
 async fn fetch_refs(
     mirror: &Path,

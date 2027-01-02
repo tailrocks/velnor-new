@@ -62,11 +62,30 @@ impl Upstream {
         git(&bare, &["init", "-q", "--bare", "-b", "main"])?;
         git(&work, &["init", "-q", "-b", "main"])?;
         std::fs::write(work.join("file"), "x")?;
-        git(&work, &["add", "file"])?;
+        std::fs::write(work.join("mise.toml"), "[settings]\nlockfile = true\n")?;
+        std::fs::write(work.join("mise.lock"), "[tools]\n")?;
+        std::fs::write(
+            work.join("rust-toolchain.toml"),
+            "[toolchain]\nchannel = \"1.90.0\"\n",
+        )?;
+        git(
+            &work,
+            &[
+                "add",
+                "file",
+                "mise.toml",
+                "mise.lock",
+                "rust-toolchain.toml",
+            ],
+        )?;
         git(&work, &["commit", "-q", "-m", "first"])?;
         git(&work, &["push", "-q", &bare.display().to_string(), "main"])?;
         let sha = git(&work, &["rev-parse", "HEAD"])?;
         Ok(Self { scratch, sha })
+    }
+
+    pub(super) fn bare(&self) -> std::path::PathBuf {
+        self.scratch.0.join("up/tailrocks/velnor-new.git")
     }
 
     pub(super) fn facts(&self) -> Result<TrustedFacts> {

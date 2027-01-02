@@ -9,8 +9,8 @@ use futures_util::FutureExt;
 use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Value, json};
 use velnor_runner::exec::{
-    AdapterRegistry, ExecError, JobCancel, JobResult, JobRun, LogSink, StepAdapter, StepContext,
-    StepFuture, StepResult, run_job,
+    ActionId, AdapterRegistry, BuiltinAction, ExecError, JobCancel, JobResult, JobRun, LogSink,
+    StepContext, StepFuture, StepResult, run_job,
 };
 
 use crate::exec_builder::{
@@ -62,7 +62,11 @@ struct Ends {
     fail: bool,
 }
 
-impl StepAdapter for Ends {
+impl BuiltinAction for Ends {
+    fn id(&self) -> ActionId {
+        ActionId::SetupVelnor
+    }
+
     fn handles(&self, reference: &str) -> bool {
         reference == "actions/ends@v1"
     }
@@ -75,7 +79,7 @@ impl StepAdapter for Ends {
             if self.fail {
                 Err(ExecError::Unsupported("boom".to_owned()))
             } else {
-                Ok(StepResult::Succeeded)
+                Ok((StepResult::Succeeded, None))
             }
         }
         .boxed()

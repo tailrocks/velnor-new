@@ -8,9 +8,7 @@ use anyhow::{Context, Result, bail};
 
 use crate::mise_job_home::BASE_URL;
 use crate::mise_server::{Reply, Server};
-use crate::mise_world::{
-    SHA_PLACEHOLDER, VERSION, World, assert_failed, job_fixture, real_action, sha256_hex,
-};
+use crate::mise_world::{VERSION, World, assert_failed, job_fixture, sha256_hex};
 
 #[test]
 fn mise_action_calls_mise_with_the_environment_of_a_ready_store_run() -> Result<()> {
@@ -313,23 +311,43 @@ fn mise_action_rejects_untracked_mise_lock() -> Result<()> {
 }
 
 #[test]
-fn setup_velnor_expands_the_real_action_into_its_run_step() -> Result<()> {
+fn mise_action_exports_the_git_config_parameters_guard_to_later_steps() -> Result<()> {
     let world = World::new()?;
-    let sha = world.publish_action(&real_action()?)?;
-    let job = world.with_text(
-        &job_fixture("setup_velnor_real_action"),
-        &[(SHA_PLACEHOLDER, &sha)],
+    world.install_mise()?;
+    world.init_workspace(true)?;
+    let job = world.with_final_script(
+        &job_fixture("mise_action_ok"),
+        "echo \"gcp=$GIT_CONFIG_PARAMETERS\"",
     )?;
     let ran = world.run(&job, &[])?;
-    assert_failed(
-        &ran,
-        "::error title=setup-velnor::version 'x' must be MAJOR.MINOR.PATCH, digits only",
-    );
+    assert!(ran.has_line("job succeeded"), "{}", ran.stdout);
     assert!(
-        ran.has_line("setup-velnor step: Install velnor-ci"),
+        ran.has_line("gcp='core.fsmonitor=false' 'gc.auto=0' 'maintenance.auto=false'"),
         "{}",
         ran.stdout
     );
-    assert!(!ran.stdout.contains("unsupported"), "{}", ran.stdout);
+    Ok(())
+}
+
+#[test]
+fn a_later_step_environment_cannot_override_the_git_config_parameters_guard() -> Result<()> {
+    let world = World::new()?;
+    world.install_mise()?;
+    world.init_workspace(true)?;
+    let job = world.with_final_script(
+        &job_fixture("mise_action_ok"),
+        "echo \"gcp=$GIT_CONFIG_PARAMETERS\"",
+    )?;
+    let job = world.with_leading_script(
+        &job,
+        "echo \"GIT_CONFIG_PARAMETERS='core.fsmonitor=true'\" >> \"$GITHUB_ENV\"",
+    )?;
+    let ran = world.run(&job, &[])?;
+    assert!(ran.has_line("job succeeded"), "{}", ran.stdout);
+    assert!(
+        ran.has_line("gcp='core.fsmonitor=false' 'gc.auto=0' 'maintenance.auto=false'"),
+        "{}",
+        ran.stdout
+    );
     Ok(())
 }

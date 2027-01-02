@@ -12,11 +12,12 @@ use crate::mise_repo::{REPO_MISE_CONFIG, REPO_MISE_LOCK};
 use crate::mise_server::{Reply, Server};
 use crate::mise_world::{CONFIG, World, assert_failed, job_fixture};
 
-const CALLS: [&str; 4] = [
+const CALLS: [&str; 5] = [
     "config ls --json",
     "env --redacted --json",
     "env --json",
     "env --paths",
+    "ls --json",
 ];
 const KEYS: [&str; 15] = [
     "PATH",

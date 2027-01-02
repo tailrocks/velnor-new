@@ -24,16 +24,35 @@ const BOOLEAN_INPUTS: [&str; 11] = [
     "monorepo",
 ];
 
+#[derive(Debug, Clone, Copy)]
+pub(super) struct PathSwitches {
+    pub(super) env: bool,
+    pub(super) export_path: bool,
+    pub(super) add_shims_to_path: bool,
+}
+
 #[derive(Debug)]
 pub(super) struct MiseInputs {
     pub(super) version: String,
     pub(super) sha256: String,
     pub(super) install_args: String,
     pub(super) binary_only: Option<String>,
+    pub(super) install: bool,
+    pub(super) paths: PathSwitches,
 }
 
 fn is_false(value: &str) -> bool {
-    matches!(value, "false" | "False" | "FALSE")
+    value.eq_ignore_ascii_case("false")
+}
+
+fn parse_bool(name: &str, value: &str) -> Result<bool, ExecError> {
+    match value.to_ascii_lowercase().as_str() {
+        "true" => Ok(true),
+        "false" => Ok(false),
+        _ => Err(ExecError::Invalid(format!(
+            "jdx/mise-action input '{name}' must be true or false, got '{value}'"
+        ))),
+    }
 }
 
 fn unsupported(name: &str) -> ExecError {
@@ -52,14 +71,8 @@ fn binary_only_mode(
     match (switched_off, set.get(WORKING_DIRECTORY)) {
         (true, Some(directory)) => Ok(Some(directory.clone())),
         (true, None) if deferred => Ok(Some(String::new())),
-        _ => match BINARY_ONLY_SWITCHES
-            .iter()
-            .chain([&WORKING_DIRECTORY])
-            .find(|name| set.contains_key(**name))
-        {
-            Some(name) => Err(unsupported(name)),
-            None => Ok(None),
-        },
+        _ if set.contains_key(WORKING_DIRECTORY) => Err(unsupported(WORKING_DIRECTORY)),
+        _ => Ok(None),
     }
 }
 
@@ -70,6 +83,12 @@ impl MiseInputs {
             sha256: String::new(),
             install_args: String::new(),
             binary_only: None,
+            install: true,
+            paths: PathSwitches {
+                env: true,
+                export_path: true,
+                add_shims_to_path: true,
+            },
         };
         let mut cache_disabled = false;
         let mut version_known = true;
@@ -100,6 +119,10 @@ impl MiseInputs {
                         "Input does not meet YAML 1.2 \"Core Schema\" specification: {other}\nSupport boolean input list: `true | True | TRUE | false | False | FALSE`"
                     )));
                 }
+                "cache_save" if value.is_empty() => {}
+                "cache_save" => {
+                    parse_bool("cache_save", value)?;
+                }
                 _ if value.is_empty() => {}
                 other if BINARY_ONLY_SWITCHES.contains(&other) || other == WORKING_DIRECTORY => {
                     binary_only.insert(other.to_owned(), value.to_owned());
@@ -109,6 +132,17 @@ impl MiseInputs {
         }
         if !cache_disabled {
             return Err(ExecError::Unsupported(CACHE_MUST_BE_FALSE.to_owned()));
+        }
+        for (name, value) in &binary_only {
+            match name.as_str() {
+                "install" => parsed.install = parse_bool(name, value)?,
+                "env" => parsed.paths.env = parse_bool(name, value)?,
+                "export_path" => parsed.paths.export_path = parse_bool(name, value)?,
+                "add_shims_to_path" => {
+                    parsed.paths.add_shims_to_path = parse_bool(name, value)?;
+                }
+                _ => {}
+            }
         }
         parsed.binary_only = binary_only_mode(&binary_only, directory_deferred)?;
         if version_known {

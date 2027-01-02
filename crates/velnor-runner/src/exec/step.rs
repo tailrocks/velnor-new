@@ -14,11 +14,11 @@ use tokio::process::Child;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
-use super::adapter::ProcessOutcome;
 use super::cancel::{GroupGuard, Groups, group_of, terminate};
 use super::lines::split_lines;
 use super::output::{LINE_LIMIT, Output};
 use super::spawn::{ExecSpec, spawn};
+use super::step_context::ProcessOutcome;
 use super::timeout::{Timeout, interrupted, stop_result};
 use super::{AnnotationLevel, ExecError, JobCancel, StepResult};
 

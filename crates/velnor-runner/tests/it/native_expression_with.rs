@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 
-use crate::mise_world::{SHA_PLACEHOLDER, World, job_fixture, real_action};
+use crate::mise_world::{SHA_PLACEHOLDER, World, job_fixture};
+use crate::native_setup_velnor_support::PIN;
 
 fn with_inputs(world: &World, job: &Path, inputs: Value) -> Result<PathBuf> {
     let mut message: Value = serde_json::from_slice(&std::fs::read(job)?)?;
@@ -67,10 +68,9 @@ fn mise_action_refuses_an_expression_valued_with_before_any_step_runs() -> Resul
 #[test]
 fn setup_velnor_refuses_an_expression_valued_with_before_any_step_runs() -> Result<()> {
     let world = World::new()?;
-    let sha = world.publish_action(&real_action()?)?;
     let job = world.with_text(
         &job_fixture("setup_velnor_real_action"),
-        &[(SHA_PLACEHOLDER, &sha)],
+        &[(SHA_PLACEHOLDER, PIN)],
     )?;
     refused(
         &world,
@@ -94,10 +94,9 @@ fn mise_action_refuses_an_expression_input_name_before_any_step_runs() -> Result
 #[test]
 fn setup_velnor_refuses_an_expression_input_name_before_any_step_runs() -> Result<()> {
     let world = World::new()?;
-    let sha = world.publish_action(&real_action()?)?;
     let job = world.with_text(
         &job_fixture("setup_velnor_real_action"),
-        &[(SHA_PLACEHOLDER, &sha)],
+        &[(SHA_PLACEHOLDER, PIN)],
     )?;
     refused_name(
         &world,

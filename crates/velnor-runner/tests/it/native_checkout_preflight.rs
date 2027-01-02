@@ -241,3 +241,115 @@ fn over_long_server_key_is_refused_at_admission() -> Result<()> {
     assert!(!rig.trace().exists(), "git ran");
     Ok(())
 }
+
+#[test]
+fn an_invalid_ref_is_refused_before_the_first_step() -> Result<()> {
+    let rig = Rig::new()?;
+    let invalid = [
+        "--upload-pack=evil",
+        "a..b",
+        "a b",
+        "a~1",
+        "a^b",
+        "a@{0}",
+        "a:b",
+        "a?b",
+        "a*b",
+        "a[b",
+        "a\\b",
+        "a.lock",
+        "a//b",
+        "refs/heads/",
+        "a\u{1}b",
+    ];
+    for text in invalid {
+        let quoted = serde_json::to_string(text)?;
+        let replacement = format!("\"lit\": {quoted}");
+        let job = rig.job_edit(
+            "checkout_ref_outputs",
+            &rig.head,
+            &rig.server_url(),
+            &[
+                ("\"Steps\": [", MARKER_STEP),
+                ("\"lit\": \"feature\"", &replacement),
+            ],
+        )?;
+        let scratch = Scratch::new()?;
+        let ran = finish(rig.start(&job, &scratch)?)?;
+        let expected = format!(
+            "unsupported: actions/checkout input 'ref' is not a valid git reference: '{}'",
+            text.trim()
+        );
+        assert_eq!(
+            ran.code,
+            Some(1),
+            "{text:?}\n{}\n{}",
+            ran.stdout,
+            ran.stderr
+        );
+        assert!(
+            ran.stdout.contains(&expected) || ran.stderr.contains(&expected),
+            "{text:?}\n{}\n{}",
+            ran.stdout,
+            ran.stderr
+        );
+        assert!(!ran_step_one(&ran), "{text:?}: step 1 ran");
+        assert!(!rig.trace().exists(), "{text:?}: git ran");
+        assert!(!scratch.workspace().join(".git").exists());
+    }
+    Ok(())
+}
+
+#[test]
+fn an_invalid_sparse_cone_mode_is_refused_before_the_first_step() -> Result<()> {
+    let rig = Rig::new()?;
+    let job = rig.job_edit(
+        "checkout_sparse",
+        &rig.head,
+        &rig.server_url(),
+        &[
+            ("\"Steps\": [", MARKER_STEP),
+            ("\"lit\": \"true\"", "\"lit\": \"maybe\""),
+        ],
+    )?;
+    let scratch = Scratch::new()?;
+    let ran = finish(rig.start(&job, &scratch)?)?;
+    assert_eq!(ran.code, Some(1), "{}\n{}", ran.stdout, ran.stderr);
+    let expected = "unsupported: actions/checkout input 'sparse-checkout-cone-mode' must be true or false, got 'maybe'";
+    assert!(
+        ran.stdout.contains(expected) || ran.stderr.contains(expected),
+        "{}\n{}",
+        ran.stdout,
+        ran.stderr
+    );
+    assert!(!ran_step_one(&ran), "step 1 ran");
+    assert!(!rig.trace().exists(), "git ran");
+    assert!(!scratch.workspace().join(".git").exists());
+    Ok(())
+}
+
+#[test]
+fn an_unresolvable_ref_fails_the_checkout_without_touching_the_workspace() -> Result<()> {
+    let rig = Rig::new()?;
+    let job = rig.job_edit(
+        "checkout_ref_outputs",
+        &rig.head,
+        &rig.server_url(),
+        &[("\"lit\": \"feature\"", "\"lit\": \"missing-branch\"")],
+    )?;
+    let scratch = Scratch::new()?;
+    let ran = finish(rig.start(&job, &scratch)?)?;
+    assert_eq!(ran.code, Some(1), "{}\n{}", ran.stdout, ran.stderr);
+    assert!(
+        ran.stdout
+            .contains("checkout: the ref 'missing-branch' was not found")
+            || ran
+                .stderr
+                .contains("checkout: the ref 'missing-branch' was not found"),
+        "{}\n{}",
+        ran.stdout,
+        ran.stderr
+    );
+    assert!(!scratch.workspace().join(".git").exists());
+    Ok(())
+}

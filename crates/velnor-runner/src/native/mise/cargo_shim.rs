@@ -73,13 +73,7 @@ async fn pinned_mbx(
     Ok(real)
 }
 
-pub(super) async fn write(
-    ctx: &mut StepContext<'_>,
-    mise: &Mise,
-    install: &Install,
-    temp: &PinnedTemp,
-) -> Result<PathBuf, ExecError> {
-    let mbx = pinned_mbx(ctx, mise, install).await?;
+pub(super) async fn write_target(temp: &PinnedTemp, mbx: &Path) -> Result<PathBuf, ExecError> {
     let directory = temp.control_shown().join("command-wrappers/bin");
     let shim = directory.join("cargo");
     let script = format!(
@@ -89,4 +83,15 @@ pub(super) async fn write(
     );
     publish(temp, &directory, script).await?;
     Ok(directory)
+}
+
+pub(super) async fn write(
+    ctx: &mut StepContext<'_>,
+    mise: &Mise,
+    install: &Install,
+    temp: &PinnedTemp,
+) -> Result<(PathBuf, PathBuf), ExecError> {
+    let mbx = pinned_mbx(ctx, mise, install).await?;
+    let shim = write_target(temp, &mbx).await?;
+    Ok((shim, mbx))
 }

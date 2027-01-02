@@ -1,48 +1,84 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use ring::digest::{self, Context};
+use blake3::Hasher;
 
-use crate::expr::hex_digest;
+const STORE_DOMAIN: &[u8] = b"velnor-tools-store-v1";
+const ACTIVATION_DOMAIN: &[u8] = b"velnor-mise-activation-v1";
 
-const DOMAIN: &[u8] = b"velnor-tools-v2";
-const KEY_CHARACTERS: usize = 16;
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ToolsStoreKey(String);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ActivationDigest(String);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ToolsKey(String);
 
-fn field(context: &mut Context, bytes: &[u8]) {
+fn field(hasher: &mut Hasher, bytes: &[u8]) {
     let length = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
-    context.update(&length.to_be_bytes());
-    context.update(bytes);
+    hasher.update(&length.to_be_bytes());
+    hasher.update(bytes);
 }
 
-fn optional_field(context: &mut Context, bytes: Option<&[u8]>) {
+fn optional_field(hasher: &mut Hasher, bytes: Option<&[u8]>) {
     match bytes {
-        None => context.update(&[0]),
+        None => {
+            hasher.update(&[0]);
+        }
         Some(bytes) => {
-            context.update(&[1]);
-            field(context, bytes);
+            hasher.update(&[1]);
+            field(hasher, bytes);
         }
     }
 }
 
-impl ToolsKey {
+fn canonical_config(text: &str) -> String {
+    let normalized = text.replace("\r\n", "\n");
+    let body = normalized.trim_end_matches('\n');
+    format!("{body}\n")
+}
+
+impl ToolsStoreKey {
     pub(crate) fn of(
         platform: &str,
         mise_version: &str,
         mise_lock: Option<&[u8]>,
         rust_toolchain: Option<&[u8]>,
     ) -> Self {
-        let mut context = Context::new(&digest::SHA256);
-        field(&mut context, DOMAIN);
-        field(&mut context, platform.as_bytes());
-        field(&mut context, mise_version.as_bytes());
-        optional_field(&mut context, mise_lock);
-        optional_field(&mut context, rust_toolchain);
-        let mut hex = hex_digest(context.finish().as_ref());
-        hex.truncate(KEY_CHARACTERS);
-        Self(hex)
+        let mut hasher = Hasher::new();
+        field(&mut hasher, STORE_DOMAIN);
+        field(&mut hasher, platform.as_bytes());
+        field(&mut hasher, mise_version.as_bytes());
+        optional_field(&mut hasher, mise_lock);
+        optional_field(&mut hasher, rust_toolchain);
+        Self(hasher.finalize().to_hex().to_string())
+    }
+
+    pub(crate) fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl ActivationDigest {
+    pub(crate) fn of(accepted_config: &str) -> Self {
+        let mut hasher = Hasher::new();
+        field(&mut hasher, ACTIVATION_DOMAIN);
+        field(&mut hasher, canonical_config(accepted_config).as_bytes());
+        Self(hasher.finalize().to_hex().to_string())
+    }
+
+    pub(crate) fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl ToolsKey {
+    pub(crate) fn of(store_key: &ToolsStoreKey, activation: &ActivationDigest) -> Self {
+        Self(crate::broker::tools_index::derive_tools_key(
+            store_key.as_str(),
+            activation.as_str(),
+        ))
     }
 
     pub(crate) fn as_str(&self) -> &str {

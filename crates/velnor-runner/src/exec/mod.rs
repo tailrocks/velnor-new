@@ -26,6 +26,7 @@ mod shell;
 mod sink;
 mod spawn;
 mod step;
+mod step_context;
 mod step_info;
 mod timeout;
 mod token;
@@ -35,10 +36,9 @@ mod tracking;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-pub(crate) use adapter::ProcessOutcome;
 pub(crate) use adapter::Stuck;
 pub use adapter::{
-    AdapterRegistry, CANCEL_GRACE, ResultsScope, StepAdapter, StepContext, StepFuture,
+    ActionId, ActionState, AdapterRegistry, BuiltinAction, CANCEL_GRACE, PostFuture, StepFuture,
 };
 pub use cancel::JobCancel;
 pub use declared::{DeclaredInputs, InputValue, UnknownInputs};
@@ -48,6 +48,8 @@ pub use job::run_job;
 pub(crate) use private::append;
 pub use sink::{LogSink, StdoutSink};
 pub(crate) use spawn::ExecSpec;
+pub(crate) use step_context::ProcessOutcome;
+pub use step_context::{ResultsScope, StepContext};
 pub use tool_cache::{TOOL_CACHE_VARIABLES, tool_cache_from_env};
 
 use crate::expr::ExprError;

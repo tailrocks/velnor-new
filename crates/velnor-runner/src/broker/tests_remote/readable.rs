@@ -10,6 +10,7 @@ use velnor_cache_rules::Scope;
 
 use super::super::cache::{CacheOwner, owner_hash, scope_dir};
 use super::super::proto::{Request, Response};
+use super::super::seed;
 use super::super::tests::{Fixture, TAR, facts_of};
 use super::super::{TrustedFacts, mirror_path};
 use super::upstream::{Upstream, refs};
@@ -84,12 +85,15 @@ fn read_only_dirs_cover_the_mirror_and_the_readable_scopes() -> Result<()> {
             .join("v1")
             .join(owner_hash(&CacheOwner::of(&fixture.facts)));
         assert_eq!(dirs.first(), Some(&mirror), "{event}");
+        let seeds = seed::owner_root(&root, &seed::owner_hash_for(&fixture.facts));
+        let mut expected = expected_scopes(&fixture.facts, &root);
+        expected.insert(seeds.clone());
         let scopes: BTreeSet<PathBuf> = dirs.iter().skip(1).cloned().collect();
-        assert_eq!(scopes, expected_scopes(&fixture.facts, &root), "{event}");
+        assert_eq!(scopes, expected, "{event}");
         for dir in &dirs {
             assert!(dir.is_dir(), "{dir:?} for {event}");
             assert!(
-                dir == &mirror || dir.starts_with(&owner),
+                dir == &mirror || dir == &seeds || dir.starts_with(&owner),
                 "{dir:?} for {event}"
             );
         }
@@ -126,11 +130,45 @@ fn a_same_repository_pull_requests_dirs_are_exactly_its_pull_base_and_default_sc
         .collect();
     let dirs = fixture.broker.read_only_dirs()?;
     assert_eq!(dirs.first(), Some(&mirror_path(&root, &fixture.facts)?));
+    let mut expected = literal;
+    expected.insert(seed::owner_root(
+        &root,
+        &seed::owner_hash_for(&fixture.facts),
+    ));
     assert_eq!(
         dirs.iter().skip(1).cloned().collect::<BTreeSet<_>>(),
-        literal
+        expected
     );
-    assert_eq!(dirs.len(), 4);
+    assert_eq!(dirs.len(), 5);
+    Ok(())
+}
+
+#[test]
+fn only_the_owner_partitioned_seed_subtree_is_mounted_read_only() -> Result<()> {
+    for event in [super::super::tests::BRANCH, SAME_REPOSITORY] {
+        let fixture = Fixture::with(event, |broker| broker)?;
+        let root = fixture.root();
+        let dirs = fixture.broker.read_only_dirs()?;
+        let seeds_root = root.join(seed::SEEDS);
+        let seeds: Vec<&PathBuf> = dirs
+            .iter()
+            .filter(|dir| dir.starts_with(&seeds_root))
+            .collect();
+        let expected = seed::owner_root(&root, &seed::owner_hash_for(&fixture.facts));
+        assert_eq!(seeds, vec![&expected], "{event}");
+        assert!(!dirs.contains(&seeds_root), "{event}");
+        let name = expected
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or_default();
+        assert_eq!(name.len(), 64, "{name}");
+        assert!(name.bytes().all(|byte| byte.is_ascii_hexdigit()), "{name}");
+        assert!(
+            !dirs
+                .iter()
+                .any(|dir| { dir.starts_with(&seeds_root) && !dir.starts_with(&expected) })
+        );
+    }
     Ok(())
 }
 

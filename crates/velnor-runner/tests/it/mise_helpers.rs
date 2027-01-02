@@ -22,11 +22,6 @@ pub(crate) fn pinned_mise_action() -> Result<String> {
         .context("jdx/mise-action is not pinned in the version policy")
 }
 
-pub(crate) fn real_action() -> Result<String> {
-    let path = manifest("../../actions/setup-velnor/action.yml");
-    std::fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))
-}
-
 pub(crate) fn manifest(relative: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join(relative)
 }

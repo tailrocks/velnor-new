@@ -29,7 +29,7 @@ impl Timeout {
     }
 }
 
-async fn expired(timeout: Option<Timeout>) {
+pub(super) async fn expired(timeout: Option<Timeout>) {
     match timeout {
         Some(timeout) => tokio::time::sleep_until(timeout.at).await,
         None => std::future::pending().await,

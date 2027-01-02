@@ -3,297 +3,389 @@
 
 use std::path::PathBuf;
 
-use anyhow::{Context, Result};
-use serde_json::Value;
+use anyhow::{Result, ensure};
 
-use crate::exec_support::Scratch;
-use crate::mise_world::{SHA_PLACEHOLDER, World, assert_failed, job_fixture, real_action};
-use crate::native_checkout::{Rig, finish, git};
-use crate::native_mise_admission::assert_refused;
-
-const REAL_ERROR: &str =
-    "::error title=setup-velnor::version 'x' must be MAJOR.MINOR.PATCH, digits only";
-const ACTION: &str = "actions/setup-velnor/action.yml";
-
-fn real_job(world: &World, fixture: &str, reference: &str) -> Result<PathBuf> {
-    world.with_text(&job_fixture(fixture), &[(SHA_PLACEHOLDER, reference)])
-}
+use crate::mise_server::{Reply, Server};
+use crate::mise_world::{SHA_PLACEHOLDER, World, assert_failed, job_fixture};
+use crate::native_setup_velnor_support::{
+    PIN, SCRIPT, VERSION, archive, digest_of, job, other_input, platform, populate_cas, refused,
+    seed, with_script,
+};
 
 #[test]
-fn setup_velnor_reads_the_pinned_commit_despite_a_replace_ref() -> Result<()> {
+fn setup_velnor_uses_the_warm_cas_binary_for_any_repository() -> Result<()> {
     let world = World::new()?;
-    let sha = world.publish_action(&real_action()?)?;
-    let mirror = world.mirror();
-    let original = git(&mirror, &["rev-parse", &format!("{sha}:{ACTION}")])?;
-    let poisoned = real_action()?.replace("must be MAJOR.MINOR.PATCH", "POISONED-BY-REPLACE-REF");
-    let staged = mirror.with_extension("poisoned.yml");
-    std::fs::write(&staged, poisoned).context("write the poisoned action")?;
-    let planted = git(&mirror, &["hash-object", "-w", &staged.to_string_lossy()])?;
-    git(&mirror, &["replace", &original, &planted])?;
-    assert!(
-        git(&mirror, &["show", &format!("{sha}:{ACTION}")])?.contains("POISONED-BY-REPLACE-REF"),
-        "the replace ref is planted"
-    );
-    let ran = world.run(&real_job(&world, "setup_velnor_real_action", &sha)?, &[])?;
-    assert_failed(&ran, REAL_ERROR);
-    assert!(!ran.stdout.contains("POISONED"), "{}", ran.stdout);
-    Ok(())
-}
-
-#[test]
-fn setup_velnor_reads_the_mirror_that_checkout_filled() -> Result<()> {
-    let rig = Rig::new()?;
-    let work = rig.root.join("work");
-    let directory = work.join("actions/setup-velnor");
-    std::fs::create_dir_all(&directory).context("create the action directory")?;
-    std::fs::write(directory.join("action.yml"), real_action()?).context("write the action")?;
-    git(&work, &["add", "actions"])?;
-    git(&work, &["commit", "-q", "-m", "action"])?;
-    let upstream = rig.root.join("up/tailrocks/velnor-new.git");
-    git(&work, &["push", "-q", &upstream.to_string_lossy(), "main"])?;
-    let sha = git(&work, &["rev-parse", "HEAD"])?;
-    let checkout = rig.job("checkout_depth1", &sha, &rig.server_url())?;
-    let world = World::new()?;
-    let setup = real_job(&world, "setup_velnor_real_action", &sha)?;
-    let mut job: Value = serde_json::from_slice(&std::fs::read(&checkout)?)?;
-    let mut second: Value = serde_json::from_slice(&std::fs::read(&setup)?)?;
-    second["Steps"][0]["Id"] = "00000000-0000-0000-0000-0000000000f2".into();
-    let steps = job["Steps"].as_array_mut().context("the checkout steps")?;
-    steps.push(second["Steps"][0].clone());
-    let combined = rig.root.join("combined.json");
-    std::fs::write(&combined, serde_json::to_vec(&job)?)?;
-    let scratch = Scratch::new()?;
-    let ran = finish(rig.start(&combined, &scratch)?)?;
-    assert!(ran.has_line("step 1 succeeded"), "{}", ran.stdout);
-    assert!(ran.has_line(REAL_ERROR), "{}", ran.stdout);
-    assert!(rig.mirror().is_dir());
-    assert!(!rig.store().join("git/velnor-new.git").exists());
-    Ok(())
-}
-
-#[test]
-fn setup_velnor_ignores_git_from_the_step_path() -> Result<()> {
-    let world = World::new()?;
-    let sha = world.publish_action(&real_action()?)?;
-    let job = world.plant_fake_git(&real_job(&world, "setup_velnor_real_action", &sha)?)?;
-    let ran = world.run(&job, &[])?;
-    assert!(ran.has_line(REAL_ERROR), "{}", ran.stdout);
-    assert!(ran.has_line("job failed"), "{}", ran.stdout);
-    assert!(!world.fake_git_marker().exists(), "the fake git ran");
-    Ok(())
-}
-
-#[test]
-fn setup_velnor_rejects_a_nested_uses() -> Result<()> {
-    let world = World::new()?;
-    let action = format!("{}    - uses: actions/checkout@v4\n", real_action()?);
-    let sha = world.publish_action(&action)?;
-    let ran = world.run(&real_job(&world, "setup_velnor_real_action", &sha)?, &[])?;
-    assert_failed(&ran, "unsupported: nested uses in setup-velnor");
-    assert!(!ran.stdout.contains("setup-velnor step:"), "{}", ran.stdout);
-    Ok(())
-}
-
-#[test]
-fn setup_velnor_fails_when_the_action_is_not_in_the_mirror() -> Result<()> {
-    let world = World::new()?;
-    let absent = "1".repeat(40);
-    let unreachable =
-        format!("setup-velnor: the pin {absent} is not reachable from refs/heads/main");
-    let broker_message = "does not appear to be a git repository";
-    for published in [false, true] {
-        if published {
-            world.publish_action(&real_action()?)?;
-            std::fs::remove_dir_all(world.upstream()).context("remove the upstream")?;
-        }
-        let ran = world.run(&real_job(&world, "setup_velnor_real_action", &absent)?, &[])?;
-        let lines = ran.lines();
-        assert!(
-            lines.iter().any(|line| line.contains(broker_message)),
-            "{broker_message}\n{}",
-            ran.stdout
-        );
-        assert!(
-            !lines.iter().any(|line| line.contains(&unreachable)),
-            "{}",
-            ran.stdout
-        );
-        assert!(ran.has_line("step 1 failed"), "{}", ran.stdout);
-        assert!(!ran.stdout.contains("setup-velnor step:"), "{}", ran.stdout);
-    }
-    Ok(())
-}
-
-#[test]
-fn setup_velnor_rejects_step_fields_it_does_not_implement() -> Result<()> {
-    for field in [
-        "if: false",
-        "working-directory: sub",
-        "id: install",
-        "continue-on-error: true",
-    ] {
-        let world = World::new()?;
-        let action = real_action()?.replace(
-            "      shell: bash\n",
-            &format!("      shell: bash\n      {field}\n"),
-        );
-        assert_ne!(action, real_action()?, "{field}");
-        let sha = world.publish_action(&action)?;
-        let ran = world.run(&real_job(&world, "setup_velnor_real_action", &sha)?, &[])?;
-        let name = field.split(':').next().unwrap_or(field);
-        assert!(
-            ran.lines()
-                .iter()
-                .any(|text| text.starts_with("setup-velnor action.yml: ")
-                    && text.contains(&format!("unknown field `{name}`"))),
-            "{field}\n{}",
-            ran.stdout
-        );
-        assert!(ran.has_line("step 1 failed"), "{field}\n{}", ran.stdout);
-        assert!(!ran.stdout.contains("setup-velnor step:"), "{}", ran.stdout);
-    }
-    Ok(())
-}
-
-#[test]
-fn setup_velnor_rejects_a_second_step() -> Result<()> {
-    let world = World::new()?;
-    let action = format!(
-        "{}    - name: Second\n      shell: bash\n      run: echo second-ran\n",
-        real_action()?
-    );
-    let sha = world.publish_action(&action)?;
-    let ran = world.run(&real_job(&world, "setup_velnor_real_action", &sha)?, &[])?;
-    assert_failed(
-        &ran,
-        "unsupported: setup-velnor with more than one step: GITHUB_ENV and GITHUB_PATH changes do not reach later steps of the same action",
-    );
-    assert!(!ran.stdout.contains("setup-velnor step:"), "{}", ran.stdout);
-    assert!(!ran.stdout.contains("second-ran"), "{}", ran.stdout);
-    Ok(())
-}
-
-#[test]
-fn setup_velnor_is_unsupported_outside_its_own_repository() -> Result<()> {
-    let world = World::new()?;
-    let sha = world.publish_action(&real_action()?)?;
-    let fork = world
-        .mirror()
-        .parent()
-        .and_then(std::path::Path::parent)
-        .context("the mirror host directory")?
-        .join("someone/fork.git");
-    std::fs::create_dir_all(fork.parent().context("the fork parent")?)?;
-    git(
-        &world.mirror(),
-        &["clone", "--quiet", "--bare", ".", &fork.to_string_lossy()],
+    let digest = "a".repeat(64);
+    let cas = populate_cas(&world, &digest)?;
+    let (input, _) = platform();
+    let base = job(
+        &world,
+        "example-org/example-gateway",
+        PIN,
+        Some(("version", VERSION)),
+        input,
+        &digest,
     )?;
-    let job = world.with_text(
-        &job_fixture("setup_velnor_real_action"),
+    let scripted = with_script(
+        &world,
+        &base,
+        "echo \"bin=$VELNOR_CI_BIN\"; command -v velnor-ci; \"$VELNOR_CI_BIN/velnor-ci\"",
+    )?;
+    let seed_root = world.root.join("no-seed");
+    let ran = world.run(
+        &scripted,
         &[
-            (SHA_PLACEHOLDER, &sha),
-            ("\"s\": \"tailrocks/velnor-new\"", "\"s\": \"someone/fork\""),
+            ("VELNOR_TEST_SEED_ROOT", &seed_root.to_string_lossy()),
+            ("VELNOR_TEST_VELNOR_CI_BASE_URL", "http://127.0.0.1:9"),
         ],
     )?;
-    let ran = world.run(&job, &[])?;
-    assert_refused(
+    ensure!(ran.has_line("job succeeded"), "{}", ran.stdout);
+    ensure!(
+        ran.has_line(&format!(
+            "velnor: velnor-ci {VERSION} ready in {}",
+            cas.display()
+        )),
+        "{}",
+        ran.stdout
+    );
+    ensure!(
+        ran.has_line(&format!("bin={}", cas.display())),
+        "{}",
+        ran.stdout
+    );
+    ensure!(
+        ran.has_line(&format!("{}/velnor-ci", cas.display())),
+        "{}",
+        ran.stdout
+    );
+    ensure!(ran.has_line("velnor-ci-ran"), "{}", ran.stdout);
+    ensure!(!ran.stdout.contains("Downloading"), "{}", ran.stdout);
+    Ok(())
+}
+
+#[test]
+fn setup_velnor_extracts_a_verified_seed_and_publishes_it() -> Result<()> {
+    let world = World::new()?;
+    world.init_workspace(true)?;
+    let (input, triple) = platform();
+    let bytes = archive(&[("velnor-ci", SCRIPT)])?;
+    let digest = digest_of(&bytes);
+    let seed_root = seed(&world, triple, &bytes)?;
+    let base = job(
+        &world,
+        "example-org/example-gateway",
+        PIN,
+        Some(("version", VERSION)),
+        input,
+        &digest,
+    )?;
+    let scripted = with_script(
+        &world,
+        &base,
+        "echo \"bin=$VELNOR_CI_BIN\"; \"$VELNOR_CI_BIN/velnor-ci\"",
+    )?;
+    let ran = world.run(
+        &scripted,
+        &[("VELNOR_TEST_SEED_ROOT", &seed_root.to_string_lossy())],
+    )?;
+    let cas = world.store.join("tools/velnor-ci").join(&digest);
+    ensure!(ran.has_line("job succeeded"), "{}", ran.stdout);
+    ensure!(
+        ran.has_line(&format!(
+            "velnor: velnor-ci {VERSION} ready in {}",
+            cas.display()
+        )),
+        "{}",
+        ran.stdout
+    );
+    ensure!(
+        ran.has_line(&format!("bin={}", cas.display())),
+        "{}",
+        ran.stdout
+    );
+    ensure!(ran.has_line("velnor-ci-ran"), "{}", ran.stdout);
+    ensure!(cas.join("velnor-ci").is_file(), "the cas binary is missing");
+    ensure!(
+        std::fs::read_to_string(cas.join(".ready"))?.trim() == digest_of(SCRIPT),
+        "the ready marker is not bound to the binary digest"
+    );
+    ensure!(
+        std::fs::read_to_string(cas.join("archive.sha256"))?.trim() == digest,
+        "the archive marker does not match"
+    );
+    Ok(())
+}
+
+#[test]
+fn setup_velnor_downloads_a_release_archive_over_http() -> Result<()> {
+    let world = World::new()?;
+    world.init_workspace(true)?;
+    let (input, triple) = platform();
+    let bytes = archive(&[("velnor-ci", SCRIPT)])?;
+    let digest = digest_of(&bytes);
+    let server = Server::serve(Reply::Body(bytes))?;
+    let base = job(
+        &world,
+        "example-org/example-gateway",
+        PIN,
+        Some(("version", VERSION)),
+        input,
+        &digest,
+    )?;
+    let scripted = with_script(&world, &base, "\"$VELNOR_CI_BIN/velnor-ci\"")?;
+    let seed_root = world.root.join("no-seed");
+    let ran = world.run(
+        &scripted,
+        &[
+            ("VELNOR_TEST_SEED_ROOT", &seed_root.to_string_lossy()),
+            ("VELNOR_TEST_VELNOR_CI_BASE_URL", &server.base()),
+        ],
+    )?;
+    let cas = world.store.join("tools/velnor-ci").join(&digest);
+    ensure!(ran.has_line("job succeeded"), "{}", ran.stdout);
+    ensure!(
+        ran.has_line(&format!(
+            "Downloading {}/tools-v{VERSION}/velnor-ci-{triple}.tar.gz",
+            server.base()
+        )),
+        "{}",
+        ran.stdout
+    );
+    ensure!(ran.has_line("velnor-ci-ran"), "{}", ran.stdout);
+    ensure!(cas.join("velnor-ci").is_file(), "the cas binary is missing");
+    let requests = server.requests();
+    ensure!(
+        requests.first().is_some_and(
+            |line| line.contains(&format!("/tools-v{VERSION}/velnor-ci-{triple}.tar.gz"))
+        ),
+        "{requests:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn setup_velnor_reports_a_missing_release_and_never_activates() -> Result<()> {
+    let world = World::new()?;
+    let (input, triple) = platform();
+    let server = Server::serve(Reply::Status(404))?;
+    let digest = "b".repeat(64);
+    let base = job(
+        &world,
+        "example-org/example-gateway",
+        PIN,
+        Some(("version", VERSION)),
+        input,
+        &digest,
+    )?;
+    let scripted = with_script(&world, &base, "echo velnor-ci-ran")?;
+    let seed_root = world.root.join("no-seed");
+    let ran = world.run(
+        &scripted,
+        &[
+            ("VELNOR_TEST_SEED_ROOT", &seed_root.to_string_lossy()),
+            ("VELNOR_TEST_VELNOR_CI_BASE_URL", &server.base()),
+        ],
+    )?;
+    let prefix = format!(
+        "::error title=setup-velnor::downloading velnor-ci-{triple}.tar.gz for velnor-ci {VERSION} failed: tools-v{VERSION} from 127.0.0.1:"
+    );
+    ensure!(
+        ran.lines().iter().any(|line| line.starts_with(&prefix))
+            && ran
+                .lines()
+                .iter()
+                .any(|line| line.contains(&format!("; rust-ci-v{VERSION} from 127.0.0.1:"))),
+        "{}",
+        ran.stdout
+    );
+    assert_failed(&ran, "step 1 failed");
+    ensure!(!ran.stdout.contains("velnor-ci-ran"), "{}", ran.stdout);
+    ensure!(
+        ran.lines()
+            .iter()
+            .all(|line| !line.starts_with("velnor: velnor-ci")),
+        "{}",
+        ran.stdout
+    );
+    Ok(())
+}
+
+#[test]
+fn setup_velnor_ignores_a_seed_with_the_wrong_sha256() -> Result<()> {
+    let world = World::new()?;
+    let (input, triple) = platform();
+    let bytes = archive(&[("velnor-ci", SCRIPT)])?;
+    let actual = digest_of(&bytes);
+    let expected = "c".repeat(64);
+    let seed_root = seed(&world, triple, &bytes)?;
+    let server = Server::serve(Reply::Status(404))?;
+    let base = job(
+        &world,
+        "example-org/example-gateway",
+        PIN,
+        Some(("version", VERSION)),
+        input,
+        &expected,
+    )?;
+    let ran = world.run(
+        &base,
+        &[
+            ("VELNOR_TEST_SEED_ROOT", &seed_root.to_string_lossy()),
+            ("VELNOR_TEST_VELNOR_CI_BASE_URL", &server.base()),
+        ],
+    )?;
+    let warning = format!(
+        "::warning title=setup-velnor::the seed copy of velnor-ci-{triple}.tar.gz has SHA-256 {actual}, not {expected}; ignoring the seed archive"
+    );
+    ensure!(ran.has_line(&warning), "{warning}\n{}", ran.stdout);
+    assert_failed(&ran, "step 1 failed");
+    Ok(())
+}
+
+#[test]
+fn setup_velnor_rejects_an_archive_with_two_velnor_ci_members() -> Result<()> {
+    let world = World::new()?;
+    let (input, triple) = platform();
+    let bytes = archive(&[("velnor-ci", SCRIPT), ("velnor-ci", SCRIPT)])?;
+    let digest = digest_of(&bytes);
+    let seed_root = seed(&world, triple, &bytes)?;
+    let base = job(
+        &world,
+        "example-org/example-gateway",
+        PIN,
+        Some(("version", VERSION)),
+        input,
+        &digest,
+    )?;
+    let ran = world.run(
+        &base,
+        &[("VELNOR_TEST_SEED_ROOT", &seed_root.to_string_lossy())],
+    )?;
+    assert_failed(
         &ran,
-        "unsupported: setup-velnor is only supported in tailrocks/velnor-new, not someone/fork",
+        &format!(
+            "::error title=setup-velnor::velnor-ci-{triple}.tar.gz must hold exactly one velnor-ci member, found 2. velnor-ci was not installed"
+        ),
     );
-    assert!(!ran.stdout.contains("setup-velnor step:"), "{}", ran.stdout);
-    Ok(())
-}
-
-#[test]
-fn setup_velnor_rejects_an_action_key_it_does_not_implement() -> Result<()> {
-    let world = World::new()?;
-    let action = format!("{}outputs:\n  version:\n    value: x\n", real_action()?);
-    let sha = world.publish_action(&action)?;
-    let ran = world.run(&real_job(&world, "setup_velnor_real_action", &sha)?, &[])?;
-    assert!(ran.has_line("job failed"), "{}", ran.stdout);
-    assert!(
-        ran.stdout.contains("unknown field `outputs`"),
-        "{}",
-        ran.stdout
-    );
-    assert!(!ran.stdout.contains("setup-velnor step:"), "{}", ran.stdout);
-    Ok(())
-}
-
-#[test]
-fn setup_velnor_rejects_a_runs_key_it_does_not_implement() -> Result<()> {
-    let world = World::new()?;
-    let action = format!("{}  post: cleanup.sh\n", real_action()?);
-    let sha = world.publish_action(&action)?;
-    let ran = world.run(&real_job(&world, "setup_velnor_real_action", &sha)?, &[])?;
-    assert!(ran.has_line("job failed"), "{}", ran.stdout);
-    assert!(
-        ran.stdout.contains("unknown field `post`"),
-        "{}",
-        ran.stdout
-    );
-    assert!(!ran.stdout.contains("setup-velnor step:"), "{}", ran.stdout);
-    Ok(())
-}
-
-#[test]
-fn setup_velnor_rejects_an_input_key_it_does_not_implement() -> Result<()> {
-    let world = World::new()?;
-    let action = real_action()?.replacen(
-        "    required: true\n",
-        "    required: true\n    deprecationMessage: use something else\n",
-        1,
-    );
-    let sha = world.publish_action(&action)?;
-    let ran = world.run(&real_job(&world, "setup_velnor_real_action", &sha)?, &[])?;
-    assert!(ran.has_line("job failed"), "{}", ran.stdout);
-    assert!(
-        ran.stdout.contains("unknown field `deprecationMessage`"),
-        "{}",
-        ran.stdout
-    );
-    assert!(!ran.stdout.contains("setup-velnor step:"), "{}", ran.stdout);
+    let staging: Vec<PathBuf> = std::fs::read_dir(world.temp())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("velnor-ci-"))
+        })
+        .collect();
+    ensure!(staging.is_empty(), "{staging:?}");
     Ok(())
 }
 
 #[test]
 fn setup_velnor_matches_input_names_case_insensitively() -> Result<()> {
     let world = World::new()?;
-    let sha = world.publish_action(&real_action()?)?;
-    let job = world.with_text(
-        &job_fixture("setup_velnor_real_action"),
-        &[
-            (SHA_PLACEHOLDER, &sha),
-            ("\"lit\": \"version\"", "\"lit\": \"Version\""),
-            (
-                "\"lit\": \"sha256-macos-arm64\"",
-                "\"lit\": \"SHA256-MACOS-ARM64\"",
-            ),
-        ],
+    let digest = "a".repeat(64);
+    populate_cas(&world, &digest)?;
+    let (input, _) = platform();
+    let base = job(
+        &world,
+        "example-org/example-gateway",
+        PIN,
+        Some(("Version", VERSION)),
+        &input.to_ascii_uppercase(),
+        &digest,
     )?;
-    let ran = world.run(&job, &[])?;
-    assert!(ran.has_line(REAL_ERROR), "{}", ran.stdout);
-    assert!(!ran.stdout.contains("unsupported"), "{}", ran.stdout);
+    let scripted = with_script(&world, &base, "\"$VELNOR_CI_BIN/velnor-ci\"")?;
+    let seed_root = world.root.join("no-seed");
+    let ran = world.run(
+        &scripted,
+        &[("VELNOR_TEST_SEED_ROOT", &seed_root.to_string_lossy())],
+    )?;
+    ensure!(ran.has_line("job succeeded"), "{}", ran.stdout);
+    ensure!(ran.has_line("velnor-ci-ran"), "{}", ran.stdout);
     Ok(())
 }
 
 #[test]
-fn setup_velnor_accepts_the_repository_in_any_case() -> Result<()> {
+fn setup_velnor_refuses_a_bad_pin_before_any_step_runs() -> Result<()> {
     let world = World::new()?;
-    let sha = world.publish_action(&real_action()?)?;
-    world.upstream_as("Tailrocks/Velnor-New")?;
-    let job = world.with_text(
-        &job_fixture("setup_velnor_real_action"),
-        &[
-            (SHA_PLACEHOLDER, &sha),
-            (
-                "\"s\": \"tailrocks/velnor-new\"",
-                "\"s\": \"Tailrocks/Velnor-New\"",
-            ),
-        ],
+    let (input, _) = platform();
+    let job = job(
+        &world,
+        "example-org/example-gateway",
+        "main",
+        Some(("version", VERSION)),
+        input,
+        &"a".repeat(64),
     )?;
-    let ran = world.run(&job, &[])?;
-    assert!(ran.has_line(REAL_ERROR), "{}", ran.stdout);
-    assert!(!ran.stdout.contains("only supported in"), "{}", ran.stdout);
+    refused(
+        &world,
+        &job,
+        "unsupported: setup-velnor reference 'main' is not a 40 digit commit sha",
+    )
+}
+
+#[test]
+fn setup_velnor_refuses_unknown_inputs_and_a_missing_version_before_any_step() -> Result<()> {
+    let world = World::new()?;
+    let bad = world.with_text(
+        &job_fixture("setup_velnor_bad_input"),
+        &[(SHA_PLACEHOLDER, PIN)],
+    )?;
+    refused(
+        &world,
+        &bad,
+        "unsupported: setup-velnor input 'bogus' is not supported by velnor-runner",
+    )?;
+    let missing = world.with_text(
+        &job_fixture("setup_velnor_no_version"),
+        &[(SHA_PLACEHOLDER, PIN)],
+    )?;
+    refused(
+        &world,
+        &missing,
+        "unsupported: setup-velnor input 'version' is required",
+    )
+}
+
+#[test]
+fn setup_velnor_reports_invalid_versions_and_missing_digests() -> Result<()> {
+    let world = World::new()?;
+    let (input, _) = platform();
+    let seed_root = world.root.join("no-seed");
+    let bad_version = job(
+        &world,
+        "example-org/example-gateway",
+        PIN,
+        Some(("version", "x")),
+        input,
+        &"a".repeat(64),
+    )?;
+    let ran = world.run(
+        &bad_version,
+        &[("VELNOR_TEST_SEED_ROOT", &seed_root.to_string_lossy())],
+    )?;
+    assert_failed(
+        &ran,
+        "::error title=setup-velnor::version 'x' must be MAJOR.MINOR.PATCH, digits only",
+    );
+    let no_sha = job(
+        &world,
+        "example-org/example-gateway",
+        PIN,
+        Some(("version", VERSION)),
+        other_input(),
+        &"a".repeat(64),
+    )?;
+    let ran = world.run(
+        &no_sha,
+        &[("VELNOR_TEST_SEED_ROOT", &seed_root.to_string_lossy())],
+    )?;
+    let platform_name = platform().0.trim_start_matches("sha256-");
+    assert_failed(
+        &ran,
+        &format!("::error title=setup-velnor::no SHA-256 was given for {platform_name}"),
+    );
     Ok(())
 }

@@ -115,15 +115,6 @@ async fn read_text(
         .map(|bytes| decode(&bytes))
 }
 
-pub(crate) async fn reject_malformed(
-    directory: &PinnedDir,
-    name: &str,
-    shown: &Path,
-) -> Result<(), ExecError> {
-    let text = read_text(directory, OsStr::new(name), shown, Kind::Command).await?;
-    parse(&text).1.map_or(Ok(()), Err)
-}
-
 pub(super) fn failure(context: &str, error: &ExecError) -> [String; 2] {
     [
         format!("Unable to process file command '{context}' successfully."),

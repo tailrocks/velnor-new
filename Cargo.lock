@@ -4839,6 +4839,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
+ "blake3",
  "clap",
  "flate2",
  "futures-util",
@@ -4862,6 +4863,7 @@ dependencies = [
  "serde-saphyr",
  "serde_json",
  "serde_path_to_error",
+ "sha1_smol",
  "sha2",
  "tar",
  "thiserror",
@@ -4873,6 +4875,7 @@ dependencies = [
  "url",
  "uuid",
  "velnor-cache-rules",
+ "velnor-cow",
  "velnor-model",
  "zeroize",
  "zip",

@@ -25,7 +25,6 @@ mod held;
 mod lease;
 mod maintain;
 mod owned;
-mod pin;
 mod refetch;
 mod refs;
 mod sound;
@@ -35,7 +34,6 @@ pub(crate) use lease::Lease;
 pub(super) use maintain::Limits;
 use maintain::{Upkeep, maintain};
 use owned::Sweep;
-pub(crate) use pin::verify_pin;
 use refetch::refetch_job;
 
 const MIRROR_CONFIG: &str = "[core]\n\trepositoryformatversion = 0\n\tbare = true\n";

@@ -13,8 +13,7 @@ use tokio::net::UnixStream;
 
 use super::proto::{MAX_FRAME, Request, Response, decode, encode};
 use super::remote::fill;
-use super::upload::Session;
-use super::{Broker, RemoteError, Reply, failed};
+use super::{Broker, RemoteError, Reply, UploadSlot, failed};
 
 const EMPTY_OR_LARGE: &str = "the request is empty or larger than 65536 bytes";
 const LARGE_REPLY: &str = "the broker reply was larger than 65536 bytes";
@@ -135,11 +134,14 @@ pub(crate) async fn serve(socket: OwnedFd, broker: &Broker) -> io::Result<()> {
 
 async fn answer(
     broker: &Broker,
-    slot: &mut Option<Session>,
+    slot: &mut Option<UploadSlot>,
     request: Request,
     limits: Limits,
 ) -> Option<Reply> {
-    if matches!(request, Request::SealCache { .. }) {
+    if matches!(
+        request,
+        Request::SealCache { .. } | Request::SealTool { .. }
+    ) {
         tokio::time::timeout(limits.seal, broker.handle(slot, request))
             .await
             .ok()

@@ -7,8 +7,8 @@ use super::super::testing::Scratch;
 use super::super::tools::{Trust, open_tools_with};
 use super::*;
 
-pub(super) fn key() -> ToolsKey {
-    ToolsKey::of(
+pub(super) fn key() -> ToolsStoreKey {
+    ToolsStoreKey::of(
         "linux-arm64",
         "2026.11.10",
         Some(b"lockfile_version = 3\n"),

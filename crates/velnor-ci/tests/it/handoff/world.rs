@@ -199,6 +199,39 @@ impl World {
             .args(["sources", "stage", "--job-key", key]))
     }
 
+    pub(crate) fn stage_reduced_policy(
+        &self,
+        sealer: &Job,
+        key: &str,
+        cargo: &Path,
+    ) -> Result<Output, Box<dyn Error>> {
+        let path: Vec<PathBuf> = std::env::split_paths(&std::env::var("PATH").unwrap_or_default())
+            .filter(|part| {
+                let text = part.to_string_lossy();
+                !text.contains("/mise/command-wrappers")
+                    && !text.contains("/mise/shims")
+                    && !text.contains("/mbx/")
+            })
+            .collect();
+        let mut command = self.base(sealer);
+        if let Ok(path) = std::env::join_paths(path) {
+            command.env("PATH", path);
+        }
+        if let Ok(home) = std::env::var("HOME") {
+            command.env("HOME", home);
+        }
+        if let Ok(rustup) = std::env::var("RUSTUP_HOME") {
+            command.env("RUSTUP_HOME", rustup);
+        }
+        run(command.env("CARGO_HOME", cargo).args([
+            "sources",
+            "stage",
+            "--job-key",
+            key,
+            "--reduced-policy",
+        ]))
+    }
+
     pub(crate) fn stage_empty(
         &self,
         sealer: &Job,

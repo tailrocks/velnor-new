@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
-use super::cache::{CacheOwner, scope_dir};
+use super::cache::{CacheOwner, owner_hash, scope_dir};
 use super::location::mirror_path;
 use super::{Broker, Lease};
 
@@ -57,6 +57,15 @@ impl Broker {
             self.layout.open_scope_of(&owner, &scope)?;
             dirs.push(scope_dir(&self.layout.root, &owner, &scope));
         }
+        let seeds = super::seed::owner_root(&self.layout.root, &owner_hash(&owner));
+        DirBuilder::new()
+            .recursive(true)
+            .mode(PRIVATE)
+            .create(&seeds)
+            .with_context(|| format!("create {}", seeds.display()))?;
+        std::fs::set_permissions(&seeds, std::fs::Permissions::from_mode(PUBLIC))
+            .with_context(|| format!("set the mode of {}", seeds.display()))?;
+        dirs.push(seeds);
         Ok(dirs)
     }
 }

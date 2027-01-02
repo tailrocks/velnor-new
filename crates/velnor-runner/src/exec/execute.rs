@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use super::adapter::{AdapterCall, ResultsScope, invoke};
+use super::adapter::{ActionState, AdapterCall, invoke};
 use super::contexts::{github_token, set_output};
 use super::env_files::{Collected, FileCommands, SavedSummary, failure, save_summary};
 use super::evaluate;
@@ -12,9 +12,10 @@ use super::output::Output;
 use super::preflight::reference;
 use super::shell;
 use super::step::{Limits, ScriptStep, run_script};
+use super::step_context::ResultsScope;
 use super::step_info::step_timeout;
 use super::timeout::{Survival, Timeout, settle, stop_unless_surviving};
-use super::{AnnotationLevel, ExecError, Inputs, JobCancel, StepResult};
+use super::{ActionId, AnnotationLevel, ExecError, Inputs, JobCancel, StepResult};
 use crate::expr::{ExprEnv, JobStatus};
 use crate::job_message::ActionStep;
 
@@ -25,7 +26,17 @@ pub(super) struct Executed {
     pub(super) env: Vec<(String, String)>,
 }
 
-type Ran = Result<(StepResult, Vec<(String, String)>), ExecError>;
+type Ran = Result<(StepResult, Vec<(String, String)>, Option<PendingPost>), ExecError>;
+
+pub(super) struct PendingPost {
+    pub(super) number: u32,
+    pub(super) action: ActionId,
+    pub(super) context_id: Option<String>,
+    pub(super) reference: String,
+    pub(super) inputs: Inputs,
+    pub(super) env: std::collections::BTreeMap<String, String>,
+    pub(super) state: ActionState,
+}
 
 impl Job<'_> {
     pub(super) async fn execute_watched(
@@ -77,14 +88,17 @@ impl Job<'_> {
             self.run_script_step(step, env, process_env, &limits, out)
                 .await
         };
-        let (result, adapter_outputs) = match ran {
+        let (result, adapter_outputs, post) = match ran {
             Ok(done) => done,
             Err(error) => {
                 out.message(&error.to_string());
                 out.annotate(AnnotationLevel::Error, error.to_string());
-                (StepResult::Failed, Vec::new())
+                (StepResult::Failed, Vec::new(), None)
             }
         };
+        if let Some(post) = post {
+            self.pending_posts.push(post);
+        }
         let result = settle(result, survival, &self.cancel, timeout, out).await;
         let collected = files.collect().await;
         Ok(self.finish(result, adapter_outputs, collected, out))
@@ -108,7 +122,7 @@ impl Job<'_> {
         };
         let temp = self.ctx.roots().temp_dir()?;
         let result = run_script(&script, &temp, limits, out).await?;
-        Ok((result, Vec::new()))
+        Ok((result, Vec::new(), None))
     }
 
     async fn working_directory(
@@ -143,13 +157,16 @@ impl Job<'_> {
             .adapters
             .find(reference)
             .ok_or_else(|| ExecError::Unsupported(format!("uses {reference}")))?;
-        let inputs = match step.inputs.as_ref() {
+        let action = adapter.id();
+        let inputs: Inputs = match step.inputs.as_ref() {
             Some(inputs) => evaluate::inputs(inputs, env).await?.into_iter().collect(),
             None => Inputs::default(),
         };
+        let state_inputs = inputs.clone();
+        let state_env = process_env.iter().cloned().collect();
         let call = AdapterCall {
             reference: reference.to_owned(),
-            inputs,
+            inputs: inputs.clone(),
             env: process_env.iter().cloned().collect(),
             job: self.ctx.facts(),
             workspace: &self.options.workspace,
@@ -157,13 +174,22 @@ impl Job<'_> {
             roots: self.ctx.roots(),
             github_token: github_token(self.message),
             cancel: limits.cancel.cloned(),
-            expressions: env.clone(),
             timeout: limits.timeout,
             groups: limits.groups,
             results: ResultsScope::from_message(self.message),
             stuck: self.stuck.clone(),
         };
-        invoke(adapter, call, out).await
+        let (result, outputs, state) = invoke(adapter, call, out).await?;
+        let post = state.map(|state| PendingPost {
+            number: out.number,
+            action,
+            context_id: super::step_info::context_id(step).map(str::to_owned),
+            reference: reference.to_owned(),
+            inputs: state_inputs,
+            env: state_env,
+            state,
+        });
+        Ok((result, outputs, post))
     }
 
     fn finish(

@@ -14,9 +14,6 @@ autotests = false
 test-support = []
 live-sandbox = ["test-support"]
 
-[package.metadata.cargo-machete]
-ignored = ["flate2"]
-
 [lints]
 workspace = true
 
@@ -42,6 +39,7 @@ required-features = ["live-sandbox"]
 [dependencies]
 anyhow = { workspace = true }
 base64 = { workspace = true }
+blake3 = { workspace = true }
 clap = { workspace = true }
 flate2 = { workspace = true }
 futures-util = { workspace = true }
@@ -56,9 +54,10 @@ regex-automata = { workspace = true }
 rustix = { workspace = true }
 zeroize = { workspace = true }
 serde = { workspace = true }
-serde-saphyr = { workspace = true }
 serde_json = { workspace = true }
 serde_path_to_error = { workspace = true }
+sha1_smol = { workspace = true }
+sha2 = { workspace = true }
 tar = { version = "=0.4.47", default-features = false }
 thiserror = { workspace = true }
 time = { workspace = true }
@@ -69,6 +68,7 @@ url = { workspace = true }
 velnor-model = { workspace = true }
 uuid = { workspace = true }
 velnor-cache-rules = { path = "../velnor-cache-rules", version = "=0.0.0" }
+velnor-cow = { path = "../velnor-cow", version = "=0.0.0" }
 zip = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -85,6 +85,5 @@ security-framework = { workspace = true }
 rcgen = { workspace = true }
 rsa = { workspace = true }
 serde-saphyr = { workspace = true }
-sha2 = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 tokio-rustls = { workspace = true }

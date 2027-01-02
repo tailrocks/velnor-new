@@ -17,7 +17,7 @@ const HOME_REFUSED: &str = "mise policy: HOME must be an absolute directory belo
 fn installed_line(world: &World) -> String {
     format!(
         "velnor: tools {} not in the host store; installed into this job",
-        world.tools_key()
+        world.activation_key()
     )
 }
 

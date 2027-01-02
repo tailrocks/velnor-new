@@ -138,7 +138,7 @@ async fn exec_store(
         None => TrustedFacts::from_job_message(message).map_err(|error| error.to_string()),
     };
     Ok(match facts {
-        Ok(facts) => StoreWriter::InProcess(Broker::new(facts, store_root())),
+        Ok(facts) => StoreWriter::InProcess(Box::new(Broker::new(facts, store_root()))),
         Err(reason) => StoreWriter::Unavailable(reason),
     })
 }

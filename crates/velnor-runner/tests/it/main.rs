@@ -20,6 +20,8 @@ mod exec_builder;
 mod exec_cli;
 #[path = "exec_declared_inputs.rs"]
 mod exec_declared_inputs;
+#[path = "exec_post_run.rs"]
+mod exec_post_run;
 #[path = "exec_support.rs"]
 mod exec_support;
 #[path = "exec_tool_cache.rs"]
@@ -119,6 +121,7 @@ mod live_overrides;
 mod mise_attack_state;
 mod mise_double;
 mod mise_helpers;
+mod mise_index;
 mod mise_job_edit;
 mod mise_job_home;
 mod mise_mbx;
@@ -196,6 +199,7 @@ mod native_checkout_mirror;
 mod native_checkout_mirror_files;
 mod native_checkout_mirror_owned;
 mod native_checkout_mirror_refs;
+mod native_checkout_modes;
 mod native_checkout_packed;
 mod native_checkout_packed_repair;
 mod native_checkout_preflight;
@@ -203,6 +207,7 @@ mod native_checkout_quarantine;
 mod native_checkout_redirect;
 mod native_checkout_refetch;
 mod native_checkout_repair;
+mod native_checkout_seeds;
 mod native_checkout_sink;
 mod native_checkout_tag_job;
 mod native_checkout_torn;
@@ -223,6 +228,7 @@ mod native_mise_env_export;
 mod native_mise_executable_only;
 mod native_mise_homes;
 mod native_mise_include;
+mod native_mise_index;
 mod native_mise_inputs;
 mod native_mise_isolation;
 mod native_mise_isolation_cleanup;
@@ -254,15 +260,11 @@ mod native_mise_template_and_lock_backend;
 mod native_mise_tool_keys;
 mod native_mise_tools_key;
 mod native_mise_values;
+mod native_mise_warm;
 mod native_setup_velnor;
-mod native_setup_velnor_admission;
-mod native_setup_velnor_contexts;
-mod native_setup_velnor_fetch;
-mod native_setup_velnor_files;
-mod native_setup_velnor_negotiation;
-mod native_setup_velnor_race;
-mod native_setup_velnor_ref;
-mod native_setup_velnor_repair;
+mod native_setup_velnor_cas;
+mod native_setup_velnor_support;
+mod native_warm_combined;
 #[path = "exec_offload.rs"]
 mod offload;
 #[path = "exec_parity.rs"]

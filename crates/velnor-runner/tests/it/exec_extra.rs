@@ -8,8 +8,8 @@ use futures_util::FutureExt;
 use serde_json::json;
 use velnor_runner::exec::RunOptions;
 use velnor_runner::exec::{
-    AdapterRegistry, AnnotationLevel, JobCancel, JobResult, StdoutSink, StepAdapter, StepContext,
-    StepFuture, StepResult, run_job,
+    ActionId, AdapterRegistry, AnnotationLevel, BuiltinAction, JobCancel, JobResult, StdoutSink,
+    StepContext, StepFuture, StepResult, run_job,
 };
 use velnor_runner::job_message::AgentJobRequestMessage;
 use velnor_runner::protocol::RunnerOs;
@@ -162,7 +162,11 @@ async fn step_summary_is_saved_masked() -> Result<()> {
 
 struct Greeter;
 
-impl StepAdapter for Greeter {
+impl BuiltinAction for Greeter {
+    fn id(&self) -> ActionId {
+        ActionId::SetupVelnor
+    }
+
     fn handles(&self, reference: &str) -> bool {
         reference == "actions/foo@v1"
     }
@@ -172,7 +176,7 @@ impl StepAdapter for Greeter {
             let who = ctx.inputs.get("who").cloned().unwrap_or_default();
             ctx.log(&format!("greeting {who}"));
             ctx.set_output("greeting", format!("hello-{who}"));
-            Ok(StepResult::Succeeded)
+            Ok((StepResult::Succeeded, None))
         }
         .boxed()
     }

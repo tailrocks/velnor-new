@@ -26,7 +26,7 @@ use tokio::sync::mpsc;
 use tokio::sync::mpsc::error::TryRecvError;
 
 use self::inputs::{DOWNLOAD, DOWNLOAD_INPUTS, UPLOAD, UPLOAD_INPUTS};
-use crate::exec::{ExecError, StepAdapter, StepContext, StepFuture, StepResult, Stuck};
+use crate::exec::{ActionId, BuiltinAction, ExecError, StepContext, StepFuture, StepResult, Stuck};
 use crate::native::escape;
 
 #[derive(Debug, Clone, Copy)]
@@ -140,7 +140,23 @@ fn failed(error: &impl std::fmt::Display) -> ExecError {
 }
 
 #[derive(Debug)]
-pub(super) struct ArtifactAdapter;
+pub(super) struct ArtifactAdapter {
+    id: ActionId,
+}
+
+impl ArtifactAdapter {
+    pub(super) fn upload() -> Self {
+        Self {
+            id: ActionId::UploadArtifact,
+        }
+    }
+
+    pub(super) fn download() -> Self {
+        Self {
+            id: ActionId::DownloadArtifact,
+        }
+    }
+}
 
 struct Workers {
     finished: mpsc::Receiver<()>,
@@ -192,9 +208,17 @@ async fn dispatch(ctx: &mut StepContext<'_>, blocking: &Blocking) -> Result<Step
     }
 }
 
-impl StepAdapter for ArtifactAdapter {
+impl BuiltinAction for ArtifactAdapter {
+    fn id(&self) -> ActionId {
+        self.id
+    }
+
     fn handles(&self, reference: &str) -> bool {
-        action(reference).is_some()
+        matches!(
+            (action(reference), self.id),
+            (Some(Action::Upload), ActionId::UploadArtifact)
+                | (Some(Action::Download), ActionId::DownloadArtifact)
+        )
     }
 
     fn unsupported_input(
@@ -237,7 +261,7 @@ impl StepAdapter for ArtifactAdapter {
             stop.store(true, Ordering::Relaxed);
             drop(blocking);
             workers.finished.recv().await;
-            result
+            Ok((result?, None))
         }
         .boxed()
     }
