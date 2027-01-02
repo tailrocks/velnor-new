@@ -1,22 +1,28 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+mod fsutil;
+mod reflink;
+
 use std::collections::VecDeque;
-use std::ffi::{CStr, CString, OsStr};
-use std::fs::File;
+use std::ffi::CStr;
 use std::io;
-use std::os::unix::ffi::OsStrExt;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex, PoisonError};
 
-use rustix::fd::{AsFd, OwnedFd};
+#[cfg(target_os = "macos")]
+use rustix::fd::AsFd;
+use rustix::fd::OwnedFd;
 use rustix::fs::{
-    AtFlags, Dir, FileType, Mode, OFlags, Stat, Timespec, Timestamps, fchmod, fstat, futimens,
-    mkdirat, openat, readlinkat, statat, symlinkat,
+    AtFlags, Dir, FileType, Mode, Stat, Timestamps, fstat, mkdirat, readlinkat, statat, symlinkat,
 };
 use rustix::io::Errno;
 
 use crate::error::CowError;
+use fsutil::{
+    copy_file, finalize_dirs, finalize_file, is_dot, join_rel, open_dir_at, open_dir_in, timestamps,
+};
+use reflink::ReflinkFailure;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CowPolicy {
@@ -274,7 +280,7 @@ fn clone_file(
     totals: &mut Totals,
 ) -> Result<(), CowError> {
     let size = stat.st_size.max(0).cast_unsigned();
-    let cloned = match reflink(&task.src, &task.dst, name) {
+    let cloned = match reflink::reflink(&task.src, &task.dst, name) {
         Ok(()) => true,
         Err(ReflinkFailure::Unsupported { source }) => match policy {
             CowPolicy::StrictReflink => {
@@ -314,231 +320,4 @@ fn copy_symlink(task: &Task, name: &CStr, rel: &Path, totals: &mut Totals) -> Re
     symlinkat(target.as_c_str(), &task.dst, name).map_err(|error| CowError::io(rel, error))?;
     totals.symlinks += 1;
     Ok(())
-}
-
-fn finalize_file(dst_dir: &OwnedFd, name: &CStr, rel: &Path, stat: &Stat) -> Result<(), CowError> {
-    let fd = openat(
-        dst_dir,
-        name,
-        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-        Mode::empty(),
-    )
-    .map_err(|error| CowError::io(rel, error))?;
-    futimens(&fd, &timestamps(stat)).map_err(|error| CowError::io(rel, error))?;
-    fchmod(&fd, Mode::from_raw_mode(stat.st_mode)).map_err(|error| CowError::io(rel, error))
-}
-
-fn finalize_dirs(dst: &Path, root_stat: &Stat, dirs: &mut [DirMeta]) -> Result<(), CowError> {
-    dirs.sort_by_key(|meta| std::cmp::Reverse(meta.rel.components().count()));
-    let root_fd = open_dir_at(dst).map_err(|error| CowError::io(dst, error))?;
-    apply_dir_meta(&root_fd, dst, root_stat)?;
-    for meta in dirs.iter() {
-        let fd = open_relative_dir(&root_fd, &meta.rel)
-            .map_err(|error| CowError::io(&meta.rel, error))?;
-        futimens(&fd, &meta.times).map_err(|error| CowError::io(&meta.rel, error))?;
-        fchmod(&fd, meta.mode).map_err(|error| CowError::io(&meta.rel, error))?;
-    }
-    Ok(())
-}
-
-fn apply_dir_meta(fd: &OwnedFd, path: &Path, stat: &Stat) -> Result<(), CowError> {
-    futimens(fd, &timestamps(stat)).map_err(|error| CowError::io(path, error))?;
-    fchmod(fd, Mode::from_raw_mode(stat.st_mode)).map_err(|error| CowError::io(path, error))
-}
-
-fn open_dir_at(path: &Path) -> io::Result<OwnedFd> {
-    Ok(openat(
-        rustix::fs::CWD,
-        path,
-        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-        Mode::empty(),
-    )?)
-}
-
-fn open_dir_in(dir: &OwnedFd, name: &CStr) -> io::Result<OwnedFd> {
-    Ok(openat(
-        dir,
-        name,
-        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-        Mode::empty(),
-    )?)
-}
-
-fn open_relative_dir(root: &OwnedFd, rel: &Path) -> io::Result<OwnedFd> {
-    let mut current = root.try_clone()?;
-    for component in rel.components() {
-        let Component::Normal(name) = component else {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "relative directory path component",
-            ));
-        };
-        let name = CString::new(name.as_bytes())
-            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "interior NUL"))?;
-        current = open_dir_in(&current, &name)?;
-    }
-    Ok(current)
-}
-
-fn is_dot(name: &CStr) -> bool {
-    matches!(name.to_bytes(), b"." | b"..")
-}
-
-fn join_rel(rel: &Path, name: &CStr) -> PathBuf {
-    let mut joined = rel.to_path_buf();
-    joined.push(OsStr::from_bytes(name.to_bytes()));
-    joined
-}
-
-fn timestamps(stat: &Stat) -> Timestamps {
-    let atime = Timespec {
-        tv_sec: narrow(stat.st_atime),
-        tv_nsec: narrow(stat.st_atime_nsec),
-    };
-    let mtime = Timespec {
-        tv_sec: narrow(stat.st_mtime),
-        tv_nsec: narrow(stat.st_mtime_nsec),
-    };
-    Timestamps {
-        last_access: atime,
-        last_modification: mtime,
-    }
-}
-
-fn narrow(value: impl Into<i128>) -> i64 {
-    i64::try_from(value.into()).unwrap_or(0)
-}
-
-enum ReflinkFailure {
-    Unsupported { source: io::Error },
-    Failed { source: io::Error },
-}
-
-fn classify(error: Errno) -> ReflinkFailure {
-    if unsupported(error) {
-        ReflinkFailure::Unsupported {
-            source: error.into(),
-        }
-    } else {
-        ReflinkFailure::Failed {
-            source: error.into(),
-        }
-    }
-}
-
-fn unsupported(error: Errno) -> bool {
-    let raw = error.raw_os_error();
-    [
-        Errno::XDEV,
-        Errno::NOTSUP,
-        Errno::OPNOTSUPP,
-        Errno::NOSYS,
-        Errno::INVAL,
-    ]
-    .iter()
-    .any(|known| known.raw_os_error() == raw)
-}
-
-#[cfg(target_os = "linux")]
-fn reflink(src_dir: &OwnedFd, dst_dir: &OwnedFd, name: &CStr) -> Result<(), ReflinkFailure> {
-    let src = openat(
-        src_dir,
-        name,
-        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-        Mode::empty(),
-    )
-    .map_err(|error| ReflinkFailure::Failed {
-        source: error.into(),
-    })?;
-    let dst = openat(
-        dst_dir,
-        name,
-        OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-        Mode::from_raw_mode(0o600),
-    )
-    .map_err(|error| ReflinkFailure::Failed {
-        source: error.into(),
-    })?;
-    match rustix::fs::ioctl_ficlone(&dst, &src) {
-        Ok(()) => Ok(()),
-        Err(error) => {
-            drop(dst);
-            let _ = rustix::fs::unlinkat(dst_dir, name, AtFlags::empty());
-            Err(classify(error))
-        }
-    }
-}
-
-#[cfg(target_os = "macos")]
-fn reflink(src_dir: &OwnedFd, dst_dir: &OwnedFd, name: &CStr) -> Result<(), ReflinkFailure> {
-    let flags = velnor_sys::CloneFlags::NOFOLLOW.union(velnor_sys::CloneFlags::NOOWNERCOPY);
-    velnor_sys::clonefileat(src_dir.as_fd(), name, dst_dir.as_fd(), name, flags).map_err(|error| {
-        let errno = error
-            .raw_os_error()
-            .map_or_else(|| Errno::from_raw_os_error(0), Errno::from_raw_os_error);
-        classify(errno)
-    })
-}
-
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn reflink(_src_dir: &OwnedFd, _dst_dir: &OwnedFd, _name: &CStr) -> Result<(), ReflinkFailure> {
-    Err(ReflinkFailure::Unsupported {
-        source: io::Error::from(io::ErrorKind::Unsupported),
-    })
-}
-
-fn copy_file(
-    src_dir: &OwnedFd,
-    dst_dir: &OwnedFd,
-    name: &CStr,
-    rel: &Path,
-) -> Result<(), CowError> {
-    let src = openat(
-        src_dir,
-        name,
-        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-        Mode::empty(),
-    )
-    .map_err(|error| CowError::io(rel, error))?;
-    let dst = openat(
-        dst_dir,
-        name,
-        OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-        Mode::from_raw_mode(0o600),
-    )
-    .map_err(|error| CowError::io(rel, error))?;
-    let mut reader = File::from(src);
-    let mut writer = File::from(dst);
-    io::copy(&mut reader, &mut writer).map_err(|error| CowError::io(rel, error))?;
-    Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use rustix::io::Errno;
-
-    use super::unsupported;
-
-    #[test]
-    fn reflink_refusals_are_classified_as_unsupported_and_other_errors_as_io() {
-        for errno in [
-            Errno::XDEV,
-            Errno::NOTSUP,
-            Errno::OPNOTSUPP,
-            Errno::NOSYS,
-            Errno::INVAL,
-        ] {
-            assert!(unsupported(errno), "{errno:?}");
-        }
-        for errno in [
-            Errno::ACCESS,
-            Errno::NOSPC,
-            Errno::NOENT,
-            Errno::EXIST,
-            Errno::PERM,
-            Errno::IO,
-        ] {
-            assert!(!unsupported(errno), "{errno:?}");
-        }
-    }
 }
