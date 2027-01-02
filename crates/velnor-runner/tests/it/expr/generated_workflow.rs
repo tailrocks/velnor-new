@@ -11,9 +11,13 @@ use velnor_runner::expr::{ExprEnv, ExprError, evaluate_condition, evaluate_templ
 const MATRIX: &str = "unsupported expression context matrix";
 const JOB: &str = "unsupported expression context job";
 
-const OUT_OF_SCOPE: [(&str, &str); 31] = [
+const OUT_OF_SCOPE: [(&str, &str); 32] = [
     (
         "generator/samples/mbx-cluster/expected/.github/workflows/ci.yml",
+        JOB,
+    ),
+    (
+        "generator/samples/mbx-remote-cache/expected/.github/workflows/ci.yml",
         JOB,
     ),
     (
