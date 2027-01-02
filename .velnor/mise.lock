@@ -14,13 +14,13 @@ url_api = "https://api.github.com/repos/jdx/jactionlint/releases/assets/87650579
 provenance = "github-attestations"
 
 [[tools.mr-boxington]]
-version = "2.7.1"
+version = "2.7.2"
 backend = "packslip:github.com/jdx/mr-boxington"
-specifiers = ["v2.7.1"]
+specifiers = ["v2.7.2"]
 
 [tools.mr-boxington."platforms.linux-x64"]
-checksum = "sha256:9449f751337574165d57aed7d7934ce859d1e5425232c3672f35a84a0cf6009f"
-url = "https://github.com/jdx/mr-boxington/releases/download/v2.7.1/mbx-x86_64-unknown-linux-gnu.tar.gz"
+checksum = "sha256:a7b32be3104d313dfac5da1b01edeafaf3255b9a3549b46560d47be9720e2630"
+url = "https://github.com/jdx/mr-boxington/releases/download/v2.7.2/mbx-x86_64-unknown-linux-gnu.tar.gz"
 signer = "sigstore-oidc:https://github.com/jdx/mr-boxington/.github/workflows/release.yml"
 repository_ids = { repository = "1340721957" }
 
