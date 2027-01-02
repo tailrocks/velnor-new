@@ -189,6 +189,9 @@ pub fn detect(view: &RepoView) -> Result<RepoFacts, DetectError> {
     let weakenings = weakenings(&view.files, &rust_roots);
     let private_sources = crate::config_cache::private_sources(view, &rust_roots, &config)?;
     let repository = repository_identity(view, &config)?;
+    let private_base_caches = config.private_sources.is_some()
+        && crate::private_sources::private_cause(view, &config, &rust_roots).is_some()
+        && crate::private_sources::only_private_git(view, &rust_roots, helper.as_ref())?;
     Ok(RepoFacts {
         generator_unmodelled: crate::generator_sources::unmodelled(view, &rust_roots, &unowned),
         policy,
@@ -196,9 +199,7 @@ pub fn detect(view: &RepoView) -> Result<RepoFacts, DetectError> {
         repository,
         timings,
         timings_notes,
-        private_base_caches: config.private_sources.is_some()
-            && crate::private_sources::private_cause(view, &config, &rust_roots).is_some()
-            && crate::private_sources::only_private_git(view, &rust_roots, helper.as_ref()),
+        private_base_caches,
         private_sources,
         private_suggestion: private_suggestion(view, &config, &rust_roots),
         local_patches,
