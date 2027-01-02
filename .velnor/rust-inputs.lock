@@ -10,6 +10,7 @@ Cargo.lock	velnor-archive-guard	crates/velnor-archive-guard/Cargo.toml
 Cargo.toml	velnor-archive-guard	crates/velnor-archive-guard/Cargo.toml
 Cargo.toml	velnor-cache-rules	crates/velnor-cache-rules/Cargo.toml
 Cargo.toml	velnor-ci	crates/velnor-ci/Cargo.toml
+Cargo.toml	velnor-cow	crates/velnor-cow/Cargo.toml
 Cargo.toml	velnor-gen	crates/velnor-gen/Cargo.toml
 Cargo.toml	velnor-local	crates/velnor-local/Cargo.toml
 Cargo.toml	velnor-model	crates/velnor-model/Cargo.toml
@@ -25,9 +26,11 @@ Cargo.toml	velnor-runner-host	crates/velnor-runner-host/Cargo.toml
 Cargo.toml	velnor-runner-image-manifest	crates/velnor-runner-image-manifest/Cargo.toml
 Cargo.toml	velnor-runner-qualification	crates/velnor-runner-qualification/Cargo.toml
 Cargo.toml	velnor-rust	crates/velnor-rust/Cargo.toml
+Cargo.toml	velnor-sys	crates/velnor-sys/Cargo.toml
 Cargo.toml	velnor-test-support	crates/velnor-test-support/Cargo.toml
 Cargo.toml	velnor-workflows	crates/velnor-workflows/Cargo.toml
 clippy.toml	velnor-archive-guard	crates/velnor-archive-guard/Cargo.toml
+clippy.toml	velnor-cow	crates/velnor-cow/Cargo.toml
 clippy.toml	velnor-resource-probe	crates/velnor-resource-probe/Cargo.toml
 clippy.toml	velnor-runner	crates/velnor-runner/Cargo.toml
 clippy.toml	velnor-runner-attestation	crates/velnor-runner-attestation/Cargo.toml
@@ -37,6 +40,7 @@ clippy.toml	velnor-runner-github	crates/velnor-runner-github/Cargo.toml
 clippy.toml	velnor-runner-host	crates/velnor-runner-host/Cargo.toml
 clippy.toml	velnor-runner-image-manifest	crates/velnor-runner-image-manifest/Cargo.toml
 clippy.toml	velnor-runner-qualification	crates/velnor-runner-qualification/Cargo.toml
+clippy.toml	velnor-sys	crates/velnor-sys/Cargo.toml
 clippy.toml	velnor-test-support	crates/velnor-test-support/Cargo.toml
 crates/velnor-ci/tests/it/data/app_token/TEST-ONLY-not-a-secret-rsa-pkcs1.pem	velnor-runner	crates/velnor-runner/Cargo.toml
 crates/velnor-resource-probe/src/bin/velnor_job_start_hook.rs	velnor-runner-host	crates/velnor-runner-host/Cargo.toml
