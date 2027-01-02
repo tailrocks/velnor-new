@@ -116,6 +116,7 @@ mod inputs;
 mod io;
 mod io_cold;
 mod io_cold_targets;
+mod io_copy_tree;
 mod io_fetch_token_argv;
 mod io_foreign_targets;
 mod io_inputs_batch;
