@@ -2,10 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod destination;
+mod hardening;
+mod limits;
 mod policy;
 mod receipt;
 mod sockets;
 mod support;
 mod symlinks;
 mod threads;
+#[cfg(target_os = "macos")]
+mod uchg;
 mod write_isolation;

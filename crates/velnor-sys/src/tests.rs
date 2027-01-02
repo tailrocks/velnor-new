@@ -10,7 +10,9 @@ use std::os::unix::fs::symlink;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 
-use super::{CloneFlags, clonefileat, current_dir_of, peer_pid};
+use super::{
+    CloneFlags, clear_immutable_fd, clear_immutable_path, clonefileat, current_dir_of, peer_pid,
+};
 
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 
@@ -110,5 +112,39 @@ fn current_dir_of_reports_another_process_in_its_own_directory() -> TestResult {
     let _ = child.kill();
     let _ = child.wait();
     assert_eq!(reported?, Path::new("/"));
+    Ok(())
+}
+
+fn set_uchg(path: &Path) {
+    let path = cstr(path);
+    // SAFETY: `path` is a valid NUL-terminated string that outlives the call; lchflags reads it during the call and retains no pointer.
+    let status = unsafe { libc::lchflags(path.as_ptr(), libc::UF_IMMUTABLE) };
+    assert_eq!(status, 0, "lchflags failed");
+}
+
+#[test]
+fn clear_immutable_helpers_remove_uchg_from_files_and_symlinks() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let file = root.join("locked");
+    fs::write(&file, b"payload")?;
+    set_uchg(&file);
+    assert!(fs::remove_file(&file).is_err());
+    clear_immutable_path(&cstr(&file))?;
+    fs::write(&file, b"rewritten")?;
+
+    set_uchg(&file);
+    let handle = fs::File::open(&file)?;
+    clear_immutable_fd(handle.as_fd())?;
+    fs::remove_file(&file)?;
+
+    let target = root.join("target");
+    fs::write(&target, b"target")?;
+    let link = root.join("link");
+    symlink("target", &link)?;
+    set_uchg(&link);
+    clear_immutable_path(&cstr(&link))?;
+    fs::remove_file(&link)?;
+    assert_eq!(fs::read(&target)?, b"target");
     Ok(())
 }

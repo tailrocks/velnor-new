@@ -6,6 +6,7 @@
 mod engine;
 mod error;
 mod receipt;
+mod walk;
 
 pub use engine::{CloneReport, CowEngine, CowPolicy};
 pub use error::CowError;

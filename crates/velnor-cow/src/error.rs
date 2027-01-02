@@ -16,6 +16,13 @@ pub enum CowError {
     },
     #[error("destination {path} already exists")]
     DestinationExists { path: PathBuf },
+    #[error("{src}: destination {dst} is inside the source tree")]
+    DestinationInsideSource { src: PathBuf, dst: PathBuf },
+    #[error("{original}; removing the destination also failed: {cleanup}")]
+    CleanupFailed {
+        original: Box<Self>,
+        cleanup: Box<Self>,
+    },
     #[error("{path}: reflink is unavailable: {source}")]
     ReflinkUnsupported {
         path: PathBuf,

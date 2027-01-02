@@ -1,28 +1,26 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+mod cleanup;
+mod containment;
 mod fsutil;
 mod reflink;
+mod tree;
 
 use std::collections::VecDeque;
-use std::ffi::CStr;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex, PoisonError};
 
-#[cfg(target_os = "macos")]
-use rustix::fd::AsFd;
 use rustix::fd::OwnedFd;
-use rustix::fs::{
-    AtFlags, Dir, FileType, Mode, Stat, Timestamps, fstat, mkdirat, readlinkat, statat, symlinkat,
-};
+use rustix::fs::{Mode, Stat, Timestamps, fstat, mkdirat};
 use rustix::io::Errno;
 
 use crate::error::CowError;
-use fsutil::{
-    copy_file, finalize_dirs, finalize_file, is_dot, join_rel, open_dir_at, open_dir_in, timestamps,
-};
-use reflink::ReflinkFailure;
+use crate::walk::DirWalker;
+use fsutil::{dev_ino, open_dir_at};
+
+const MAX_JOBS: usize = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CowPolicy {
@@ -51,8 +49,10 @@ impl CowEngine {
         policy: CowPolicy,
         jobs: usize,
     ) -> Result<CloneReport, CowError> {
+        let jobs = jobs.clamp(1, MAX_JOBS);
         let src_fd = open_dir_at(src).map_err(|error| CowError::io(src, error))?;
         let root_stat = fstat(&src_fd).map_err(|error| CowError::io(src, error))?;
+        containment::ensure_outside(&root_stat, src, dst)?;
         mkdirat(rustix::fs::CWD, dst, Mode::RWXU).map_err(|error| match error {
             Errno::EXIST => CowError::DestinationExists {
                 path: dst.to_path_buf(),
@@ -60,10 +60,16 @@ impl CowEngine {
             other => CowError::io(dst, other),
         })?;
         let result = clone_into(src_fd, &root_stat, dst, policy, jobs);
-        if result.is_err() {
-            let _ = std::fs::remove_dir_all(dst);
+        match result {
+            Ok(report) => Ok(report),
+            Err(original) => match cleanup::cleanup_tree(dst) {
+                Ok(()) => Err(original),
+                Err(cleanup) => Err(CowError::CleanupFailed {
+                    original: Box::new(original),
+                    cleanup: Box::new(cleanup),
+                }),
+            },
         }
-        result
     }
 }
 
@@ -76,11 +82,15 @@ fn clone_into(
 ) -> Result<CloneReport, CowError> {
     let dst_fd = open_dir_at(dst).map_err(|error| CowError::io(dst, error))?;
     let state = Shared {
+        roots: Roots {
+            src: src_fd,
+            dst: dst_fd,
+        },
+        dst_root: dst.to_path_buf(),
         queue: Mutex::new(Queue {
             tasks: VecDeque::from([Task {
-                src: src_fd,
-                dst: dst_fd,
                 rel: PathBuf::new(),
+                ident: Some(dev_ino(root_stat)),
             }]),
             pending: 1,
             error: None,
@@ -88,7 +98,7 @@ fn clone_into(
         }),
         wake: Condvar::new(),
     };
-    let totals = run_workers(&state, policy, jobs.max(1))?;
+    let totals = run_workers(&state, policy, jobs)?;
     let mut queue = state
         .queue
         .into_inner()
@@ -96,7 +106,7 @@ fn clone_into(
     if let Some(error) = queue.error {
         return Err(error);
     }
-    finalize_dirs(dst, root_stat, &mut queue.dirs)?;
+    fsutil::finalize_dirs(dst, root_stat, &mut queue.dirs)?;
     let mut report = CloneReport::default();
     for total in totals {
         report.files_cloned += total.files_cloned;
@@ -111,15 +121,21 @@ fn clone_into(
 }
 
 #[derive(Debug)]
-struct Task {
+struct Roots {
     src: OwnedFd,
     dst: OwnedFd,
+}
+
+#[derive(Debug)]
+struct Task {
     rel: PathBuf,
+    ident: Option<(u64, u64)>,
 }
 
 #[derive(Debug)]
 struct DirMeta {
     rel: PathBuf,
+    ident: (u64, u64),
     mode: Mode,
     times: Timestamps,
 }
@@ -134,6 +150,8 @@ struct Queue {
 
 #[derive(Debug)]
 struct Shared {
+    roots: Roots,
+    dst_root: PathBuf,
     queue: Mutex<Queue>,
     wake: Condvar,
 }
@@ -182,9 +200,18 @@ fn run_workers(state: &Shared, policy: CowPolicy, jobs: usize) -> Result<Vec<Tot
 }
 
 fn worker(state: &Shared, policy: CowPolicy) -> Totals {
+    let mut src_walker = DirWalker::new(&state.roots.src, false);
+    let mut dst_walker = DirWalker::new(&state.roots.dst, false);
     let mut totals = Totals::default();
     while let Some(task) = next_task(state) {
-        match process_dir(task, policy, &mut totals) {
+        match process_task(
+            state,
+            &mut src_walker,
+            &mut dst_walker,
+            &task,
+            policy,
+            &mut totals,
+        ) {
             Ok(outcome) => publish(state, outcome),
             Err(error) => {
                 fail(state, error);
@@ -193,6 +220,35 @@ fn worker(state: &Shared, policy: CowPolicy) -> Totals {
         }
     }
     totals
+}
+
+fn process_task(
+    state: &Shared,
+    src_walker: &mut DirWalker<'_>,
+    dst_walker: &mut DirWalker<'_>,
+    task: &Task,
+    policy: CowPolicy,
+    totals: &mut Totals,
+) -> Result<Outcome, CowError> {
+    let src = src_walker
+        .open(&task.rel)
+        .map_err(|error| CowError::io(&task.rel, error))?;
+    if let Some(expected) = task.ident {
+        let opened = fstat(&src).map_err(|error| CowError::io(&task.rel, error))?;
+        if dev_ino(&opened) != expected {
+            return Err(CowError::io(
+                &task.rel,
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "source directory changed during clone",
+                ),
+            ));
+        }
+    }
+    let dst = dst_walker
+        .open(&task.rel)
+        .map_err(|error| CowError::io(&task.rel, error))?;
+    tree::process_dir(&task.rel, &src, &dst, &state.dst_root, policy, totals)
 }
 
 fn next_task(state: &Shared) -> Option<Task> {
@@ -228,96 +284,4 @@ fn fail(state: &Shared, error: CowError) {
     queue.tasks.clear();
     queue.pending -= 1;
     state.wake.notify_all();
-}
-
-fn process_dir(task: Task, policy: CowPolicy, totals: &mut Totals) -> Result<Outcome, CowError> {
-    let dir = Dir::read_from(&task.src).map_err(|error| CowError::io(&task.rel, error))?;
-    let mut children = Vec::new();
-    for entry in dir {
-        let entry = entry.map_err(|error| CowError::io(&task.rel, error))?;
-        let name = entry.file_name();
-        if is_dot(name) {
-            continue;
-        }
-        let rel = join_rel(&task.rel, name);
-        let stat = statat(&task.src, name, AtFlags::SYMLINK_NOFOLLOW)
-            .map_err(|error| CowError::io(&rel, error))?;
-        match FileType::from_raw_mode(stat.st_mode) {
-            FileType::Directory => children.push(make_dir(&task, name, &rel, totals)?),
-            FileType::RegularFile => clone_file(&task, name, &rel, &stat, policy, totals)?,
-            FileType::Symlink => copy_symlink(&task, name, &rel, totals)?,
-            FileType::Socket => totals.sockets_skipped += 1,
-            _ => return Err(CowError::UnsupportedEntry { path: rel }),
-        }
-    }
-    let stat = fstat(&task.src).map_err(|error| CowError::io(&task.rel, error))?;
-    let dir = DirMeta {
-        rel: task.rel,
-        mode: Mode::from_raw_mode(stat.st_mode),
-        times: timestamps(&stat),
-    };
-    Ok(Outcome { children, dir })
-}
-
-fn make_dir(task: &Task, name: &CStr, rel: &Path, totals: &mut Totals) -> Result<Task, CowError> {
-    mkdirat(&task.dst, name, Mode::RWXU).map_err(|error| CowError::io(rel, error))?;
-    let src = open_dir_in(&task.src, name).map_err(|error| CowError::io(rel, error))?;
-    let dst = open_dir_in(&task.dst, name).map_err(|error| CowError::io(rel, error))?;
-    totals.dirs += 1;
-    Ok(Task {
-        src,
-        dst,
-        rel: rel.to_path_buf(),
-    })
-}
-
-fn clone_file(
-    task: &Task,
-    name: &CStr,
-    rel: &Path,
-    stat: &Stat,
-    policy: CowPolicy,
-    totals: &mut Totals,
-) -> Result<(), CowError> {
-    let size = stat.st_size.max(0).cast_unsigned();
-    let cloned = match reflink::reflink(&task.src, &task.dst, name) {
-        Ok(()) => true,
-        Err(ReflinkFailure::Unsupported { source }) => match policy {
-            CowPolicy::StrictReflink => {
-                return Err(CowError::ReflinkUnsupported {
-                    path: rel.to_path_buf(),
-                    source,
-                });
-            }
-            CowPolicy::Fallback => {
-                copy_file(&task.src, &task.dst, name, rel)?;
-                false
-            }
-        },
-        Err(ReflinkFailure::Failed { source }) => return Err(CowError::io(rel, source)),
-    };
-    if cloned {
-        totals.files_cloned += 1;
-        totals.bytes_cloned += size;
-    } else {
-        totals.files_copied += 1;
-        totals.bytes_copied += size;
-    }
-    finalize_file(&task.dst, name, rel, stat)
-}
-
-fn copy_symlink(task: &Task, name: &CStr, rel: &Path, totals: &mut Totals) -> Result<(), CowError> {
-    #[cfg(target_os = "macos")]
-    {
-        let flags = velnor_sys::CloneFlags::NOFOLLOW.union(velnor_sys::CloneFlags::NOOWNERCOPY);
-        if velnor_sys::clonefileat(task.src.as_fd(), name, task.dst.as_fd(), name, flags).is_ok() {
-            totals.symlinks += 1;
-            return Ok(());
-        }
-    }
-    let target =
-        readlinkat(&task.src, name, Vec::new()).map_err(|error| CowError::io(rel, error))?;
-    symlinkat(target.as_c_str(), &task.dst, name).map_err(|error| CowError::io(rel, error))?;
-    totals.symlinks += 1;
-    Ok(())
 }

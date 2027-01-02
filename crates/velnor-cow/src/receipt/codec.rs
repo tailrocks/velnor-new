@@ -109,7 +109,16 @@ impl ReceiptV3 {
         let temp = cstring(&temp).map_err(|error| CowError::io(path, error))?;
         let name = cstring(name.as_bytes()).map_err(|error| CowError::io(path, error))?;
         let bytes = self.encode();
-        if let Err(error) = write_new(&dir, &temp, &bytes) {
+        if len_u64(bytes.len()) > MAX_RECEIPT_BYTES {
+            return Err(invalid(format!(
+                "receipt exceeds {MAX_RECEIPT_BYTES} bytes"
+            )));
+        }
+        let fd = match open_new(&dir, &temp) {
+            Ok(fd) => fd,
+            Err(error) => return Err(CowError::io(path, error)),
+        };
+        if let Err(error) = write_and_sync(fd, &bytes) {
             let _ = unlinkat(&dir, temp.as_c_str(), AtFlags::empty());
             return Err(CowError::io(path, error));
         }
@@ -241,13 +250,16 @@ impl<'a> Reader<'a> {
     }
 }
 
-fn write_new(dir: &OwnedFd, name: &CString, bytes: &[u8]) -> io::Result<()> {
-    let fd = openat(
+fn open_new(dir: &OwnedFd, name: &CString) -> io::Result<OwnedFd> {
+    Ok(openat(
         dir,
         name.as_c_str(),
         OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
         Mode::from_raw_mode(0o600),
-    )?;
+    )?)
+}
+
+fn write_and_sync(fd: OwnedFd, bytes: &[u8]) -> io::Result<()> {
     let mut file = File::from(fd);
     file.write_all(bytes)?;
     file.sync_all()
@@ -272,4 +284,57 @@ pub(super) fn len_u64(len: usize) -> u64 {
 
 fn len_u32(len: usize) -> u32 {
     u32::try_from(len).unwrap_or(u32::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::sync::atomic::Ordering;
+
+    use super::{MAX_RECEIPT_BYTES, TEMP_COUNTER};
+    use crate::error::CowError;
+    use crate::receipt::{EntryKind, ReceiptEntry, ReceiptV3, codec::hash_entries};
+
+    fn receipt(path_len: usize) -> ReceiptV3 {
+        let entries = vec![ReceiptEntry {
+            path: vec![b'a'; path_len],
+            kind: EntryKind::File,
+            mode: 0o644,
+            size: 0,
+            hash: [0; 32],
+        }];
+        let root = hash_entries(&entries);
+        ReceiptV3 { entries, root }
+    }
+
+    #[test]
+    fn write_atomic_caps_size_and_keeps_a_preexisting_temp_file() -> std::io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let base = dir.path();
+        let path = base.join("receipt.vnr3");
+
+        let oversized = usize::try_from(MAX_RECEIPT_BYTES).unwrap_or(usize::MAX);
+        let large = receipt(oversized);
+        match large.write_atomic(&path) {
+            Err(CowError::InvalidReceipt { .. }) => {}
+            other => panic!("expected InvalidReceipt for an oversized receipt, got {other:?}"),
+        }
+        assert!(fs::symlink_metadata(&path).is_err());
+        assert_eq!(fs::read_dir(base)?.count(), 0);
+
+        let serial = TEMP_COUNTER.load(Ordering::Relaxed);
+        let temp = base.join(format!(".receipt.vnr3.tmp.{}.{serial}", std::process::id()));
+        fs::write(&temp, b"keep")?;
+        let small = ReceiptV3 {
+            entries: Vec::new(),
+            root: hash_entries(&[]),
+        };
+        match small.write_atomic(&path) {
+            Err(CowError::Io { .. }) => {}
+            other => panic!("expected Io when the temp file exists, got {other:?}"),
+        }
+        assert_eq!(fs::read(&temp)?, b"keep");
+        assert!(fs::symlink_metadata(&path).is_err());
+        Ok(())
+    }
 }

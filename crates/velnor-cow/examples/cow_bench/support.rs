@@ -5,6 +5,8 @@ use std::error::Error;
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::Path;
+#[cfg(target_os = "macos")]
+use std::process::Command;
 use std::time::Duration;
 
 use velnor_cow::{CowEngine, CowPolicy};
@@ -134,4 +136,41 @@ pub(super) fn filesystem_name(path: &Path) -> BenchResult<String> {
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub(super) fn filesystem_name(_path: &Path) -> BenchResult<String> {
     Ok("unknown".to_owned())
+}
+
+pub(super) fn load_average() -> (Option<f64>, Option<f64>, Option<f64>) {
+    #[cfg(target_os = "linux")]
+    {
+        match fs::read_to_string("/proc/loadavg") {
+            Ok(text) => parse_load(&text),
+            Err(_) => (None, None, None),
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        match Command::new("sysctl").args(["-n", "vm.loadavg"]).output() {
+            Ok(output) if output.status.success() => {
+                parse_load(&String::from_utf8_lossy(&output.stdout))
+            }
+            _ => (None, None, None),
+        }
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        (None, None, None)
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn parse_load(text: &str) -> (Option<f64>, Option<f64>, Option<f64>) {
+    let values: Vec<f64> = text
+        .split(|letter: char| !(letter.is_ascii_digit() || letter == '.'))
+        .filter(|part| !part.is_empty())
+        .filter_map(|part| part.parse::<f64>().ok())
+        .collect();
+    (
+        values.first().copied(),
+        values.get(1).copied(),
+        values.get(2).copied(),
+    )
 }

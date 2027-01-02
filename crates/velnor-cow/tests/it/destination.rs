@@ -7,13 +7,7 @@ use std::path::Path;
 
 use velnor_cow::{CowEngine, CowError, CowPolicy};
 
-use crate::support::{TestResult, write};
-
-fn make_fifo(path: &Path) -> TestResult {
-    let status = std::process::Command::new("mkfifo").arg(path).status()?;
-    assert!(status.success(), "mkfifo failed for {}", path.display());
-    Ok(())
-}
+use crate::support::{TestResult, make_fifo, write};
 
 #[test]
 fn clone_tree_refuses_existing_directories_and_symlinks() -> TestResult {

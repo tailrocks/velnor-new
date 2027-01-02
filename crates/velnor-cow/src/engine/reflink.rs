@@ -7,9 +7,13 @@ use std::io;
 #[cfg(target_os = "macos")]
 use rustix::fd::AsFd;
 use rustix::fd::OwnedFd;
+use rustix::fs::Stat;
 #[cfg(target_os = "linux")]
 use rustix::fs::{AtFlags, Mode, OFlags, openat};
 use rustix::io::Errno;
+
+#[cfg(target_os = "linux")]
+use super::fsutil::open_source_file;
 
 pub(super) enum ReflinkFailure {
     Unsupported { source: io::Error },
@@ -46,16 +50,10 @@ pub(super) fn reflink(
     src_dir: &OwnedFd,
     dst_dir: &OwnedFd,
     name: &CStr,
+    stat: &Stat,
 ) -> Result<(), ReflinkFailure> {
-    let src = openat(
-        src_dir,
-        name,
-        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-        Mode::empty(),
-    )
-    .map_err(|error| ReflinkFailure::Failed {
-        source: error.into(),
-    })?;
+    let src = open_source_file(src_dir, name, stat)
+        .map_err(|source| ReflinkFailure::Failed { source })?;
     let dst = openat(
         dst_dir,
         name,
@@ -69,7 +67,11 @@ pub(super) fn reflink(
         Ok(()) => Ok(()),
         Err(error) => {
             drop(dst);
-            let _ = rustix::fs::unlinkat(dst_dir, name, AtFlags::empty());
+            if let Err(unlink_error) = rustix::fs::unlinkat(dst_dir, name, AtFlags::empty()) {
+                return Err(ReflinkFailure::Failed {
+                    source: unlink_error.into(),
+                });
+            }
             Err(classify(error))
         }
     }
@@ -80,6 +82,7 @@ pub(super) fn reflink(
     src_dir: &OwnedFd,
     dst_dir: &OwnedFd,
     name: &CStr,
+    _stat: &Stat,
 ) -> Result<(), ReflinkFailure> {
     let flags = velnor_sys::CloneFlags::NOFOLLOW.union(velnor_sys::CloneFlags::NOOWNERCOPY);
     velnor_sys::clonefileat(src_dir.as_fd(), name, dst_dir.as_fd(), name, flags).map_err(|error| {
@@ -95,6 +98,7 @@ pub(super) fn reflink(
     _src_dir: &OwnedFd,
     _dst_dir: &OwnedFd,
     _name: &CStr,
+    _stat: &Stat,
 ) -> Result<(), ReflinkFailure> {
     Err(ReflinkFailure::Unsupported {
         source: io::Error::from(io::ErrorKind::Unsupported),

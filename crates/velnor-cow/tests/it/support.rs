@@ -5,8 +5,16 @@ use std::error::Error;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
+use std::process::Command;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use std::sync::atomic::{AtomicU64, Ordering};
 
 pub(crate) type TestResult<T = ()> = Result<T, Box<dyn Error>>;
+
+const LOW_FD_ENV: &str = "VELNOR_COW_LOW_FD_CHILD";
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+static PROBE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) fn write(root: &Path, rel: &str, bytes: &[u8]) -> TestResult {
     let path = root.join(rel);
@@ -15,6 +23,32 @@ pub(crate) fn write(root: &Path, rel: &str, bytes: &[u8]) -> TestResult {
     }
     fs::write(path, bytes)?;
     Ok(())
+}
+
+pub(crate) fn make_fifo(path: &Path) -> TestResult {
+    let status = Command::new("mkfifo").arg(path).status()?;
+    assert!(status.success(), "mkfifo failed for {}", path.display());
+    Ok(())
+}
+
+pub(crate) fn in_low_fd_child() -> bool {
+    std::env::var_os(LOW_FD_ENV).is_some()
+}
+
+pub(crate) fn run_in_low_fd_child(test_name: &str) -> TestResult {
+    let exe = std::env::current_exe()?;
+    let status = Command::new("sh")
+        .arg("-c")
+        .arg("ulimit -n 256 && exec \"$0\" --exact \"$1\" --nocapture")
+        .arg(&exe)
+        .arg(test_name)
+        .env(LOW_FD_ENV, "1")
+        .status()?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("low-fd child for {test_name} exited with {status}").into())
+    }
 }
 
 fn kind(meta: &fs::Metadata) -> u8 {
@@ -87,30 +121,82 @@ pub(crate) fn sorted_names(dir: &Path) -> TestResult<Vec<String>> {
     Ok(names)
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn probe_name(prefix: &str) -> String {
+    let serial = PROBE_COUNTER.fetch_add(1, Ordering::Relaxed);
+    format!(".{prefix}-{}-{serial}", std::process::id())
+}
+
 #[cfg(target_os = "linux")]
 pub(crate) fn fs_reflinks(path: &Path) -> TestResult<bool> {
-    let stats = rustix::fs::statfs(path)?;
-    let magic = u64::try_from(stats.f_type).unwrap_or(0);
-    match magic {
-        0x5846_5342 | 0x9123_683E => Ok(true),
-        0xEF53 | 0x0102_1994 => Ok(false),
-        other => Err(format!("unknown filesystem magic {other:#x} at {}", path.display()).into()),
+    use rustix::fs::{CWD, Mode, OFlags, ioctl_ficlone, openat};
+
+    let probe = tempfile::NamedTempFile::new_in(path)?;
+    fs::write(probe.path(), b"reflink probe")?;
+    let dst_path = path.join(probe_name("reflink-dst"));
+    let dst = openat(
+        CWD,
+        &dst_path,
+        OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC,
+        Mode::from_raw_mode(0o600),
+    )?;
+    let result = ioctl_ficlone(&dst, probe.as_file());
+    drop(dst);
+    let _ = fs::remove_file(&dst_path);
+    match result {
+        Ok(()) => Ok(true),
+        Err(error) => {
+            let raw = error.raw_os_error();
+            let known = [
+                rustix::io::Errno::XDEV,
+                rustix::io::Errno::NOTSUP,
+                rustix::io::Errno::OPNOTSUPP,
+                rustix::io::Errno::NOSYS,
+                rustix::io::Errno::INVAL,
+            ]
+            .iter()
+            .any(|selector| selector.raw_os_error() == raw);
+            if known { Ok(false) } else { Err(error.into()) }
+        }
     }
 }
 
 #[cfg(target_os = "macos")]
 pub(crate) fn fs_reflinks(path: &Path) -> TestResult<bool> {
-    let stats = rustix::fs::statfs(path)?;
-    let name: String = stats
-        .f_fstypename
-        .iter()
-        .map(|byte| char::from(byte.cast_unsigned()))
-        .take_while(|letter| *letter != '\0')
-        .collect();
-    match name.as_str() {
-        "apfs" => Ok(true),
-        "hfs" | "nfs" | "tmpfs" | "exfat" | "msdos" | "ufs" => Ok(false),
-        other => Err(format!("unknown filesystem {other:?} at {}", path.display()).into()),
+    use std::ffi::CString;
+    use std::os::fd::AsFd;
+    use std::os::unix::ffi::OsStrExt;
+
+    let probe = tempfile::NamedTempFile::new_in(path)?;
+    fs::write(probe.path(), b"reflink probe")?;
+    let dst_name = probe_name("reflink-dst");
+    let dir = fs::File::open(path)?;
+    let src = CString::new(
+        probe
+            .path()
+            .file_name()
+            .ok_or("probe file has no name")?
+            .as_bytes(),
+    )?;
+    let dst = CString::new(dst_name.as_bytes())?;
+    let flags = velnor_sys::CloneFlags::NOFOLLOW.union(velnor_sys::CloneFlags::NOOWNERCOPY);
+    let result = velnor_sys::clonefileat(dir.as_fd(), &src, dir.as_fd(), &dst, flags);
+    let _ = fs::remove_file(path.join(&dst_name));
+    match result {
+        Ok(()) => Ok(true),
+        Err(error) => {
+            let raw = error.raw_os_error();
+            let known = [
+                rustix::io::Errno::XDEV,
+                rustix::io::Errno::NOTSUP,
+                rustix::io::Errno::OPNOTSUPP,
+                rustix::io::Errno::NOSYS,
+                rustix::io::Errno::INVAL,
+            ]
+            .iter()
+            .any(|selector| Some(selector.raw_os_error()) == raw);
+            if known { Ok(false) } else { Err(error.into()) }
+        }
     }
 }
 
