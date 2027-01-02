@@ -20,7 +20,7 @@ rust = { version = "1.100.1", profile = "minimal", components = [
 ], mr_boxington = true }
 mr-boxington = { version = "v2.7.1", workflow = "release.yml@refs/heads/main" }
 bun = "1.5.0"
-hk = "2.19.0"
+hk = { version = "2.20.0", workflow = "release.yml@refs/heads/main" }
 cargo-binstall = "1.31.0"
 "aqua:nextest-rs/nextest/cargo-nextest" = "0.9.152"
 # Workflow linting (hard decision 10): CI reads these versions at run time,
