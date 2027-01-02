@@ -3,7 +3,7 @@
 
 use std::fs::{self, File, FileTimes, Permissions};
 use std::io::Cursor;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{FileTypeExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::AtomicU64;
@@ -284,15 +284,23 @@ impl Repo {
     }
 }
 
-fn copy_tree(from: &Path, to: &Path) {
+pub(crate) fn copy_tree(from: &Path, to: &Path) {
     for entry in fs::read_dir(from).unwrap_or_else(|e| unreachable!("{e}")) {
         let entry = entry.unwrap_or_else(|e| unreachable!("{e}"));
+        let path = entry.path();
         let target = to.join(entry.file_name());
-        if entry.path().is_dir() {
+        let metadata = fs::symlink_metadata(&path).unwrap_or_else(|e| unreachable!("{e}"));
+        let file_type = metadata.file_type();
+        if file_type.is_dir() {
             fs::create_dir_all(&target).unwrap_or_else(|e| unreachable!("{e}"));
-            copy_tree(&entry.path(), &target);
-        } else {
-            fs::copy(entry.path(), &target).unwrap_or_else(|e| unreachable!("{e}"));
+            copy_tree(&path, &target);
+        } else if file_type.is_file() {
+            fs::copy(&path, &target).unwrap_or_else(|e| unreachable!("{e}"));
+        } else if file_type.is_symlink() {
+            let link = fs::read_link(&path).unwrap_or_else(|e| unreachable!("{e}"));
+            symlink(&link, &target).unwrap_or_else(|e| unreachable!("{e}"));
+        } else if !file_type.is_socket() {
+            unreachable!("unsupported file type: {}", path.display());
         }
     }
 }

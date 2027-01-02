@@ -103,6 +103,7 @@ pub(crate) fn launch(name: &str, list: &str, run: &str, environment: &[(&str, &s
     for (name, value) in environment {
         command.env(name, value);
     }
+    velnor_test_support::isolate_mise(&mut command, temp.path());
     let child = command.spawn().unwrap_or_else(|e| unreachable!("{e}"));
     Launch { temp, child }
 }
@@ -122,6 +123,7 @@ pub(crate) fn finish(launch: &mut Launch, limit: Duration) -> (bool, String, Str
         killpg(pid_of(&launch.child), Signal::SIGKILL).ok();
         launch.child.wait().ok();
     }
+    velnor_test_support::assert_no_temporary_mise_links();
     let bytes = fs::read(launch.temp.join("velnor-stderr")).unwrap_or_default();
     let written = fs::read_to_string(launch.temp.join("github-output")).unwrap_or_default();
     (

@@ -200,6 +200,7 @@ fn a_mise_config_of_the_repository_never_runs_during_the_check() -> TestResult {
 
     let mise = mise_binary()?;
     let mut control = Command::new(&mise);
+    velnor_test_support::clear_mise_activation(&mut control);
     control
         .args(["exec", "--", "true"])
         .env_remove("MISE_NO_CONFIG")

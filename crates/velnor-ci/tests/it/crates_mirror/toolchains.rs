@@ -64,7 +64,8 @@ done
             wrapper.parent().ok_or("wrapper parent")?.to_path_buf(),
             root.join("commands"),
         ])?;
-        let output = Command::new(wrapper)
+        let mut command = Command::new(wrapper);
+        command
             .arg("switch")
             .current_dir(root.join("project"))
             .env_remove("RUSTUP_TOOLCHAIN")
@@ -88,8 +89,10 @@ done
             .env(
                 "CARGO_REGISTRIES_CRATES_IO_INDEX",
                 format!("sparse+{}/index/", hang_up()),
-            )
-            .output()?;
+            );
+        velnor_test_support::isolate_mise(&mut command, root);
+        let output = command.output()?;
+        velnor_test_support::assert_no_temporary_mise_links();
         assert!(output.status.success(), "{output:?}");
         Ok(())
     })

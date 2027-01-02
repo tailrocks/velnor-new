@@ -6,6 +6,7 @@ use std::path::Path;
 use std::process::Command;
 
 use crate::io::{Repo, hang_up};
+use velnor_test_support::isolate_mise;
 
 mod cargo_directory;
 mod fetch_config;
@@ -85,7 +86,8 @@ fn nested_cargo_uses_saved_executable_when_relative_path_is_unavailable() -> Tes
             Path::new("../native"),
             wrapper.parent().ok_or("wrapper parent")?,
         ];
-        let output = Command::new(wrapper)
+        let mut command = Command::new(wrapper);
+        command
             .args(["build", "--manifest-path"])
             .arg(root.join("outer/Cargo.toml"))
             .current_dir(root.join("outer"))
@@ -110,8 +112,10 @@ fn nested_cargo_uses_saved_executable_when_relative_path_is_unavailable() -> Tes
             .env(
                 "CARGO_REGISTRIES_CRATES_IO_INDEX",
                 format!("sparse+{}/index/", hang_up()),
-            )
-            .output()?;
+            );
+        isolate_mise(&mut command, root);
+        let output = command.output()?;
+        velnor_test_support::assert_no_temporary_mise_links();
         assert!(output.status.success(), "{output:?}");
         Ok(())
     })
@@ -145,6 +149,7 @@ fn direct_fetches_using(repo: &Repo, wrapper: &Path, config: &Path, proxy: &str)
             command.env("VELNOR_CARGO_REAL", "/usr/bin/false");
             command.arg(format!("+{}", active_toolchain()?));
         }
+        isolate_mise(&mut command, root);
         let output = command
             .args(["fetch", "--manifest-path"])
             .arg(root.join(&project).join("Cargo.toml"))
@@ -162,6 +167,7 @@ fn direct_fetches_using(repo: &Repo, wrapper: &Path, config: &Path, proxy: &str)
                 format!("sparse+{}/index/", hang_up()),
             )
             .output()?;
+        velnor_test_support::assert_no_temporary_mise_links();
         assert!(output.status.success(), "{output:?}");
         assert!(
             root.join(format!("different-home-{index}/registry/src"))
@@ -264,6 +270,7 @@ fn child_fetches_with_path(
             .env("MIRROR_EXPECTED_NO_TOOLCHAIN", "1")
             .env("MIRROR_EXPLICIT_TOOLCHAIN", &native_toolchain);
     }
+    isolate_mise(&mut command, root);
     let output = command
         .args(["build", "--manifest-path"])
         .current_dir(root.join("outer"))
@@ -290,6 +297,7 @@ fn child_fetches_with_path(
             format!("sparse+{}/index/", hang_up()),
         )
         .output()?;
+    velnor_test_support::assert_no_temporary_mise_links();
     assert!(output.status.success(), "{output:?}");
     Ok(())
 }

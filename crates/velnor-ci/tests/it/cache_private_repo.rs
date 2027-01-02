@@ -236,7 +236,6 @@ pub(crate) fn decide_without_home(
 ) -> (Output, String) {
     decide_env(repo, verdict, cargo_home, false)
 }
-
 fn decide_env(
     repo: &Checkout,
     verdict: Option<&str>,
@@ -265,7 +264,9 @@ fn decide_env(
     if let Some(cargo_home) = cargo_home {
         command.env("CARGO_HOME", repo.root().join(cargo_home));
     }
+    velnor_test_support::isolate_mise(&mut command, repo.root());
     let output = command.output().unwrap_or_else(|e| unreachable!("{e}"));
+    velnor_test_support::assert_no_temporary_mise_links();
     (output, fs::read_to_string(&outputs).unwrap_or_default())
 }
 

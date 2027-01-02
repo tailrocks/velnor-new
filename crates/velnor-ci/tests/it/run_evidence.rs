@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::process::Command;
 use velnor_ci::telemetry::Invocation;
+use velnor_test_support::{assert_no_temporary_mise_links, isolate_mise};
 
 #[test]
 fn toolchain_identity_uses_only_the_first_argument_and_preserves_config_values() {
@@ -27,15 +28,16 @@ fn toolchain_identity_uses_only_the_first_argument_and_preserves_config_values()
     ] {
         let program = crate::run_capture::fixture(&temp, true, false).expect("fixture");
         fs::write(&program, "#!/bin/sh\ncat events\n").expect("program");
-        let output = Command::new(env!("CARGO_BIN_EXE_velnor-ci"))
+        let mut command = Command::new(env!("CARGO_BIN_EXE_velnor-ci"));
+        command
             .args(["run", "--"])
             .arg(&program)
             .args(&args)
             .current_dir(temp.path())
             .env("RUNNER_TEMP", temp.path())
-            .env("CARGO_HOME", temp.join("cargo-home"))
-            .output()
-            .expect("capture");
+            .env("CARGO_HOME", temp.join("cargo-home"));
+        let output = isolate_mise(&mut command, &temp).output().expect("capture");
+        assert_no_temporary_mise_links();
         assert!(output.status.success(), "{output:?}");
         let text = fs::read_to_string(temp.join("velnor-invocations.jsonl")).expect("record");
         let invocation: Invocation = serde_json::from_str(text.trim()).expect("invocation");

@@ -69,11 +69,14 @@ pub(super) fn layout_binary_fixture(binaries: &[(&str, &str)]) -> Repo {
 }
 
 fn finish(repo: Repo, package_name: &str) -> Repo {
-    let output = Command::new(super::toolchain_binary("cargo"))
+    let mut command = Command::new(super::toolchain_binary("cargo"));
+    command
         .args(["generate-lockfile", "--offline"])
         .current_dir(repo.root())
         .env("CARGO_HOME", repo.root().join("cargo-home"))
-        .env_remove("CARGO_TARGET_DIR")
+        .env_remove("CARGO_TARGET_DIR");
+    velnor_test_support::isolate_mise(&mut command, repo.root());
+    let output = command
         .output()
         .unwrap_or_else(|error| unreachable!("{error}"));
     super::success(&output);
@@ -186,6 +189,7 @@ fn cargo_command_for_with_auto_install(
         .env("RUSTUP_AUTO_INSTALL", auto_install)
         .env("RUSTC", rustc);
     job_environment(&mut process);
+    velnor_test_support::isolate_mise(&mut process, repo.root());
     if named_check {
         process.env("CARGO_TARGET_DIR", target);
     }
@@ -288,6 +292,7 @@ pub(super) fn clippy_workspace(repo: &Repo, manifest: Option<&str>) {
         .env("CARGO_NET_OFFLINE", "true")
         .env("RUSTC", rustc);
     job_environment(&mut process);
+    velnor_test_support::isolate_mise(&mut process, repo.root());
     for key in ["RUSTUP_HOME", "RUSTUP_TOOLCHAIN"] {
         if let Some(value) = std::env::var_os(key) {
             process.env(key, value);
@@ -296,6 +301,7 @@ pub(super) fn clippy_workspace(repo: &Repo, manifest: Option<&str>) {
     let output = process
         .output()
         .unwrap_or_else(|error| unreachable!("{error}"));
+    velnor_test_support::assert_no_temporary_mise_links();
     assert!(
         output.status.success(),
         "Clippy command failed with exit code {:?}: {}",

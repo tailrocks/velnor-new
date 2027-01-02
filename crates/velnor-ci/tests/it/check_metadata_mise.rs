@@ -79,6 +79,7 @@ impl MiseShimEnv {
     pub(crate) fn command(&self, checkout_path: &Path) -> Command {
         let base = self.root.path();
         let mut command = Command::new(env!("CARGO_BIN_EXE_velnor-ci"));
+        velnor_test_support::clear_mise_activation(&mut command);
         command
             .arg("check-metadata")
             .current_dir(checkout_path)
@@ -111,7 +112,6 @@ impl MiseShimEnv {
             "VELNOR_CARGO_REAL",
             "VELNOR_CARGO_SHIM_MODE",
             "MBX_CARGO_SHIM_MODE",
-            "__MISE_ACTIVE_WRAPPERS",
             "VELNOR_CARGO_CONFIG",
             "VELNOR_CARGO_WRAPPER",
             "VELNOR_CARGO_MBX",

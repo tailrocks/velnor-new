@@ -163,6 +163,7 @@ fn check_metadata_under_mise_shim_supports_toolchain_channel_and_fails_on_drift_
             "{name}: drift passed"
         );
     }
+    velnor_test_support::assert_no_temporary_mise_links();
     Ok(())
 }
 
@@ -263,5 +264,6 @@ fn check_metadata_ignores_non_absolute_path_and_home_entries() -> TestResult {
         "CARGO_HOME relative trap executed"
     );
     assert!(!trap_home_cargo.exists(), "HOME relative trap executed");
+    velnor_test_support::assert_no_temporary_mise_links();
     Ok(())
 }

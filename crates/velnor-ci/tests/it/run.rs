@@ -4,7 +4,9 @@
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
-use velnor_test_support::{real_cargo, real_cargo_str};
+use velnor_test_support::{
+    assert_no_temporary_mise_links, isolate_mise, real_cargo, real_cargo_str,
+};
 
 pub(crate) fn scratch(name: &str) -> velnor_test_support::ScratchDir {
     let dir = crate::scratch_path("velnor-ci-run", name);
@@ -43,20 +45,25 @@ pub(crate) fn run(temp: &Path, command: &[&str]) -> Output {
         .unwrap_or_else(|e| unreachable!("{e}"))
 }
 
-fn run_with_grace(temp: &Path, millis: &str, command: &[&str]) -> Output {
+fn run_with_grace(temp: &Path, millis: &str, command: &[&str]) -> (Output, std::time::SystemTime) {
     // The witnesses scan CARGO_HOME after the command exits; an empty one keeps
     // that scan of the developer's cache out of the timing.
     let cargo_home = temp.join("cargo-home");
     fs::create_dir_all(&cargo_home).unwrap_or_else(|e| unreachable!("{e}"));
-    Command::new(env!("CARGO_BIN_EXE_velnor-ci"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_velnor-ci"));
+    child
         .arg("run")
         .arg("--")
         .args(command)
         .env("RUNNER_TEMP", temp)
         .env("CARGO_HOME", cargo_home)
-        .env("VELNOR_CI_RUN_PUMP_GRACE_MS", millis)
+        .env("VELNOR_CI_RUN_PUMP_GRACE_MS", millis);
+    let output = isolate_mise(&mut child, temp)
         .output()
-        .unwrap_or_else(|e| unreachable!("{e}"))
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    let returned = std::time::SystemTime::now();
+    assert_no_temporary_mise_links();
+    (output, returned)
 }
 
 fn log(temp: &Path) -> String {
@@ -256,8 +263,7 @@ fn run_returns_when_the_command_exits_although_a_background_process_keeps_its_pi
         "sleep 30 & echo started; touch '{}'; exit 4",
         exited.display()
     );
-    let output = run_with_grace(&temp, "200", &["sh", "-c", &script]);
-    let returned = std::time::SystemTime::now();
+    let (output, returned) = run_with_grace(&temp, "200", &["sh", "-c", &script]);
     let exited_at = fs::metadata(&exited)
         .and_then(|meta| meta.modified())
         .unwrap_or_else(|e| unreachable!("{e}"));
@@ -292,7 +298,8 @@ fn run_waits_for_all_open_pipes_within_one_shared_grace_period() {
     );
     let stdout = fs::File::create(temp.join("stdout")).unwrap_or_else(|e| unreachable!("{e}"));
     let stderr = fs::File::create(temp.join("stderr")).unwrap_or_else(|e| unreachable!("{e}"));
-    let status = Command::new(env!("CARGO_BIN_EXE_velnor-ci"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_velnor-ci"));
+    command
         .arg("run")
         .arg("--")
         .args(["sh", "-c", &script])
@@ -302,10 +309,12 @@ fn run_waits_for_all_open_pipes_within_one_shared_grace_period() {
         .env("CARGO_HOME", temp.join("cargo-home"))
         .env("VELNOR_CI_RUN_PUMP_GRACE_MS", GRACE.as_millis().to_string())
         .stdout(stdout)
-        .stderr(stderr)
+        .stderr(stderr);
+    let status = isolate_mise(&mut command, &temp)
         .status()
         .unwrap_or_else(|e| unreachable!("{e}"));
     let returned = std::time::SystemTime::now();
+    assert_no_temporary_mise_links();
     assert_eq!(status.code(), Some(5), "{status:?}");
     let exited_at = fs::metadata(&exited)
         .and_then(|meta| meta.modified())

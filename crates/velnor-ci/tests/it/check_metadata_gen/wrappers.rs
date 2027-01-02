@@ -75,6 +75,7 @@ fn check_mirror_and_mbx_wrappers(channel: &str) -> TestResult {
         assert!(!mbx_trap.exists(), "{name}: mbx-target trap ran");
         assert!(!mbx_sym_trap.exists(), "{name}: mbx-2.0.1 symlink trap ran");
     }
+    velnor_test_support::assert_no_temporary_mise_links();
     Ok(())
 }
 
@@ -113,6 +114,7 @@ fn check_mise_front_copy(channel: &str) -> TestResult {
         !fb_out.status.success() && stderr.contains("mise"),
         "unexpected fallback output: {stderr}"
     );
+    velnor_test_support::assert_no_temporary_mise_links();
     Ok(())
 }
 
@@ -190,6 +192,7 @@ fn check_mise_homes(channel: &str) -> TestResult {
         "valid RUSTUP_HOME overridden: {}",
         String::from_utf8_lossy(&prec_out.stderr)
     );
+    velnor_test_support::assert_no_temporary_mise_links();
     Ok(())
 }
 

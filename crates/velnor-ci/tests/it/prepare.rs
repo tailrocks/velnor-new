@@ -245,6 +245,7 @@ pub(crate) fn prepare_in(dir: &Path, setup: &Setup) -> Run {
         command.env(name, value);
     }
     let output = command.output().unwrap_or_else(|e| unreachable!("{e}"));
+    velnor_test_support::assert_no_temporary_mise_links();
     let read = |file: &Path| fs::read_to_string(file).unwrap_or_default();
     Run {
         bin,
