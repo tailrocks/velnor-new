@@ -279,7 +279,8 @@ impl Audit<'_> {
                     });
                 }
             }
-            let restored_stale = matches!(gap, Some(RunGap::Stale { .. }))
+            let restored_untouched = !current
+                && matches!(gap, Some(RunGap::Stale { .. } | RunGap::Older))
                 && self.excused(
                     Restored {
                         indices: std::slice::from_ref(&index),
@@ -287,7 +288,7 @@ impl Audit<'_> {
                     },
                     &text,
                 );
-            if current || restored_stale {
+            if current || restored_untouched {
                 self.present
                     .insert((index, configuration.to_owned(), hash.to_owned()));
             } else if let Some(gap) = gap {
