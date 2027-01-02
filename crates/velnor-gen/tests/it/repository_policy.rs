@@ -265,29 +265,35 @@ fn mise_env_overrides_are_checked() -> TestResult {
 }
 
 #[test]
-fn hk_pkl_gitleaks_needs_ignore_allow() -> TestResult {
-    let root = scratch("hk");
-    let mut repo = RepoView::default();
-    repo.tracked_paths.insert(RepoPath::new("hk.pkl")?);
-    for text in [
-        "gitleaks git . --config .gitleaks.toml",
-        "gitleaks git . --diff HEAD~1 --ignore-gitleaks-allow",
-        "gitleaks version && gitleaks git .",
-        "gitleaks git . --ignore-gitleaks-allow=false",
+fn cargo_config_accepts_comments_and_paths_and_refuses_real_wrappers() -> TestResult {
+    accepted(&[(
+        ".cargo/config.toml",
+        "# sccache is not used here\n[build]\ntarget-dir = \"/tmp/sccache-project/target\"\n",
+    )])?;
+    accepted(&[(
+        ".cargo/config.toml",
+        "[target.x86_64-unknown-linux-gnu]\nlinker = \"clang\"\n",
+    )])?;
+    for config in [
+        "[target.x86_64-unknown-linux-gnu]\nrustc-wrapper = \"sccache\"\n",
+        "[target.x86_64-unknown-linux-gnu]\nlinker = \"/usr/bin/sccache\"\n",
+        "[env]\nCARGO_BUILD_RUSTC_WRAPPER = \"sccache\"\n",
+        "[env]\nRUSTC_WORKSPACE_WRAPPER = { value = \"/usr/bin/sccache\", relative = false }\n",
     ] {
-        fs::write(root.path().join("hk.pkl"), text)?;
-        assert!(
-            refused_in(root.path(), &repo)?.contains("gitleaks"),
-            "{text}"
-        );
+        let error = refused(&[(".cargo/config.toml", config)])?;
+        assert!(error.contains("sccache"), "{config}: {error}");
     }
-    fs::write(
-        root.path().join("hk.pkl"),
-        "gitleaks git . --ignore-gitleaks-allow --config .gitleaks.toml",
-    )?;
-    if let Err(error) = verdict(root.path(), &repo) {
-        return Err(error.into());
-    }
+    let broken = "[build\nrustc-wrapper = \"sccache\"\n";
+    assert!(refused(&[(".cargo/config.toml", broken)])?.contains("sccache"));
+    Ok(())
+}
+
+#[test]
+fn reusable_workflow_caller_jobs_are_exempt_from_job_timeouts() -> TestResult {
+    let caller = "jobs:\n  call:\n    uses: ./.github/workflows/leaf.yml\n    with:\n      x: 1\n";
+    accepted(&[(".github/workflows/ci.yml", caller)])?;
+    let leaf = "jobs:\n  leaf:\n    steps:\n      - run: echo ok\n";
+    assert!(refused(&[(".github/workflows/leaf.yml", leaf)])?.contains("timeout-minutes"));
     Ok(())
 }
 
@@ -315,3 +321,6 @@ fn prettier_package_dependency_is_refused() -> TestResult {
     }
     Ok(())
 }
+
+mod gitleaks;
+mod samples;

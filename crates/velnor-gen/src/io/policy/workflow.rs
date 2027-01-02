@@ -4,8 +4,8 @@
 use serde_json::Value;
 use velnor_model::RepoPath;
 use velnor_render::{
-    argv_sets_sccache, gitleaks_unhardened, mentions_prettier, merge_env, oxc_threads_over_cap,
-    runs_oxc, shell_commands,
+    argv_sets_sccache, gitleaks_argv_unhardened, gitleaks_unhardened, mentions_prettier, merge_env,
+    oxc_threads_over_cap, runs_oxc, shell_commands,
 };
 
 use super::{Error, check_env_entries, check_oxc_env, refuse};
@@ -29,6 +29,10 @@ fn env_entries(env: Option<&Value>) -> Vec<(String, String)> {
         .iter()
         .filter_map(|(key, value)| value_text(value).map(|text| (key.clone(), text)))
         .collect()
+}
+
+fn is_caller_job(job: &Value) -> bool {
+    job.get("uses").and_then(Value::as_str).is_some()
 }
 
 fn check_timeout(path: &RepoPath, job_id: &str, job: &Value) -> Result<(), Error> {
@@ -103,7 +107,7 @@ fn check_step(
                 "{context} runs prettier; the formatter is oxfmt"
             )));
         }
-        if gitleaks_unhardened(&line) {
+        if gitleaks_argv_unhardened(&command.argv) {
             return Err(refuse(format!(
                 "{context} runs gitleaks without --ignore-gitleaks-allow or as a diff-only scan"
             )));
@@ -133,7 +137,9 @@ pub(super) fn check_workflow(path: &RepoPath, content: &str, threads: u16) -> Re
         return Ok(());
     };
     for (job_id, job) in jobs {
-        check_timeout(path, job_id, job)?;
+        if !is_caller_job(job) {
+            check_timeout(path, job_id, job)?;
+        }
         let job_env = env_entries(job.get("env"));
         check_env_entries(&format!("{path} job {job_id} env"), &job_env, threads)?;
         let base = merge_env(&workflow_env, &job_env);

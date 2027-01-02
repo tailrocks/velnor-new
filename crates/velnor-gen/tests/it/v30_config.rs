@@ -226,6 +226,26 @@ fn mbx_jobs_export_the_v30_scheduler_and_prefetch_step() -> TestResult {
 }
 
 #[test]
+fn oxlint_mise_task_gets_soundness_env_below_the_v30_helper_gate() -> TestResult {
+    let mut repo =
+        crate::lint_lane::repo("[[lint]]\njob = 'own'\nkind = 'mise-task'\ntask = 'oxlint'\n")?;
+    let mise = RepoPath::new("mise.toml")?;
+    let text = String::from_utf8(repo.files.remove(&mise).ok_or("no mise.toml")?)?;
+    repo.files.insert(
+        mise,
+        format!("{text}\n[tasks.oxlint]\nrun = \"oxlint .\"\n").into_bytes(),
+    );
+    crate::pipeline::pin_helper(&mut repo, "0.1.131")?;
+    let text = workflow(&repo)?;
+    let yaml = document(&text)?;
+    let env = &yaml["jobs"]["lint-oxlint"]["env"];
+    assert_eq!(env["TSRS_FAST"], "0");
+    assert_eq!(env["OXLINT_THREADS"], "4");
+    assert_eq!(env["RAYON_NUM_THREADS"], "4");
+    Ok(())
+}
+
+#[test]
 fn self_hosted_mbx_jobs_default_to_rust_lld() -> TestResult {
     let repo = config("runner = \"ubuntu-26.04-scale-set\"\nos = \"linux\"\nself_hosted_only = true\nmbx = \"required\"\nmbx_remote = \"github-actions\"\n")?;
     let text = workflow(&repo)?;

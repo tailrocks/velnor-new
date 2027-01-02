@@ -4,7 +4,8 @@
 mod checks;
 
 pub use checks::{
-    gitleaks_unhardened, mentions_prettier, mentions_word, oxc_threads_over_cap, runs_oxc,
+    gitleaks_argv_unhardened, gitleaks_unhardened, mentions_prettier, mentions_word,
+    oxc_threads_over_cap, runs_oxc,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]

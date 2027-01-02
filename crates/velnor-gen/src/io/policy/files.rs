@@ -5,9 +5,46 @@ use std::collections::BTreeSet;
 
 use serde_json::Value;
 use velnor_model::{RepoPath, RepoView, RustCiConfig};
-use velnor_render::{gitleaks_unhardened, is_sccache_program, mentions_word, truthy_value};
+use velnor_render::{
+    gitleaks_unhardened, is_rustc_wrapper_key, is_sccache_program, mentions_word, truthy_value,
+};
 
 use super::{Error, MISE_TOOL_MBX, MISE_TOOLS, check_env_entries, is_mise_config, refuse, text};
+
+const CARGO_WRAPPER_KEYS: &[&str] = &["rustc-wrapper", "rustc-workspace-wrapper", "linker"];
+
+fn cargo_wrapper_entries(table: &toml::Table) -> Vec<(String, String)> {
+    let mut entries = Vec::new();
+    if let Some(build) = table.get("build").and_then(toml::Value::as_table) {
+        for key in CARGO_WRAPPER_KEYS {
+            if let Some(value) = build.get(*key).and_then(toml::Value::as_str) {
+                entries.push((format!("build.{key}"), value.to_owned()));
+            }
+        }
+    }
+    if let Some(targets) = table.get("target").and_then(toml::Value::as_table) {
+        for (triple, value) in targets {
+            let Some(target) = value.as_table() else {
+                continue;
+            };
+            for key in CARGO_WRAPPER_KEYS {
+                if let Some(value) = target.get(*key).and_then(toml::Value::as_str) {
+                    entries.push((format!("target.{triple}.{key}"), value.to_owned()));
+                }
+            }
+        }
+    }
+    if let Some(env) = table.get("env").and_then(toml::Value::as_table) {
+        for (key, value) in env {
+            if is_rustc_wrapper_key(key)
+                && let Some(text) = toml_env_value(value)
+            {
+                entries.push((format!("env.{key}"), text));
+            }
+        }
+    }
+    entries
+}
 
 pub(super) fn check_cargo_config(path: &RepoPath, content: &str) -> Result<(), Error> {
     let Ok(table) = toml::from_str::<toml::Table>(content) else {
@@ -18,46 +55,14 @@ pub(super) fn check_cargo_config(path: &RepoPath, content: &str) -> Result<(), E
         }
         return Ok(());
     };
-    let wrapper = |key: &str| -> Option<String> {
-        let from_build = table
-            .get("build")
-            .and_then(toml::Value::as_table)
-            .and_then(|build| build.get(key))
-            .and_then(toml::Value::as_str)
-            .map(str::to_owned);
-        let from_env = table
-            .get("env")
-            .and_then(toml::Value::as_table)
-            .and_then(|env| env.get(&env_key(key)))
-            .and_then(|entry| match entry {
-                toml::Value::String(value) => Some(value.clone()),
-                toml::Value::Table(table) => table
-                    .get("value")
-                    .and_then(toml::Value::as_str)
-                    .map(str::to_owned),
-                _ => None,
-            });
-        from_build.or(from_env)
-    };
-    for key in ["rustc-wrapper", "rustc-workspace-wrapper"] {
-        if let Some(value) = wrapper(key)
-            && is_sccache_program(&value)
-        {
+    for (key, value) in cargo_wrapper_entries(&table) {
+        if is_sccache_program(&value) {
             return Err(refuse(format!(
                 "{path} sets `{key} = {value:?}`; RUSTC_WRAPPER=sccache is forbidden because mbx defers to an external wrapper and bypasses its cache"
             )));
         }
     }
-    if content.to_ascii_lowercase().contains("sccache") {
-        return Err(refuse(format!(
-            "{path} names sccache; RUSTC_WRAPPER=sccache is forbidden because mbx defers to an external wrapper and bypasses its cache"
-        )));
-    }
     Ok(())
-}
-
-fn env_key(key: &str) -> String {
-    key.replace('-', "_").to_ascii_uppercase()
 }
 
 fn toml_env_value(value: &toml::Value) -> Option<String> {
@@ -159,18 +164,90 @@ fn line_sets_truthy(line: &str, key: &str) -> bool {
     truthy_value(value)
 }
 
+fn pkl_string_literals(content: &str) -> Vec<(usize, String)> {
+    let characters: Vec<char> = content.chars().collect();
+    let mut literals = Vec::new();
+    let mut index = 0;
+    let mut line = 1;
+    while index < characters.len() {
+        let character = characters[index];
+        if character == '/' && characters.get(index + 1) == Some(&'/') {
+            while index < characters.len() && characters[index] != '\n' {
+                index += 1;
+            }
+            continue;
+        }
+        if character == '/' && characters.get(index + 1) == Some(&'*') {
+            index += 2;
+            while index < characters.len() {
+                if characters[index] == '*' && characters.get(index + 1) == Some(&'/') {
+                    index += 2;
+                    break;
+                }
+                if characters[index] == '\n' {
+                    line += 1;
+                }
+                index += 1;
+            }
+            continue;
+        }
+        if character != '"' {
+            if character == '\n' {
+                line += 1;
+            }
+            index += 1;
+            continue;
+        }
+        let start_line = line;
+        let triple =
+            characters.get(index + 1) == Some(&'"') && characters.get(index + 2) == Some(&'"');
+        index += if triple { 3 } else { 1 };
+        let mut value = String::new();
+        while index < characters.len() {
+            let current = characters[index];
+            let closes = if triple {
+                characters.get(index + 1) == Some(&'"') && characters.get(index + 2) == Some(&'"')
+            } else {
+                current == '"'
+            };
+            if closes {
+                index += if triple { 3 } else { 1 };
+                break;
+            }
+            if current == '\\' {
+                match characters.get(index + 1) {
+                    Some('n') => value.push('\n'),
+                    Some('t') => value.push('\t'),
+                    Some('r') => value.push('\r'),
+                    Some('"') => value.push('"'),
+                    Some('\\') => value.push('\\'),
+                    Some('\n') => line += 1,
+                    Some(other) => {
+                        value.push('\\');
+                        value.push(*other);
+                    }
+                    None => {}
+                }
+                index += 2;
+                continue;
+            }
+            if current == '\n' {
+                line += 1;
+            }
+            value.push(current);
+            index += 1;
+        }
+        literals.push((start_line, value));
+    }
+    literals
+}
+
 pub(super) fn check_hk_pkl(content: &str) -> Result<(), Error> {
-    for (number, line) in content.lines().enumerate() {
+    for line in content.lines() {
         if mentions_word(line, "prettier") {
             return Err(refuse(
                 "hk.pkl runs prettier; the formatter is oxfmt".to_owned(),
             ));
-        }
-        if gitleaks_unhardened(line) {
-            return Err(refuse(format!(
-                "hk.pkl:{} runs gitleaks without --ignore-gitleaks-allow or as a diff-only scan",
-                number + 1
-            )));
         }
         if (line.contains("TSRS_FAST") || line.contains("OXLINT_TSRS_FAST"))
             && (line_sets_truthy(line, "TSRS_FAST") || line_sets_truthy(line, "OXLINT_TSRS_FAST"))
@@ -179,6 +256,13 @@ pub(super) fn check_hk_pkl(content: &str) -> Result<(), Error> {
                 "hk.pkl sets TSRS_FAST=1; TSRS_FAST=1 is refused on CI gates (oxc-project/tsrs#1481)"
                     .to_owned(),
             ));
+        }
+    }
+    for (number, value) in pkl_string_literals(content) {
+        if gitleaks_unhardened(&value) {
+            return Err(refuse(format!(
+                "hk.pkl:{number} runs gitleaks without --ignore-gitleaks-allow or as a diff-only scan"
+            )));
         }
     }
     Ok(())

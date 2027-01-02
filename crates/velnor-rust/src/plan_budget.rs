@@ -187,18 +187,14 @@ pub(crate) fn workflow(facts: &RepoFacts, jobs: Vec<Job>) -> WorkflowPlan {
             && facts.config.mbx.routed()
             && facts.config.mbx_remote != velnor_model::MbxRemote::Off,
         mbx_scheduler: v30 && facts.config.mbx_scheduler,
-        bun_env: if v30 {
-            facts
-                .config
-                .bun
-                .ci_env()
-                .into_iter()
-                .map(|(key, value)| (key.to_owned(), value))
-                .collect()
-        } else {
-            Vec::new()
-        },
-        bun_test_parallel: facts.config.bun.test_parallel,
+        bun_env: facts
+            .config
+            .bun
+            .ci_env()
+            .into_iter()
+            .map(|(key, value)| (key.to_owned(), value))
+            .collect(),
+        bun_test_parallel: v30.then_some(facts.config.bun.test_parallel),
         jobs,
     }
 }

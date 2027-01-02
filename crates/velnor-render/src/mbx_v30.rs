@@ -102,16 +102,19 @@ fn mentions_bun(command: &str) -> bool {
         .split(|character: char| {
             !(character.is_ascii_alphanumeric() || matches!(character, '_' | '-' | '/'))
         })
-        .any(|token| token == "bun" || token.ends_with("/bun"))
+        .any(|token| {
+            token.eq_ignore_ascii_case("bun") || token.to_ascii_lowercase().ends_with("/bun")
+        })
 }
 
 pub(crate) fn bun_env(steps: &[RenderedStep], plan: &WorkflowPlan) -> Vec<(String, Value)> {
     let runs_bun = steps.iter().any(|step| {
-        step.run.as_deref().is_some_and(|run| {
-            runs_oxc(run) || mentions_bun(run) || step.name.to_ascii_lowercase().contains("bun")
-        })
+        step.run
+            .as_deref()
+            .is_some_and(|run| runs_oxc(run) || mentions_bun(run))
+            || mentions_bun(&step.name)
     });
-    if !runs_bun {
+    if !runs_bun || plan.bun_env.is_empty() {
         return Vec::new();
     }
     plan.bun_env
@@ -134,13 +137,13 @@ pub(crate) fn with_mbx_exec(run: &str, job: &Job) -> String {
 }
 
 pub(crate) fn with_bun_caps(run: &str, plan: &WorkflowPlan) -> String {
-    if plan.bun_env.is_empty() || run.contains("--max-concurrency") {
+    let Some(parallel) = plan.bun_test_parallel else {
+        return run.to_owned();
+    };
+    if run.contains("--max-concurrency") {
         return run.to_owned();
     }
-    let caps = format!(
-        " --parallel={0} --max-concurrency={0}",
-        plan.bun_test_parallel
-    );
+    let caps = format!(" --parallel={parallel} --max-concurrency={parallel}");
     let mut insertions = Vec::new();
     for segment in shell_spans(run) {
         let Some(position) = segment.iter().position(|(token, _, _)| {

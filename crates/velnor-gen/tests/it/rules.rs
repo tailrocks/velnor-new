@@ -89,7 +89,7 @@ pub(crate) fn plan(kinds: Vec<StepKind>) -> Result<WorkflowPlan, Box<dyn Error>>
         mbx_prefetch: false,
         mbx_scheduler: false,
         bun_env: Vec::new(),
-        bun_test_parallel: 4,
+        bun_test_parallel: Some(4),
         jobs: vec![Job {
             id: JobId::new("format")?,
             name: None,

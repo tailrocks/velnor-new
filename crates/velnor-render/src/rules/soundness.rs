@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use crate::command::{
-    argv_sets_sccache, env_get, env_sets_sccache, gitleaks_unhardened, mentions_prettier,
+    argv_sets_sccache, env_get, env_sets_sccache, gitleaks_argv_unhardened, mentions_prettier,
     merge_env, oxc_threads_over_cap, runs_oxc, shell_commands, truthy_value,
 };
 use crate::rules::{RenderedJob, Rule, RuleViolation, Value};
@@ -93,6 +93,9 @@ pub(super) fn soundness_violations(
             if mentions_prettier(&line) {
                 prettier = true;
             }
+            if gitleaks_argv_unhardened(&command.argv) {
+                gitleaks = true;
+            }
             if job_runs_oxc && runs_oxc(&line) {
                 let effective = merge_env(&base, &inline);
                 for (key, wanted) in &expected {
@@ -122,9 +125,6 @@ pub(super) fn soundness_violations(
         }
         if prettier {
             push(index, Rule::PrettierFormatter);
-        }
-        if gitleaks_unhardened(run) {
-            gitleaks = true;
         }
         if gitleaks {
             push(index, Rule::GitleaksWithoutIgnoreAllow);
@@ -248,6 +248,22 @@ mod soundness_tests {
                 "gitleaks detect --diff HEAD~1 --ignore-gitleaks-allow"
             )),
             vec![Rule::GitleaksWithoutIgnoreAllow]
+        );
+        assert_eq!(
+            rules_of(job("j", vec![], "mise exec -- gitleaks git .")),
+            vec![Rule::GitleaksWithoutIgnoreAllow]
+        );
+        assert_eq!(
+            rules_of(job("j", vec![], "bash -c 'gitleaks git .'")),
+            vec![Rule::GitleaksWithoutIgnoreAllow]
+        );
+        assert_eq!(
+            rules_of(job(
+                "j",
+                vec![],
+                "sudo gitleaks git . --ignore-gitleaks-allow"
+            )),
+            Vec::new()
         );
     }
 

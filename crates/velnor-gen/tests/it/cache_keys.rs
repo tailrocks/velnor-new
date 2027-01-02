@@ -255,7 +255,7 @@ fn a_save_step_renders_the_same_key_without_fallbacks() -> TestResult {
         mbx_prefetch: false,
         mbx_scheduler: false,
         bun_env: Vec::new(),
-        bun_test_parallel: 4,
+        bun_test_parallel: Some(4),
         jobs: vec![Job {
             id: JobId::new("rust")?,
             name: None,

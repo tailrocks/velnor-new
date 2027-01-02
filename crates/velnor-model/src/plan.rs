@@ -59,7 +59,7 @@ pub struct WorkflowPlan {
     pub mbx_prefetch: bool,
     pub mbx_scheduler: bool,
     pub bun_env: Vec<(String, String)>,
-    pub bun_test_parallel: u16,
+    pub bun_test_parallel: Option<u16>,
     pub jobs: Vec<Job>,
 }
 

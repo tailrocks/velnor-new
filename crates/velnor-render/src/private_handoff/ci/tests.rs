@@ -65,7 +65,7 @@ fn workflow(jobs: Vec<Job>) -> WorkflowPlan {
         mbx_prefetch: false,
         mbx_scheduler: false,
         bun_env: Vec::new(),
-        bun_test_parallel: 4,
+        bun_test_parallel: Some(4),
         jobs,
     }
 }

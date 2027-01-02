@@ -69,78 +69,175 @@ pub fn oxc_threads_over_cap(command: &str, cap: u16) -> Option<u64> {
     None
 }
 
-const GITLEAKS_SCAN_COMMANDS: &[&str] = &["git", "dir", "detect", "protect", "stdin"];
+const GITLEAKS_SCAN_COMMANDS: &[&str] = &[
+    "git",
+    "dir",
+    "file",
+    "directory",
+    "detect",
+    "protect",
+    "stdin",
+];
 const GITLEAKS_VALUE_FLAGS: &[&str] = &[
     "--config",
     "-c",
     "--log-level",
+    "-l",
     "--log-opts",
     "--source",
+    "-s",
     "--report-format",
+    "-f",
     "--report-path",
+    "-r",
+    "--report-template",
     "--exit-code",
     "--baseline-path",
+    "-b",
     "--config-path",
+    "--gitleaks-ignore-path",
+    "-i",
+    "--ignore-file",
+    "--platform",
+    "--diagnostics",
+    "--diagnostics-dir",
+    "--enable-rule",
+    "--max-archive-depth",
+    "--max-decode-depth",
+    "--max-target-megabytes",
+    "--timeout",
 ];
 
 fn basename(token: &str) -> &str {
     token.rsplit('/').next().unwrap_or(token)
 }
 
-fn gitleaks_arguments(argv: &[String]) -> Option<&[String]> {
-    let (first, rest) = argv.split_first()?;
-    (basename(first) == "gitleaks").then_some(rest)
+fn is_gitleaks_program(token: &str) -> bool {
+    matches!(basename(token), "gitleaks" | "gitleaks.exe")
 }
 
-fn gitleaks_scan_arguments(arguments: &[String]) -> bool {
+fn gitleaks_positionals(arguments: &[String]) -> Vec<&str> {
+    let mut positionals = Vec::new();
     let mut index = 0;
     while index < arguments.len() {
         let arg = arguments[index].as_str();
         if arg == "--" {
-            let next = arguments.get(index + 1).map(String::as_str);
-            return next.is_some_and(|next| GITLEAKS_SCAN_COMMANDS.contains(&next));
+            positionals.extend(
+                arguments
+                    .get(index + 1..)
+                    .unwrap_or_default()
+                    .iter()
+                    .map(String::as_str),
+            );
+            break;
+        }
+        if GITLEAKS_VALUE_FLAGS.contains(&arg) {
+            index += 2;
+            continue;
+        }
+        if !arg.starts_with('-') {
+            positionals.push(arg);
+        }
+        index += 1;
+    }
+    positionals
+}
+
+fn gitleaks_flags(arguments: &[String]) -> Vec<&str> {
+    let mut flags = Vec::new();
+    let mut index = 0;
+    while index < arguments.len() {
+        let arg = arguments[index].as_str();
+        if arg == "--" {
+            break;
         }
         if GITLEAKS_VALUE_FLAGS.contains(&arg) {
             index += 2;
             continue;
         }
         if arg.starts_with('-') {
-            index += 1;
-            continue;
+            flags.push(arg);
         }
-        return GITLEAKS_SCAN_COMMANDS.contains(&arg);
+        index += 1;
     }
-    false
+    flags
 }
 
-fn gitleaks_ignore_allow(arguments: &[String]) -> bool {
-    arguments.iter().any(|arg| {
-        arg == "--ignore-gitleaks-allow"
-            || arg
-                .strip_prefix("--ignore-gitleaks-allow=")
-                .is_some_and(|value| {
-                    !matches!(value.to_ascii_lowercase().as_str(), "false" | "0" | "no")
-                })
+fn go_bool_true(value: &str) -> bool {
+    matches!(value, "1" | "t" | "T" | "true" | "TRUE" | "True")
+}
+
+fn gitleaks_ignore_allow(flags: &[&str]) -> bool {
+    let mut enabled = false;
+    for flag in flags {
+        if *flag == "--ignore-gitleaks-allow" {
+            enabled = true;
+        } else if let Some(value) = flag.strip_prefix("--ignore-gitleaks-allow=") {
+            enabled = go_bool_true(value);
+        }
+    }
+    enabled
+}
+
+fn gitleaks_diff_only(flags: &[&str]) -> bool {
+    flags.iter().any(|flag| {
+        matches!(*flag, "--diff" | "--staged" | "--pre-commit") || flag.starts_with("--diff=")
     })
 }
 
-fn gitleaks_diff_only(arguments: &[String]) -> bool {
-    arguments.iter().any(|arg| {
-        matches!(arg.as_str(), "--diff" | "--staged" | "--pre-commit") || arg.starts_with("--diff=")
-    })
-}
-
-fn gitleaks_segment_unhardened(argv: &[String]) -> bool {
-    let Some(arguments) = gitleaks_arguments(argv) else {
+fn gitleaks_arguments_unhardened(arguments: &[String]) -> bool {
+    let positionals = gitleaks_positionals(arguments);
+    if !positionals
+        .iter()
+        .any(|positional| GITLEAKS_SCAN_COMMANDS.contains(positional))
+    {
         return false;
-    };
-    gitleaks_scan_arguments(arguments)
-        && (!gitleaks_ignore_allow(arguments) || gitleaks_diff_only(arguments))
+    }
+    let flags = gitleaks_flags(arguments);
+    !gitleaks_ignore_allow(&flags) || gitleaks_diff_only(&flags)
+}
+
+fn mentions_gitleaks(token: &str) -> bool {
+    let is_name_char =
+        |character: char| character.is_ascii_alphanumeric() || matches!(character, '_' | '-' | '.');
+    token.match_indices("gitleaks").any(|(start, _)| {
+        let before = token[..start].chars().next_back();
+        let after = token[start + "gitleaks".len()..].chars().next();
+        !before.is_some_and(is_name_char) && !after.is_some_and(is_name_char)
+    })
+}
+
+fn gitleaks_nested_unhardened(token: &str) -> bool {
+    if !mentions_gitleaks(token) {
+        return false;
+    }
+    if token
+        .chars()
+        .any(|character| character.is_whitespace() || matches!(character, ';' | '|' | '&'))
+    {
+        gitleaks_unhardened(token)
+    } else {
+        true
+    }
+}
+
+#[must_use]
+pub fn gitleaks_argv_unhardened(argv: &[String]) -> bool {
+    if let Some(index) = argv.iter().position(|token| is_gitleaks_program(token)) {
+        if argv[..index]
+            .iter()
+            .any(|token| gitleaks_nested_unhardened(token))
+        {
+            return true;
+        }
+        return gitleaks_arguments_unhardened(&argv[index + 1..]);
+    }
+    argv.iter().any(|token| gitleaks_nested_unhardened(token))
 }
 
 #[must_use]
 pub fn gitleaks_unhardened(command: &str) -> bool {
     shell_commands(command)
         .iter()
-        .any(|segment| gitleaks_segment_unhardened(&segment.argv))
+        .any(|segment| gitleaks_argv_unhardened(&segment.argv))
 }
