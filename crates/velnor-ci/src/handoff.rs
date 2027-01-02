@@ -10,6 +10,8 @@ pub const KEY_WAIT_MINUTES: u32 = 15;
 pub const SEALED_FILE: &str = "sources.sealed";
 pub const SIGNATURE_FILE: &str = "sources.sig";
 pub const CARGO_TREES: [&str; 3] = ["git/db", "registry/index", "registry/cache"];
+pub const POLICY_TREE: &str = "policy";
+pub const STUB_BYTES: &[u8] = b"// target stub for cargo metadata\n";
 
 const BASE_DELAY_SECONDS: u64 = 5;
 const CEILING_SECONDS: u64 = 60;
@@ -269,6 +271,7 @@ pub enum EntryKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
     Cargo(Vec<String>),
+    Policy(Vec<String>),
     Asset(usize),
 }
 
@@ -295,7 +298,7 @@ impl fmt::Display for Refusal {
             ),
             Self::Outside(path) => write!(
                 f,
-                "{path:?}, outside git/db/, registry/index/, registry/cache/ and assets/<index>/"
+                "{path:?}, outside git/db/, registry/index/, registry/cache/, policy/ and assets/<index>/"
             ),
             Self::UnknownAsset(path) => write!(f, "{path:?}, which no --asset names"),
         }
@@ -327,6 +330,9 @@ pub fn classify(path: &[u8], kind: EntryKind, assets: &[&str]) -> Result<Target,
     }
     match (parts.as_slice(), kind) {
         (["git", "db", _, ..] | ["registry", "index" | "cache", _, ..], _) => Ok(Target::Cargo(
+            parts.iter().map(|part| (*part).to_owned()).collect(),
+        )),
+        (["policy", rest @ ..], _) if !rest.is_empty() => Ok(Target::Policy(
             parts.iter().map(|part| (*part).to_owned()).collect(),
         )),
         (["assets", index, name], EntryKind::File { .. }) => {

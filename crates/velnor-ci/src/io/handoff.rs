@@ -7,6 +7,7 @@ mod hold;
 mod install;
 mod keygen;
 mod open;
+mod reduced;
 mod seal;
 mod stage;
 mod upload;

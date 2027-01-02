@@ -5,7 +5,8 @@ use anyhow::Result;
 use futures_util::FutureExt;
 use serde_json::{Value, json};
 use velnor_runner::exec::{
-    AdapterRegistry, JobCancel, JobResult, StepAdapter, StepContext, StepFuture, StepResult,
+    ActionId, AdapterRegistry, BuiltinAction, JobCancel, JobResult, StepContext, StepFuture,
+    StepResult,
 };
 
 use crate::exec_builder::{execute, expression, job, literal, step, with};
@@ -13,7 +14,11 @@ use crate::exec_support::Scratch;
 
 struct Probe;
 
-impl StepAdapter for Probe {
+impl BuiltinAction for Probe {
+    fn id(&self) -> ActionId {
+        ActionId::SetupVelnor
+    }
+
     fn handles(&self, reference: &str) -> bool {
         reference == "actions/foo@v1"
     }
@@ -22,7 +27,7 @@ impl StepAdapter for Probe {
         async move {
             let name = ctx.inputs.get("name").cloned().unwrap_or_default();
             ctx.log(&format!("probe-saw name={name}"));
-            Ok(StepResult::Succeeded)
+            Ok((StepResult::Succeeded, None))
         }
         .boxed()
     }

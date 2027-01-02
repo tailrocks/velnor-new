@@ -18,7 +18,7 @@ use crate::cli::SourcesOpenArgs;
 use crate::error::CiError;
 use crate::escape::stderr_line;
 use crate::handoff::{
-    CARGO_TREES, JobKey, JobState, KEY_WAIT_MINUTES, PRIVATE_SOURCES_JOB, SEALED_FILE,
+    CARGO_TREES, JobKey, JobState, KEY_WAIT_MINUTES, POLICY_TREE, PRIVATE_SOURCES_JOB, SEALED_FILE,
     SIGNATURE_FILE, Target, copy_wait_left, poll_delay, producer_due, producer_ended,
     queued_poll_delay, signing_message,
 };
@@ -285,6 +285,12 @@ fn install(staging: &Path, entries: &[Entry]) -> Result<(), CiError> {
         if staged.is_dir() {
             replace_tree(&staged, &cargo.join(tree))?;
         }
+    }
+    let policy = staging.join(POLICY_TREE);
+    if policy.is_dir() {
+        let installed = cargo.join("velnor-policy-closure");
+        replace_tree(&policy, &installed)?;
+        super::reduced::relocate(&installed)?;
     }
     Ok(())
 }

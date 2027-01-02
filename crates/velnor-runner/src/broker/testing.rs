@@ -67,6 +67,65 @@ pub fn facts_json_of_job(job_json: &str) -> Result<String> {
     serde_json::to_string(&facts).context("serialize the trusted facts")
 }
 
+pub const TOOLS_INDEX_DIR: &str = super::tools_index::INDEX_DIR;
+
+#[must_use]
+pub fn derive_tools_key(store_key: &str, activation_digest: &str) -> String {
+    super::tools_index::derive_tools_key(store_key, activation_digest)
+}
+
+pub fn cache_owner_hash(server_url: &str, repository_id: u64) -> Result<String> {
+    let facts = serde_json::json!({
+        "repository_id": repository_id,
+        "repository": "tailrocks/velnor-new",
+        "server_url": server_url,
+        "default_branch": "main",
+        "sha": "0123456789abcdef0123456789abcdef01234567",
+        "run_id": 1,
+        "run_attempt": 1,
+        "event_name": "push",
+        "event": {"kind": "branch", "branch": "main"},
+    });
+    let parsed = TrustedFacts::parse(serde_json::to_vec(&facts)?.as_slice())?;
+    Ok(super::cache::owner_hash(&super::cache::CacheOwner::of(
+        &parsed,
+    )))
+}
+
+#[must_use]
+pub fn tools_identity(
+    mise_version: &str,
+    config: &str,
+    lock: Option<&str>,
+    rust_toolchain: Option<&str>,
+) -> (String, String) {
+    crate::native::test_tools_identity(mise_version, config, lock, rust_toolchain)
+}
+
+pub fn tools_index_bytes(
+    store_key: &str,
+    activation_digest: &str,
+    bin_dirs: &[String],
+    env_exports: &[(String, String)],
+    tool_versions: &[(String, String)],
+    mbx_cargo_shim_target: Option<&str>,
+) -> Result<(Vec<u8>, String)> {
+    let record = super::tools_index::Record {
+        store_key: store_key.to_owned(),
+        activation_digest: activation_digest.to_owned(),
+        bin_dirs: bin_dirs.to_vec(),
+        env_exports: env_exports.to_vec(),
+        tool_versions: tool_versions.to_vec(),
+        mbx_cargo_shim_target: mbx_cargo_shim_target.map(str::to_owned),
+    };
+    let bytes = record
+        .encode()
+        .context("the tools index entries exceed their limits")?;
+    let digest = super::tools_index::digest_hex(&bytes)
+        .context("the tools index digest could not be computed")?;
+    Ok((bytes, digest))
+}
+
 impl Drop for TestBroker {
     fn drop(&mut self) {
         drop(self.stop.take());

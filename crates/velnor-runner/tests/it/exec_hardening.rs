@@ -10,8 +10,8 @@ use futures_util::FutureExt;
 use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Value, json};
 use velnor_runner::exec::{
-    AdapterRegistry, JobCancel, JobResult, StepAdapter, StepContext, StepFuture, StepResult,
-    run_job,
+    ActionId, AdapterRegistry, BuiltinAction, JobCancel, JobResult, StepContext, StepFuture,
+    StepResult, run_job,
 };
 use velnor_runner::job_message::AgentJobRequestMessage;
 
@@ -322,7 +322,11 @@ async fn adapter_steps_honour_timeout_minutes() -> Result<()> {
 }
 struct Sleeper;
 
-impl StepAdapter for Sleeper {
+impl BuiltinAction for Sleeper {
+    fn id(&self) -> ActionId {
+        ActionId::SetupVelnor
+    }
+
     fn handles(&self, reference: &str) -> bool {
         reference == "actions/foo@v1"
     }
@@ -330,7 +334,7 @@ impl StepAdapter for Sleeper {
     fn run<'a>(&'a self, _ctx: &'a mut StepContext<'_>) -> StepFuture<'a> {
         async {
             tokio::time::sleep(Duration::from_secs(60)).await;
-            Ok(StepResult::Succeeded)
+            Ok((StepResult::Succeeded, None))
         }
         .boxed()
     }

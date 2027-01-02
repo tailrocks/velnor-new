@@ -47,6 +47,12 @@ fn inputs() -> MiseInputs {
         sha256: String::new(),
         install_args: String::new(),
         binary_only: None,
+        install: true,
+        paths: super::super::inputs::PathSwitches {
+            env: true,
+            export_path: true,
+            add_shims_to_path: true,
+        },
     }
 }
 

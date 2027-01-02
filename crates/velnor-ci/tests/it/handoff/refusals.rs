@@ -271,6 +271,6 @@ fn handoff_a_registry_src_entry_is_refused_before_anything_lands() -> TestResult
     refused(
         &f,
         signed_for_a(&bundle),
-        "the sealed bundle holds \"registry/src/idx/dep-1-1/lib.rs\", outside git/db/, registry/index/, registry/cache/ and assets/<index>/",
+        "the sealed bundle holds \"registry/src/idx/dep-1-1/lib.rs\", outside git/db/, registry/index/, registry/cache/, policy/ and assets/<index>/",
     )
 }

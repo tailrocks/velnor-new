@@ -7,10 +7,10 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-use super::git;
 use super::mise_committed::{AcceptedConfig, CONFIG, read_committed};
 use super::mise_mbx::{require_standard_wrappers, route};
 use super::mise_policy::require_supported_values;
+use crate::broker::odb;
 use crate::broker::{TrustedFacts, mirror_path};
 use crate::exec::{ExecError, StepContext};
 use crate::store::store_root;
@@ -127,7 +127,7 @@ fn setting_names(prefix: &str, settings: &toml::Table, names: &mut Vec<String>) 
     }
 }
 
-fn require_supported_keys(config: &toml::Table) -> Result<(), ExecError> {
+pub(super) fn require_supported_keys(config: &toml::Table) -> Result<(), ExecError> {
     if let Some(key) = config
         .keys()
         .find(|key| !TOP_LEVEL_KEYS.contains(&key.as_str()))
@@ -144,7 +144,7 @@ fn require_supported_keys(config: &toml::Table) -> Result<(), ExecError> {
     }
 }
 
-fn require_supported_directives(config: &toml::Table) -> Result<(), ExecError> {
+pub(super) fn require_supported_directives(config: &toml::Table) -> Result<(), ExecError> {
     for section in ["env", "vars"] {
         let tables: Vec<&toml::Table> = match config.get(section) {
             Some(toml::Value::Table(table)) => vec![table],
@@ -216,25 +216,22 @@ fn is_config_directory(relative: &str) -> bool {
     )
 }
 
-async fn committed_other_configs(
-    ctx: &mut StepContext<'_>,
+fn committed_other_configs(
     mirror: &Path,
     sha: &str,
     found: &mut BTreeSet<String>,
 ) -> Result<(), ExecError> {
-    let root = git::capture(ctx, Some(mirror), &["ls-tree", "-z", sha]).await?;
-    let below = git::capture(
-        ctx,
-        Some(mirror),
-        &["ls-tree", "-r", "-z", sha, "--", ".mise", "mise", ".config"],
-    )
-    .await?;
-    for record in root.split('\0').chain(below.split('\0')) {
-        if let Some((meta, path)) = record.split_once('\t') {
-            let symlink = meta.starts_with("120000");
-            if is_other_mise_config(path) || (symlink && is_config_directory(path)) {
-                found.insert(path.to_owned());
-            }
+    let entries = odb::tree_entries(mirror, sha)
+        .ok_or_else(|| invalid("mise policy: the trusted commit cannot be read from the mirror"))?;
+    for (path, mode) in entries {
+        let below =
+            path.starts_with(".mise/") || path.starts_with("mise/") || path.starts_with(".config/");
+        if path.contains('/') && (!below || mode == 0o040_000) {
+            continue;
+        }
+        let symlink = mode == 0o120_000;
+        if is_other_mise_config(&path) || (symlink && is_config_directory(&path)) {
+            found.insert(path);
         }
     }
     Ok(())
@@ -286,7 +283,7 @@ async fn require_no_other_config(
     let mirror =
         mirror_path(&store_root(), facts).map_err(|error| invalid(format!("{error:#}")))?;
     let mut found = BTreeSet::new();
-    committed_other_configs(ctx, &mirror, facts.sha.as_str(), &mut found).await?;
+    committed_other_configs(&mirror, facts.sha.as_str(), &mut found)?;
     work_tree_other_configs(ctx.workspace, &mut found).await?;
     match found.first() {
         Some(name) => Err(refuse(&format!("workspace config file '{name}'"))),
@@ -298,7 +295,7 @@ async fn resolve_locked_mise_config(
     ctx: &mut StepContext<'_>,
     facts: &TrustedFacts,
 ) -> Result<AcceptedConfig, ExecError> {
-    let accepted = read_committed(ctx, facts).await?;
+    let accepted = read_committed(facts)?;
     let config: toml::Table = accepted
         .config
         .parse()

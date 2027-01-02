@@ -10,8 +10,10 @@ use anyhow::{Context, Result, bail};
 
 use super::facts::TrustedFacts;
 use super::git::{Output, git, git_args, has_commit, line_per, output, require_held_lock, spool};
+use super::odb;
 use super::proto::Window;
 use super::walk::{Walk, walk};
+use damage::{Damage, reported};
 
 pub(super) fn tag_ref(facts: &TrustedFacts) -> Option<String> {
     let reference = facts.git_ref();
@@ -19,6 +21,8 @@ pub(super) fn tag_ref(facts: &TrustedFacts) -> Option<String> {
 }
 
 const MAX_ROUNDS: usize = 64;
+
+mod damage;
 
 async fn list_refs(mirror: &Path) -> Result<Output> {
     let args = git_args(
@@ -159,85 +163,34 @@ async fn verify(mirror: &Path, sha: &str, scope: &Scope) -> Result<Verified> {
     })
 }
 
-fn object_id(word: &str) -> Option<String> {
-    let word = word.trim_matches(|ch: char| !ch.is_ascii_alphanumeric());
-    let hex = word
-        .bytes()
-        .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'));
-    (matches!(word.len(), 40 | 64) && hex).then(|| word.to_owned())
+async fn loose_file(path: &Path) -> bool {
+    tokio::fs::symlink_metadata(path)
+        .await
+        .is_ok_and(|meta| meta.is_file())
 }
 
-enum Damage {
-    Loose(String),
-    Packed(String),
-}
-
-fn first_id(text: &str) -> Option<String> {
-    text.split_whitespace().next().and_then(object_id)
-}
-
-fn empty_file_id(path: &str) -> Option<String> {
-    let path = Path::new(path);
-    let name = path.file_name()?.to_str()?;
-    let fan_out = path.parent()?.file_name()?.to_str()?;
-    object_id(&format!("{fan_out}{name}"))
-}
-
-fn damage(line: &str) -> Option<Damage> {
-    let message = line
-        .strip_prefix("error: ")
-        .or_else(|| line.strip_prefix("fatal: "))?;
-    if let Some(rest) = message.strip_prefix("unable to unpack ") {
-        return rest
-            .ends_with(" header")
-            .then(|| first_id(rest))?
-            .map(Damage::Loose);
-    }
-    if let Some(rest) = message.strip_prefix("loose object ") {
-        return rest
-            .ends_with(" is corrupt")
-            .then(|| first_id(rest))?
-            .map(Damage::Loose);
-    }
-    if let Some(rest) = message.strip_prefix("hash mismatch ") {
-        return first_id(rest).map(Damage::Loose);
-    }
-    if let Some(rest) = message.strip_prefix("object file ") {
-        return empty_file_id(rest.strip_suffix(" is empty")?).map(Damage::Loose);
-    }
-    let rest = message.strip_prefix("packed object ")?;
-    let id = first_id(rest)?;
-    rest.split_once("(stored in ")?
-        .1
-        .strip_suffix(") is corrupt")?;
-    Some(Damage::Packed(id))
-}
-
-fn reported(report: &str) -> Vec<Damage> {
-    report.lines().filter_map(damage).collect()
+fn loose_path(mirror: &Path, id: &str) -> PathBuf {
+    mirror.join("objects").join(&id[..2]).join(&id[2..])
 }
 
 async fn confirmed_loose(mirror: &Path, found: &[Damage]) -> Result<Vec<(String, PathBuf)>> {
     let ids: BTreeSet<&str> = found
         .iter()
         .filter_map(|found| match found {
-            Damage::Loose(id) => Some(id.as_str()),
+            Damage::Loose(id) | Damage::Bad(id) => Some(id.as_str()),
             Damage::Packed(_) => None,
         })
         .collect();
     let mut files = Vec::new();
     for id in ids {
-        let path = mirror.join("objects").join(&id[..2]).join(&id[2..]);
-        let is_file = tokio::fs::symlink_metadata(&path)
-            .await
-            .is_ok_and(|meta| meta.is_file());
-        if !is_file {
+        let path = loose_path(mirror, id);
+        if !loose_file(&path).await {
             continue;
         }
         let alone = verify(mirror, id, &Scope::Walked(Walk::commit(id))).await?;
         let again = reported(&alone.stderr)
             .iter()
-            .any(|found| matches!(found, Damage::Loose(again) if again == id));
+            .any(|found| matches!(found, Damage::Loose(again) | Damage::Bad(again) if again == id));
         if again {
             files.push((id.to_owned(), path));
         }
@@ -296,10 +249,19 @@ pub(super) async fn quarantine_corrupt(
     for _ in 0..MAX_ROUNDS {
         let verified = verify(mirror, sha, &scope).await?;
         let found = reported(&verified.stderr);
-        packed.extend(found.iter().filter_map(|found| match found {
-            Damage::Packed(id) => Some(id.clone()),
-            Damage::Loose(_) => None,
-        }));
+        for damage in &found {
+            match damage {
+                Damage::Packed(id) => {
+                    packed.insert(id.clone());
+                }
+                Damage::Bad(id)
+                    if !loose_file(&loose_path(mirror, id)).await && odb::contains(mirror, id) =>
+                {
+                    packed.insert(id.clone());
+                }
+                Damage::Loose(_) | Damage::Bad(_) => {}
+            }
+        }
         if verified.succeeded && found.is_empty() {
             return Ok(Scanned {
                 scan,

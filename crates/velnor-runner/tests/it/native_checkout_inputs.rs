@@ -214,7 +214,7 @@ pub(crate) const MARKER_STEP: &str = r#""Steps": [
 fn an_unsupported_input_refuses_the_job_before_its_first_step() -> Result<()> {
     let rig = Rig::new()?;
     let job = rig.job_edit(
-        "checkout_unsupported_ref",
+        "checkout_unsupported_input",
         &rig.head,
         &rig.server_url(),
         &[("\"Steps\": [", MARKER_STEP)],
@@ -223,7 +223,9 @@ fn an_unsupported_input_refuses_the_job_before_its_first_step() -> Result<()> {
     let ran = finish(rig.start(&job, &scratch)?)?;
     assert_eq!(ran.code, Some(1), "{}\n{}", ran.stdout, ran.stderr);
     assert!(
-        ran.has_line("unsupported: actions/checkout input 'ref' is not supported by velnor-runner"),
+        ran.has_line(
+            "unsupported: actions/checkout input 'bogus' is not supported by velnor-runner"
+        ),
         "{}\n{}",
         ran.stdout,
         ran.stderr
@@ -281,7 +283,7 @@ fn an_input_that_is_empty_at_preflight_is_not_refused() -> Result<()> {
 fn an_input_name_is_checked_even_when_its_value_does_not_evaluate() -> Result<()> {
     let rig = Rig::new()?;
     let job = rig.job_edit(
-        "checkout_unsupported_ref",
+        "checkout_unsupported_input",
         &rig.head,
         &rig.server_url(),
         &[
@@ -293,7 +295,9 @@ fn an_input_name_is_checked_even_when_its_value_does_not_evaluate() -> Result<()
     let ran = finish(rig.start(&job, &scratch)?)?;
     assert_eq!(ran.code, Some(1), "{}\n{}", ran.stdout, ran.stderr);
     assert!(
-        ran.has_line("unsupported: actions/checkout input 'ref' is not supported by velnor-runner"),
+        ran.has_line(
+            "unsupported: actions/checkout input 'bogus' is not supported by velnor-runner"
+        ),
         "{}\n{}",
         ran.stdout,
         ran.stderr

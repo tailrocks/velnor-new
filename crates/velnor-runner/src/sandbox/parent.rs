@@ -282,6 +282,9 @@ async fn supervise(args: &SandboxArgs, delivery: Option<Delivery>) -> Result<Fin
     let layout = dirs::layout(args, read_only)?;
     let cgroup = Cgroup::create(layout.cgroup.clone(), args.max_jobs)?;
     let (jit, broker) = delivered.unzip();
+    if let Some(broker) = &broker {
+        broker.set_work_dir(layout.work_dir.clone());
+    }
     launch(args, &layout, &cgroup, jit, broker.as_ref()).await
 }
 

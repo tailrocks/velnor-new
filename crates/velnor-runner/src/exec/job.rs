@@ -3,18 +3,19 @@
 
 use std::collections::BTreeMap;
 
-use super::adapter::{AdapterRegistry, Stuck};
+use super::adapter::{AdapterCall, AdapterRegistry, Stuck, invoke_post, post_timeout};
 use super::cancel::Groups;
 use super::commands;
 use super::context::{JobContext, StepEntry};
-use super::contexts::set_output;
+use super::contexts::{github_token, set_output};
 use super::evaluate;
-use super::execute::Executed;
+use super::execute::{Executed, PendingPost};
 use super::issues::Issues;
 use super::mask::{self, Masker};
 use super::output::Output;
 use super::preflight::problems;
 use super::sink::LogSink;
+use super::step_context::ResultsScope;
 use super::step_info::{context_id, continue_on_error, skipped_name, step_environment, step_name};
 use super::{
     AnnotationLevel, ExecError, JobCancel, JobResult, JobRun, RunOptions, StepRecord, StepResult,
@@ -34,6 +35,7 @@ pub(super) struct Job<'a> {
     pub(super) message: &'a AgentJobRequestMessage,
     pub(super) cancel: JobCancel,
     pub(super) stuck: Stuck,
+    pub(super) pending_posts: Vec<PendingPost>,
     status: JobStatus,
 }
 
@@ -90,6 +92,7 @@ pub async fn run_job(
                     stuck: Stuck::new(),
                     groups: Groups::new(ctx.tracking()),
                     ctx,
+                    pending_posts: Vec::new(),
                     status: JobStatus::Success,
                 };
                 job.execute_all(&mut out, &mut run).await;
@@ -130,6 +133,7 @@ impl Job<'_> {
                 break;
             }
         }
+        self.run_posts(out).await;
         self.collect_outputs(out, run).await;
         self.collect_environment_url(out, run).await;
         self.groups.finish().await;
@@ -138,6 +142,45 @@ impl Job<'_> {
             JobStatus::Failure => JobResult::Failed,
             JobStatus::Cancelled => JobResult::Cancelled,
         };
+    }
+
+    async fn run_posts(&mut self, out: &mut Output<'_>) {
+        while let Some(pending) = self.pending_posts.pop() {
+            if self.stuck.is_set() {
+                break;
+            }
+            let Some(adapter) = self.adapters.by_id(pending.action) else {
+                continue;
+            };
+            out.enter(pending.number);
+            let call = AdapterCall {
+                reference: pending.reference,
+                inputs: pending.inputs,
+                env: pending.env,
+                job: self.ctx.facts(),
+                workspace: &self.options.workspace,
+                temp: &self.options.temp,
+                roots: self.ctx.roots(),
+                github_token: github_token(self.message),
+                cancel: None,
+                timeout: post_timeout(),
+                groups: &self.groups,
+                results: ResultsScope::from_message(self.message),
+                stuck: self.stuck.clone(),
+            };
+            let (result, outputs) = invoke_post(adapter, call, pending.state, out).await;
+            if result == StepResult::Failed && self.status == JobStatus::Success {
+                self.status = JobStatus::Failure;
+            }
+            if !outputs.is_empty()
+                && let Some(id) = pending.context_id
+            {
+                self.ctx.merge_step_outputs(&id, &outputs);
+            }
+        }
+        if self.cancel.is_cancelled() {
+            self.status = self.interrupted_status();
+        }
     }
 
     async fn abandon(&mut self, from: usize, out: &mut Output<'_>, run: &mut JobRun) {

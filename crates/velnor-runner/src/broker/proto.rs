@@ -6,7 +6,7 @@ use std::num::NonZeroU64;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use super::facts::{CommitId, TrustedFacts};
+use super::facts::TrustedFacts;
 
 pub(crate) const MAX_FRAME: usize = 64 * 1024;
 
@@ -89,11 +89,6 @@ pub(crate) enum Request {
         token: Option<Token>,
         all_refs: bool,
     },
-    VerifyPin {
-        token: Option<Token>,
-        pin: CommitId,
-        path: String,
-    },
     RepairMirror {
         token: Option<Token>,
         window: Window,
@@ -112,6 +107,32 @@ pub(crate) enum Request {
         scope: String,
         key: String,
         version: String,
+    },
+    BeginTool {
+        digest: String,
+        content: String,
+    },
+    SealTool {
+        digest: String,
+        bytes: u64,
+    },
+    AbortTool,
+    PublishSeed {
+        sha: String,
+        sparse: String,
+        path: String,
+        sparse_patterns: Vec<String>,
+        cone: bool,
+    },
+    PublishToolsIndex {
+        tools_key: String,
+        store_key: String,
+        activation_digest: String,
+        mise_version: String,
+        bin_dirs: Vec<String>,
+        env_exports: Vec<(String, String)>,
+        tool_versions: Vec<(String, String)>,
+        mbx_cargo_shim_target: Option<String>,
     },
 }
 

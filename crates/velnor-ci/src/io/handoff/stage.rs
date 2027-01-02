@@ -8,7 +8,7 @@ use std::path::Path;
 
 use crate::cli::SourcesStageArgs;
 use crate::error::CiError;
-use crate::handoff::CARGO_TREES;
+use crate::handoff::{CARGO_TREES, POLICY_TREE};
 
 pub(super) fn run(args: &SourcesStageArgs) -> Result<String, CiError> {
     let temp = super::runner_temp()?;
@@ -23,6 +23,11 @@ pub(super) fn run(args: &SourcesStageArgs) -> Result<String, CiError> {
         .mode(0o700)
         .create(parent)
         .map_err(|e| fail(&format!("create {}", parent.display()), e))?;
+    if args.empty && args.reduced_policy {
+        return Err(CiError::new(
+            "sources stage takes either --empty or --reduced-policy, not both",
+        ));
+    }
     if fs::symlink_metadata(&stage).is_ok() {
         return Err(CiError::new(format!(
             "{} exists; a stage is made once per job",
@@ -36,6 +41,10 @@ pub(super) fn run(args: &SourcesStageArgs) -> Result<String, CiError> {
         .and_then(|()| {
             if args.empty {
                 Ok(())
+            } else if args.reduced_policy {
+                let workspace = std::env::current_dir().map_err(io::Error::other)?;
+                super::reduced::build(&workspace, &partial.join(POLICY_TREE))
+                    .map_err(io::Error::other)
             } else {
                 copy_trees(&cargo, &partial)
             }

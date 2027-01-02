@@ -56,8 +56,12 @@ impl CacheOwner {
     }
 }
 
-pub(super) fn owner_hash(owner: &CacheOwner) -> String {
+pub(crate) fn owner_hash(owner: &CacheOwner) -> String {
     sha256_hex(&owner.0)
+}
+
+pub(crate) fn cache_owner_hash(facts: &TrustedFacts) -> String {
+    owner_hash(&CacheOwner::of(facts))
 }
 
 pub(super) fn scope_hash(owner: &CacheOwner, scope: &Scope) -> String {

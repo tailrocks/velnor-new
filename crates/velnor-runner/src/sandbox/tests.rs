@@ -307,6 +307,10 @@ fn derived_read_only_dirs_outside_the_cache_and_git_stores_are_refused() {
     for path in [
         "/var/lib/velnor/cache",
         "/var/lib/velnor/git",
+        "/var/lib/velnor/git-seeds",
+        "/var/lib/velnor/git-seeds/x",
+        "/var/lib/velnor/git-seeds/abcd/1234",
+        "/var/lib/velnor/git-seeds/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
         "/var/lib/velnor/cache/../tools/key",
         "/var/lib/velnor/tools/key",
         "/var/lib/velnor/bin",
@@ -321,9 +325,15 @@ fn derived_read_only_dirs_outside_the_cache_and_git_stores_are_refused() {
 
 #[test]
 fn derived_read_only_dirs_under_the_cache_and_git_stores_are_accepted() {
+    let owner = "a".repeat(64);
+    let seed = format!("/var/lib/velnor/git-seeds/{owner}");
+    let seed_child =
+        format!("/var/lib/velnor/git-seeds/{owner}/0123456789abcdef0123456789abcdef01234567/seed");
     for path in [
         "/var/lib/velnor/cache/v1/x",
         "/var/lib/velnor/git/github.com/o/n/1.git",
+        &seed,
+        &seed_child,
     ] {
         assert!(dirs::is_store_scope(Path::new(path)), "{path}");
     }

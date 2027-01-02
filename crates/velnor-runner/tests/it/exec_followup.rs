@@ -5,8 +5,8 @@ use anyhow::{Context, Result};
 use futures_util::FutureExt;
 use serde_json::{Value, json};
 use velnor_runner::exec::{
-    AdapterRegistry, AnnotationLevel, ExecError, JobCancel, JobResult, StepAdapter, StepContext,
-    StepFuture, StepResult,
+    ActionId, AdapterRegistry, AnnotationLevel, BuiltinAction, ExecError, JobCancel, JobResult,
+    StepContext, StepFuture, StepResult,
 };
 
 use crate::exec_builder::{execute, expression, job, literal, mapping, run, step, with};
@@ -20,7 +20,11 @@ fn repository(mut uses: Value, name: &str, kind: &str) -> Value {
 
 struct Failing;
 
-impl StepAdapter for Failing {
+impl BuiltinAction for Failing {
+    fn id(&self) -> ActionId {
+        ActionId::SetupVelnor
+    }
+
     fn handles(&self, reference: &str) -> bool {
         reference == "actions/foo@v1"
     }
@@ -42,7 +46,11 @@ struct Reporter {
     git_ref: Option<&'static str>,
 }
 
-impl StepAdapter for Reporter {
+impl BuiltinAction for Reporter {
+    fn id(&self) -> ActionId {
+        ActionId::SetupVelnor
+    }
+
     fn handles(&self, reference: &str) -> bool {
         reference == self.reference
     }
@@ -57,11 +65,14 @@ impl StepAdapter for Reporter {
             };
             let matches = seen("GITHUB_ACTION_REPOSITORY") == self.repository
                 && seen("GITHUB_ACTION_REF") == self.git_ref;
-            Ok(if matches {
-                StepResult::Succeeded
-            } else {
-                StepResult::Failed
-            })
+            Ok((
+                if matches {
+                    StepResult::Succeeded
+                } else {
+                    StepResult::Failed
+                },
+                None,
+            ))
         }
         .boxed()
     }

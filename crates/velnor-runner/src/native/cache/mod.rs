@@ -23,7 +23,8 @@ use anyhow::{Context, anyhow, bail};
 use crate::broker::cache::CacheOwner;
 use crate::broker::{Request, Response, StoreWriter};
 use crate::exec::{
-    DeclaredInputs, ExecError, JobCancel, StepAdapter, StepContext, StepFuture, StepResult,
+    ActionId, BuiltinAction, DeclaredInputs, ExecError, JobCancel, StepContext, StepFuture,
+    StepResult,
 };
 use crate::job_path::PathError;
 use crate::native::{Umask, escape};
@@ -351,24 +352,47 @@ async fn cache_step(
 pub(crate) struct CacheAdapter {
     store: Arc<StoreWriter>,
     umask: Umask,
+    kind: CacheKind,
+    id: ActionId,
 }
 
 impl CacheAdapter {
-    pub(crate) fn new(store: Arc<StoreWriter>, umask: Umask) -> Self {
-        Self { store, umask }
+    pub(crate) fn restore(store: Arc<StoreWriter>, umask: Umask) -> Self {
+        Self {
+            store,
+            umask,
+            kind: CacheKind::Restore,
+            id: ActionId::CacheRestore,
+        }
+    }
+
+    pub(crate) fn save(store: Arc<StoreWriter>, umask: Umask) -> Self {
+        Self {
+            store,
+            umask,
+            kind: CacheKind::Save,
+            id: ActionId::CacheSave,
+        }
     }
 }
 
-impl StepAdapter for CacheAdapter {
+impl BuiltinAction for CacheAdapter {
+    fn id(&self) -> ActionId {
+        self.id
+    }
+
     fn handles(&self, reference: &str) -> bool {
-        CacheKind::of(reference).is_some()
+        CacheKind::of(reference) == Some(self.kind)
     }
 
     fn problem(&self, reference: &str, inputs: &DeclaredInputs) -> Option<String> {
-        inputs::declared_problem(CacheKind::of(reference)?, reference, inputs)
+        inputs::declared_problem(self.kind, reference, inputs)
     }
 
     fn run<'a>(&'a self, ctx: &'a mut StepContext<'_>) -> StepFuture<'a> {
-        Box::pin(cache_step(&self.store, self.umask, ctx))
+        Box::pin(async move {
+            let result = cache_step(&self.store, self.umask, ctx).await?;
+            Ok((result, None))
+        })
     }
 }

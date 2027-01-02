@@ -5,7 +5,7 @@ use std::io::{self, IoSliceMut, PipeWriter};
 use std::mem::MaybeUninit;
 use std::os::fd::OwnedFd;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 
 use rustix::cmsg_space;
 use rustix::io::{FdFlags, fcntl_setfd};
@@ -40,10 +40,14 @@ pub(crate) enum RemoteError {
     Unexpected(&'static str),
 }
 
+const STALE_NONE: u8 = 0;
+const STALE_CACHE: u8 = 1;
+const STALE_TOOL: u8 = 2;
+
 struct Shared {
     facts: TrustedFacts,
     link: Mutex<UnixStream>,
-    stale: AtomicBool,
+    stale: AtomicU8,
 }
 
 #[derive(Clone)]
@@ -148,15 +152,17 @@ async fn exchange(
     reply
 }
 
-async fn abort(stream: &mut UnixStream) {
-    if let Ok(frame) = encode(&Request::AbortCache) {
+async fn abort(stream: &mut UnixStream, request: Request) {
+    if let Ok(frame) = encode(&request) {
         let _ = exchange(stream, &frame, false).await;
     }
 }
 
 async fn settle(shared: &Shared, stream: &mut UnixStream) {
-    if shared.stale.swap(false, Ordering::AcqRel) {
-        abort(stream).await;
+    match shared.stale.swap(STALE_NONE, Ordering::AcqRel) {
+        STALE_NONE => {}
+        STALE_TOOL => abort(stream, Request::AbortTool).await,
+        _ => abort(stream, Request::AbortCache).await,
     }
 }
 
@@ -168,7 +174,7 @@ impl BrokerClient {
                 shared: Arc::new(Shared {
                     facts: *facts,
                     link: Mutex::new(stream),
-                    stale: AtomicBool::new(false),
+                    stale: AtomicU8::new(STALE_NONE),
                 }),
             }),
             _ => Err(RemoteError::NoHello),
@@ -179,8 +185,8 @@ impl BrokerClient {
         &self.shared.facts
     }
 
-    pub(super) fn release_upload(&self) {
-        self.shared.stale.store(true, Ordering::Release);
+    fn mark_stale(&self, kind: u8) {
+        self.shared.stale.store(kind, Ordering::Release);
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
             let shared = self.shared.clone();
             runtime.spawn(async move {
@@ -190,10 +196,29 @@ impl BrokerClient {
         }
     }
 
+    pub(super) fn release_upload(&self) {
+        self.mark_stale(STALE_CACHE);
+    }
+
+    pub(super) fn release_tool_upload(&self) {
+        self.mark_stale(STALE_TOOL);
+    }
+
     pub(crate) async fn call(&self, request: Request) -> Result<Reply, RemoteError> {
         let frame = encode(&request)?;
-        let begins = matches!(request, Request::BeginCache { .. });
-        let seals = matches!(request, Request::SealCache { .. });
+        let begins = matches!(
+            request,
+            Request::BeginCache { .. } | Request::BeginTool { .. }
+        );
+        let seals = matches!(
+            request,
+            Request::SealCache { .. } | Request::SealTool { .. }
+        );
+        let abort_request = if matches!(request, Request::BeginTool { .. }) {
+            Request::AbortTool
+        } else {
+            Request::AbortCache
+        };
         let shared = self.shared.clone();
         let (mut answer, answered) = oneshot::channel();
         tokio::spawn(async move {
@@ -214,7 +239,7 @@ impl BrokerClient {
             let (received, received_rx) = oneshot::channel::<()>();
             let delivered = answer.send((reply, received)).is_ok();
             if holds_upload && !(delivered && received_rx.await.is_ok()) {
-                abort(&mut stream).await;
+                abort(&mut stream, abort_request).await;
             }
         });
         let (reply, received) = answered.await.map_err(|_| RemoteError::Closed)?;

@@ -7,14 +7,13 @@ use std::process::Command;
 
 use anyhow::{Context, Result};
 
-use sha2::{Digest, Sha256};
 use velnor_model::MisePlatform;
 
-use crate::mise_helpers::hex;
 use crate::mise_real::canonical;
 use crate::mise_world::{VERSION, World};
 
 pub(crate) struct Committed {
+    pub(crate) config: Vec<u8>,
     pub(crate) lock: Option<Vec<u8>>,
     pub(crate) toolchain: Option<Vec<u8>>,
 }
@@ -89,16 +88,18 @@ fn walk(root: &Path, mode: u32) -> Result<()> {
     Ok(())
 }
 
-fn field(context: &mut Sha256, bytes: &[u8]) {
-    context.update(u64::try_from(bytes.len()).unwrap_or(u64::MAX).to_be_bytes());
+fn field(context: &mut blake3::Hasher, bytes: &[u8]) {
+    context.update(&u64::try_from(bytes.len()).unwrap_or(u64::MAX).to_be_bytes());
     context.update(bytes);
 }
 
-fn optional(context: &mut Sha256, bytes: Option<&[u8]>) {
+fn optional(context: &mut blake3::Hasher, bytes: Option<&[u8]>) {
     match bytes {
-        None => context.update([0]),
+        None => {
+            context.update(&[0]);
+        }
         Some(bytes) => {
-            context.update([1]);
+            context.update(&[1]);
             field(context, bytes);
         }
     }
@@ -111,9 +112,9 @@ impl World {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let platform = MisePlatform::new(std::env::consts::OS, std::env::consts::ARCH).lock_key();
-        let mut context = Sha256::new();
+        let mut context = blake3::Hasher::new();
         for part in [
-            b"velnor-tools-v2".as_slice(),
+            b"velnor-tools-store-v1".as_slice(),
             platform.as_bytes(),
             VERSION.as_bytes(),
         ] {
@@ -121,7 +122,43 @@ impl World {
         }
         optional(&mut context, committed.lock.as_deref());
         optional(&mut context, committed.toolchain.as_deref());
-        hex(&context.finalize())[..16].to_owned()
+        context.finalize().to_hex().to_string()
+    }
+
+    pub(crate) fn activation_digest(&self) -> String {
+        let committed = self
+            .committed
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let text = String::from_utf8_lossy(&committed.config).replace("\r\n", "\n");
+        let body = text.trim_end_matches('\n');
+        let canonical = format!("{body}\n");
+        let mut context = blake3::Hasher::new();
+        field(&mut context, b"velnor-mise-activation-v1");
+        field(&mut context, canonical.as_bytes());
+        context.finalize().to_hex().to_string()
+    }
+
+    pub(crate) fn activation_key(&self) -> String {
+        velnor_runner::broker_testing::derive_tools_key(
+            &self.tools_key(),
+            &self.activation_digest(),
+        )
+    }
+
+    pub(crate) fn owner_hash(&self) -> String {
+        velnor_runner::broker_testing::cache_owner_hash(&self.server_url(), 1).unwrap_or_default()
+    }
+
+    pub(crate) fn index_parent(&self) -> PathBuf {
+        self.store
+            .join("tools")
+            .join(velnor_runner::broker_testing::TOOLS_INDEX_DIR)
+            .join(self.owner_hash())
+    }
+
+    pub(crate) fn index_dir(&self) -> PathBuf {
+        self.index_parent().join(self.activation_key())
     }
 
     pub(crate) fn tools_dir(&self) -> PathBuf {
@@ -236,8 +273,18 @@ impl World {
         if binary.is_dir() && !matches!(self.store_mode, StoreMode::Writable(Dir::Binary)) {
             chmod(&binary, 0o555)?;
         }
+        if self.index_dir().is_dir() {
+            for entry in std::fs::read_dir(self.index_dir())? {
+                chmod(&entry?.path(), 0o444)?;
+            }
+        }
         for directory in [
             self.tools_dir(),
+            self.index_dir(),
+            self.index_parent(),
+            self.index_parent()
+                .parent()
+                .map_or_default(Path::to_path_buf),
             self.store.join("tools/mise"),
             self.store.join("tools"),
             self.store.clone(),
@@ -259,6 +306,11 @@ impl World {
             self.store.clone(),
             tools.clone(),
             self.tools_dir(),
+            self.index_dir(),
+            self.index_parent(),
+            self.index_parent()
+                .parent()
+                .map_or_default(Path::to_path_buf),
             tools.join("mise"),
             self.binary_dir(),
         ] {
@@ -287,6 +339,28 @@ impl World {
         let mut declared: Vec<PathBuf> = [Dir::Data, Dir::Rustup, Dir::Cargo, Dir::Binary]
             .map(|dir| self.real(dir))
             .to_vec();
+        let index_root = self
+            .store
+            .join("tools")
+            .join(velnor_runner::broker_testing::TOOLS_INDEX_DIR);
+        let owners: Vec<PathBuf> = std::fs::read_dir(&index_root)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|directory| directory.is_dir())
+            .collect();
+        for index in owners
+            .iter()
+            .flat_map(|owner| std::fs::read_dir(owner).into_iter().flatten().flatten())
+            .map(|entry| entry.path())
+            .filter(|directory| directory.join(".velnor-tools-index.bin").is_file())
+        {
+            let relative = index
+                .strip_prefix(&self.store)
+                .map_or_else(|_| index.clone(), Path::to_path_buf);
+            declared.push(canonical(&self.store).join(relative));
+        }
         match self.store_mode {
             StoreMode::Real | StoreMode::Bits => return,
             StoreMode::Writable(dir) | StoreMode::Missing(dir) => {

@@ -7,8 +7,8 @@ use anyhow::{Context, Result};
 use futures_util::FutureExt;
 use serde_json::{Value, json};
 use velnor_runner::exec::{
-    AdapterRegistry, AnnotationLevel, JobCancel, JobResult, StepAdapter, StepContext, StepFuture,
-    StepResult,
+    ActionId, AdapterRegistry, AnnotationLevel, BuiltinAction, JobCancel, JobResult, StepContext,
+    StepFuture, StepResult,
 };
 
 use crate::exec_builder::{
@@ -141,7 +141,11 @@ async fn a_secret_split_by_the_read_bound_leaves_no_fragment() -> Result<()> {
 
 struct Reader;
 
-impl StepAdapter for Reader {
+impl BuiltinAction for Reader {
+    fn id(&self) -> ActionId {
+        ActionId::SetupVelnor
+    }
+
     fn handles(&self, reference: &str) -> bool {
         reference == "actions/foo@v1"
     }
@@ -152,11 +156,14 @@ impl StepAdapter for Reader {
                 && ctx.inputs.contains_key("EnableCrossOSArchive")
                 && ctx.inputs.get("TOKEN").map(String::as_str) == Some("abc")
                 && ctx.inputs.get("EnableCrossOSArchive").map(String::as_str) == Some("yes");
-            Ok(if found {
-                StepResult::Succeeded
-            } else {
-                StepResult::Failed
-            })
+            Ok((
+                if found {
+                    StepResult::Succeeded
+                } else {
+                    StepResult::Failed
+                },
+                None,
+            ))
         }
         .boxed()
     }

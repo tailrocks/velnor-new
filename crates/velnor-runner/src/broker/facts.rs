@@ -12,6 +12,8 @@ use crate::ref_name::qualified_ref;
 
 use super::location::{is_loopback, server_key};
 
+mod auth;
+
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum FactsError {
     #[error("trusted facts: {0}")]
@@ -331,22 +333,6 @@ impl TrustedFacts {
             "{}/{}.git",
             self.server_url.url().as_str().trim_end_matches('/'),
             self.repository.as_str()
-        )
-    }
-
-    pub(crate) fn may_write_stores(&self) -> bool {
-        matches!(
-            (self.event_name.as_str(), &self.event),
-            (
-                "push" | "schedule" | "workflow_dispatch" | "repository_dispatch" | "release",
-                TrustedEvent::Branch { .. } | TrustedEvent::Tag { .. },
-            ) | (
-                "pull_request",
-                TrustedEvent::PullRequest {
-                    head: PullRequestHead::SameRepository,
-                    ..
-                },
-            )
         )
     }
 

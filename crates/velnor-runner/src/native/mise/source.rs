@@ -10,7 +10,7 @@ use super::binary::nofollow::linked;
 use super::binary::{BINARY, expected_digest, locate_binary};
 use super::inputs::MiseInputs;
 use super::isolation::StoreEnv;
-use super::key::ToolsKey;
+use super::key::ToolsStoreKey;
 use super::readonly::require_read_only_store;
 use super::store::{JobStore, shims_dir};
 use super::tools::{Tools, open_tools};
@@ -25,20 +25,20 @@ pub(super) struct Homes {
     cargo: PathBuf,
 }
 
-fn data_dir(tools: &Path, key: &ToolsKey) -> PathBuf {
+fn data_dir(tools: &Path, key: &ToolsStoreKey) -> PathBuf {
     tools.join(key.as_str()).join("data")
 }
 
-fn cargo_home(tools: &Path, key: &ToolsKey) -> PathBuf {
+fn cargo_home(tools: &Path, key: &ToolsStoreKey) -> PathBuf {
     tools.join(key.as_str()).join("cargo")
 }
 
-fn rustup_home(tools: &Path, key: &ToolsKey) -> PathBuf {
+fn rustup_home(tools: &Path, key: &ToolsStoreKey) -> PathBuf {
     tools.join(key.as_str()).join("rustup")
 }
 
 impl Homes {
-    fn host(tools: &Path, key: &ToolsKey) -> Self {
+    fn host(tools: &Path, key: &ToolsStoreKey) -> Self {
         Self {
             data: data_dir(tools, key),
             rustup: rustup_home(tools, key),
@@ -136,7 +136,7 @@ impl ToolsSource {
     }
 }
 
-fn host_ready(tools: Option<&Tools>, key: &ToolsKey) -> Result<bool, ExecError> {
+fn host_ready(tools: Option<&Tools>, key: &ToolsStoreKey) -> Result<bool, ExecError> {
     let Some(tools) = tools else {
         return Ok(false);
     };
@@ -194,7 +194,7 @@ pub(super) async fn job_home() -> Result<PathBuf, ExecError> {
 
 async fn host_binary(
     opened: Option<&Tools>,
-    key: &ToolsKey,
+    key: &ToolsStoreKey,
     inputs: &MiseInputs,
     expected: &str,
 ) -> Result<Option<PathBuf>, ExecError> {
@@ -209,7 +209,7 @@ async fn host_binary(
 pub(super) async fn select(
     temp: &PinnedTemp,
     tools_root: &Path,
-    key: &ToolsKey,
+    key: &ToolsStoreKey,
     inputs: &MiseInputs,
 ) -> Result<ToolsSource, ExecError> {
     let opened = open_tools(tools_root)?;

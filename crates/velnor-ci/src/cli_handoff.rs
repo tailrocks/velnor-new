@@ -24,6 +24,11 @@ pub struct SourcesStageArgs {
         help = "Create an empty stage without copying restored Cargo trees"
     )]
     pub empty: bool,
+    #[arg(
+        long,
+        help = "Build a reduced policy closure (manifests, Cargo.lock, licenses and minimal target stubs) of the checked-out workspace into policy/"
+    )]
+    pub reduced_policy: bool,
 }
 
 #[derive(Debug, Args)]

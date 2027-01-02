@@ -142,7 +142,6 @@ struct Leader {
 
 pub(super) struct Output {
     pub(super) succeeded: bool,
-    pub(super) code: Option<i32>,
     pub(super) stdout: String,
     pub(super) stderr: String,
 }
@@ -241,7 +240,6 @@ impl Leader {
         read.context("read git stderr")?;
         Ok(Output {
             succeeded: code == Some(0),
-            code,
             stdout: String::from_utf8_lossy(&out).into_owned(),
             stderr: String::from_utf8_lossy(&err).trim().to_owned(),
         })

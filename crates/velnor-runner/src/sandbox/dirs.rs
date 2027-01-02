@@ -59,12 +59,32 @@ pub(super) fn provisioned(path: &Path) -> Result<()> {
     Ok(())
 }
 
+fn is_owner_hash(name: &std::ffi::OsStr) -> bool {
+    name.to_str().is_some_and(|text| {
+        text.len() == 64
+            && text
+                .bytes()
+                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+    })
+}
+
+fn is_seed_scope(path: &Path) -> bool {
+    path.strip_prefix(Path::new(STORE_ROOT).join("git-seeds"))
+        .ok()
+        .and_then(|rest| rest.components().next())
+        .is_some_and(|part| match part {
+            std::path::Component::Normal(name) => is_owner_hash(name),
+            _ => false,
+        })
+}
+
 pub(super) fn is_store_scope(path: &Path) -> bool {
     normalized(path)
-        && STORE_SCOPES.iter().any(|scope| {
-            path.strip_prefix(Path::new(STORE_ROOT).join(scope))
-                .is_ok_and(|rest| rest.components().next().is_some())
-        })
+        && (is_seed_scope(path)
+            || STORE_SCOPES.iter().any(|scope| {
+                path.strip_prefix(Path::new(STORE_ROOT).join(scope))
+                    .is_ok_and(|rest| rest.components().next().is_some())
+            }))
 }
 
 pub(super) fn layout(args: &SandboxArgs, read_only: Vec<PathBuf>) -> Result<Layout> {

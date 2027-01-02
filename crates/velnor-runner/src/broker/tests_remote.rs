@@ -24,7 +24,9 @@ use super::{
 
 mod abandon;
 mod oversize;
+mod publish;
 mod readable;
+mod seed;
 mod upstream;
 
 pub(super) type Server = JoinHandle<std::io::Result<()>>;

@@ -7,7 +7,8 @@ use anyhow::{Context, Result};
 use futures_util::FutureExt;
 use serde_json::{Value, json};
 use velnor_runner::exec::{
-    AdapterRegistry, Inputs, JobCancel, JobResult, StepAdapter, StepContext, StepFuture, StepResult,
+    ActionId, AdapterRegistry, BuiltinAction, Inputs, JobCancel, JobResult, StepContext,
+    StepFuture, StepResult,
 };
 
 use crate::exec_builder::{
@@ -95,7 +96,11 @@ async fn a_step_environment_that_fails_to_evaluate_fails_the_step_despite_contin
 
 struct Writes;
 
-impl StepAdapter for Writes {
+impl BuiltinAction for Writes {
+    fn id(&self) -> ActionId {
+        ActionId::SetupVelnor
+    }
+
     fn handles(&self, reference: &str) -> bool {
         reference == "actions/writes@v1"
     }
@@ -169,13 +174,17 @@ async fn the_step_timeout_counts_the_time_spent_before_the_process_starts() -> R
 
 struct Instant;
 
-impl StepAdapter for Instant {
+impl BuiltinAction for Instant {
+    fn id(&self) -> ActionId {
+        ActionId::SetupVelnor
+    }
+
     fn handles(&self, reference: &str) -> bool {
         reference == "actions/instant@v1"
     }
 
     fn run<'a>(&'a self, _ctx: &'a mut StepContext<'_>) -> StepFuture<'a> {
-        async move { Ok(StepResult::Succeeded) }.boxed()
+        async move { Ok((StepResult::Succeeded, None)) }.boxed()
     }
 }
 

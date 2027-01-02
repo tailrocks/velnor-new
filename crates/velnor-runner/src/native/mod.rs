@@ -5,7 +5,6 @@ mod artifact;
 mod cache;
 mod checkout;
 mod checkout_pin;
-mod composite;
 mod depth;
 mod git;
 mod mise;
@@ -16,8 +15,12 @@ mod mise_lock_urls;
 mod mise_mbx;
 mod mise_policy;
 mod mise_registry;
+mod setup_velnor;
 mod umask;
 
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) use mise::identity::test_tools_identity;
+pub(crate) use mise::identity::trusted_tools_identity;
 pub(crate) use mise_exec::{MiseExecArgs, run as run_mise_exec};
 pub(crate) use umask::Umask;
 
@@ -74,8 +77,10 @@ pub(crate) fn registry(store: StoreWriter, umask: Umask) -> AdapterRegistry {
         store: store.clone(),
         lease: std::sync::Mutex::default(),
     }));
-    registry.register(Box::new(cache::CacheAdapter::new(store, umask)));
-    registry.register(Box::new(artifact::ArtifactAdapter));
+    registry.register(Box::new(cache::CacheAdapter::restore(store.clone(), umask)));
+    registry.register(Box::new(cache::CacheAdapter::save(store, umask)));
+    registry.register(Box::new(artifact::ArtifactAdapter::upload()));
+    registry.register(Box::new(artifact::ArtifactAdapter::download()));
     registry
 }
 

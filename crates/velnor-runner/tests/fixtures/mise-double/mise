@@ -107,4 +107,8 @@ case "$1" in
         ;;
     esac
     ;;
+  ls)
+    json=$(conf LS_JSON)
+    [ -z "$json" ] || printf '%s\n' "$json"
+    ;;
 esac

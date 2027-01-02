@@ -13,13 +13,16 @@ mod live;
 mod location;
 mod mirror;
 mod mismatch;
+pub(crate) mod odb;
 pub(crate) mod proto;
 mod publish;
 mod purge_seam;
 mod readable;
 mod remote;
 mod repair;
+mod requests;
 pub(crate) mod safe_fs;
+pub(crate) mod seed;
 mod serve;
 #[cfg(feature = "test-support")]
 pub mod testing;
@@ -59,8 +62,10 @@ mod tests_serve;
 mod tests_swap;
 #[cfg(test)]
 mod tests_upload;
+mod tool;
+pub(crate) mod tools_index;
+mod tools_index_publish;
 mod transfer;
-mod trusted;
 mod upload;
 mod walk;
 mod writer;
@@ -112,7 +117,7 @@ impl From<Response> for Reply {
     }
 }
 
-fn mirrored(result: anyhow::Result<Response>) -> Reply {
+pub(super) fn mirrored(result: anyhow::Result<Response>) -> Reply {
     result
         .unwrap_or_else(|error| Response::Failed {
             message: format!("{error:#}"),
@@ -120,11 +125,16 @@ fn mirrored(result: anyhow::Result<Response>) -> Reply {
         .into()
 }
 
-fn failed(message: &str) -> Reply {
+pub(super) fn failed(message: &str) -> Reply {
     Response::Failed {
         message: message.to_owned(),
     }
     .into()
+}
+
+pub(crate) enum UploadSlot {
+    Cache(Session),
+    Tool(tool::ToolSession),
 }
 
 pub(crate) struct Broker {
@@ -134,6 +144,7 @@ pub(crate) struct Broker {
     fetch_cap: Duration,
     mirror_limits: mirror::Limits,
     leased: std::sync::Mutex<Option<Lease>>,
+    work_dir: std::sync::Mutex<Option<PathBuf>>,
 }
 
 impl Broker {
@@ -145,7 +156,22 @@ impl Broker {
             fetch_cap: FETCH_CAP,
             mirror_limits: mirror::Limits::default(),
             leased: std::sync::Mutex::new(None),
+            work_dir: std::sync::Mutex::new(None),
         }
+    }
+
+    pub(crate) fn set_work_dir(&self, path: PathBuf) {
+        *self
+            .work_dir
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(path);
+    }
+
+    fn work_dir(&self) -> Option<PathBuf> {
+        self.work_dir
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     #[cfg(test)]
@@ -195,7 +221,7 @@ impl Broker {
         key: &str,
         version: &str,
     ) -> Result<CacheUpload<'_>, Response> {
-        let mut slot = None;
+        let mut slot: Option<UploadSlot> = None;
         let request = Request::BeginCache {
             key: key.to_owned(),
             version: version.to_owned(),
@@ -254,75 +280,96 @@ impl Broker {
         }))
     }
 
-    pub(crate) async fn handle(&self, slot: &mut Option<Session>, request: Request) -> Reply {
+    pub(crate) async fn handle(&self, slot: &mut Option<UploadSlot>, request: Request) -> Reply {
         match request {
             Request::FetchMirror { token, all_refs } => {
                 self.fetch_mirror(token.as_ref().map(Token::expose), all_refs)
                     .await
             }
-            Request::VerifyPin { token, pin, path } => {
-                let token = token.as_ref().map(Token::expose);
-                mirrored(
-                    mirror::verify_pin(
-                        &self.layout.root,
-                        &self.facts,
-                        token,
-                        &pin,
-                        &path,
-                        self.fetch_cap,
-                    )
-                    .await
-                    .map(|notices| Response::Done { notices }),
-                )
-            }
             Request::RepairMirror {
                 token,
                 window,
-                failed,
+                failed: step,
                 all_refs,
             } => {
-                self.repair_mirror(token.as_ref().map(Token::expose), window, failed, all_refs)
+                self.repair_mirror(token.as_ref().map(Token::expose), window, step, all_refs)
                     .await
             }
             Request::BeginCache { key, version } => {
-                if slot.is_some() {
-                    return failed("a cache upload is already open on this connection");
-                }
-                match upload::begin(&self.layout, &self.facts, key, version) {
-                    Ok((session, pipe)) => {
-                        *slot = Some(session);
-                        Reply {
-                            response: Response::Ready,
-                            pipe: Some(pipe),
-                        }
-                    }
-                    Err(response) => response.into(),
-                }
+                requests::begin_cache_upload(&self.layout, &self.facts, slot, key, version)
             }
-            Request::SealCache { bytes } => match slot.take() {
-                Some(session) => session.seal(bytes).await.into(),
-                None => failed("no cache upload is open on this connection"),
-            },
+            Request::SealCache { bytes } => requests::seal_cache_upload(slot, bytes).await,
             Request::TouchCache {
                 scope,
                 key,
                 version,
-            } => mirrored(
-                access::touch(&self.layout, &self.facts, &scope, &key, &version).map(|()| {
-                    Response::Done {
-                        notices: Vec::new(),
-                    }
-                }),
-            ),
-            Request::AbortCache => match slot.take() {
-                Some(session) => session.abort().await.into(),
-                None => Response::Done {
-                    notices: Vec::new(),
-                }
-                .into(),
-            },
+            } => requests::touch_cache(&self.layout, &self.facts, &scope, &key, &version),
+            Request::AbortCache => requests::abort_cache_upload(slot).await,
+            Request::BeginTool { digest, content } => {
+                requests::begin_tool_upload(&self.layout, &self.facts, slot, digest, content)
+            }
+            Request::SealTool { digest: _, bytes } => requests::seal_tool_upload(slot, bytes).await,
+            Request::AbortTool => requests::abort_tool_upload(slot).await,
+            Request::PublishToolsIndex {
+                tools_key,
+                store_key,
+                activation_digest,
+                mise_version,
+                bin_dirs,
+                env_exports,
+                tool_versions,
+                mbx_cargo_shim_target,
+            } => {
+                let record = tools_index::Record {
+                    store_key,
+                    activation_digest,
+                    bin_dirs,
+                    env_exports,
+                    tool_versions,
+                    mbx_cargo_shim_target,
+                };
+                tools_index_publish::publish(
+                    &self.layout,
+                    &self.facts,
+                    &mise_version,
+                    tools_key,
+                    record,
+                )
+                .await
+                .into()
+            }
+            Request::PublishSeed {
+                sha,
+                sparse,
+                path,
+                sparse_patterns,
+                cone,
+            } => seed_reply(self, sha, sparse, path, sparse_patterns, cone).await,
         }
     }
+}
+
+async fn seed_reply(
+    broker: &Broker,
+    sha: String,
+    sparse: String,
+    path: String,
+    sparse_patterns: Vec<String>,
+    cone: bool,
+) -> Reply {
+    requests::publish_seed(
+        &broker.layout,
+        &broker.facts,
+        broker.work_dir(),
+        sha,
+        sparse,
+        path,
+        requests::SeedSparse {
+            patterns: sparse_patterns,
+            cone,
+        },
+    )
+    .await
 }
 
 impl Drop for Broker {

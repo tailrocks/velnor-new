@@ -10,7 +10,7 @@ use sha2::{Digest, Sha256};
 use tar::{Archive, Builder, EntryType, HeaderMode};
 
 use crate::error::CiError;
-use crate::handoff::{CARGO_TREES, EntryKind, Target, classify};
+use crate::handoff::{CARGO_TREES, EntryKind, POLICY_TREE, Target, classify};
 use crate::io::release_assets::hex;
 
 const MAX_BYTES: u64 = crate::handoff::MAX_COPY_BYTES;
@@ -105,7 +105,7 @@ fn add_stage(builder: &mut Builder<File>, stage: &Path) -> Result<(), CiError> {
             )));
         }
     }
-    for tree in CARGO_TREES {
+    for tree in CARGO_TREES.into_iter().chain([POLICY_TREE]) {
         let directory = stage.join(tree);
         match fs::symlink_metadata(&directory) {
             Ok(meta) if meta.is_dir() => add_tree(builder, &directory, tree)?,
@@ -164,7 +164,7 @@ fn add_tree(builder: &mut Builder<File>, directory: &Path, name: &str) -> Result
 
 pub(super) fn staged_path(staging: &Path, target: &Target, assets: &[&str]) -> PathBuf {
     match target {
-        Target::Cargo(parts) => parts
+        Target::Cargo(parts) | Target::Policy(parts) => parts
             .iter()
             .fold(staging.to_path_buf(), |path, part| path.join(part)),
         Target::Asset(index) => staging

@@ -11,9 +11,7 @@ use anyhow::{Context, Result};
 use crate::exec_support::{Ran, Scratch};
 use crate::mise_store::{Committed, StoreMode};
 
-pub(crate) use crate::mise_helpers::{
-    git, job_fixture, manifest, pinned_mise_action, real_action, sha256_hex,
-};
+pub(crate) use crate::mise_helpers::{git, job_fixture, manifest, pinned_mise_action, sha256_hex};
 
 pub(crate) const DEFAULT_SERVER: &str = "file:///velnor-test";
 pub(crate) const VERSION: &str = "2026.11.10";
@@ -48,6 +46,7 @@ impl World {
             temp,
             store_mode: StoreMode::Sealed,
             committed: Mutex::new(Committed {
+                config: CONFIG.as_bytes().to_vec(),
                 lock: Some(LOCK.as_bytes().to_vec()),
                 toolchain: None,
             }),
@@ -113,16 +112,6 @@ impl World {
         self.root.join("up/tailrocks/velnor-new.git")
     }
 
-    pub(crate) fn upstream_as(&self, repository: &str) -> Result<()> {
-        let link = self.root.join("up").join(format!("{repository}.git"));
-        if link.exists() {
-            return Ok(());
-        }
-        let parent = link.parent().context("the upstream link has a parent")?;
-        std::fs::create_dir_all(parent).context("create the upstream link directory")?;
-        std::os::unix::fs::symlink(self.upstream(), &link).context("link the upstream")
-    }
-
     pub(crate) fn binary_dir(&self) -> PathBuf {
         self.store.join("tools/mise").join(VERSION)
     }
@@ -165,10 +154,14 @@ impl World {
         git(&workspace, &["init", "--quiet"])?;
         std::fs::write(workspace.join("mise.toml"), config).context("write mise.toml")?;
         std::fs::write(workspace.join("mise.lock"), lock).context("write mise.lock")?;
-        self.committed
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .lock = commit_lock.then(|| lock.to_vec());
+        {
+            let mut committed = self
+                .committed
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            committed.config = config.to_vec();
+            committed.lock = commit_lock.then(|| lock.to_vec());
+        }
         let tracked: &[&str] = if commit_lock {
             &["mise.toml", "mise.lock"]
         } else {
@@ -177,31 +170,6 @@ impl World {
         git(&workspace, &[&["add"], tracked].concat())?;
         git(&workspace, &["commit", "--quiet", "--message", "tools"])?;
         Ok(())
-    }
-
-    pub(crate) fn publish_action(&self, action: &str) -> Result<String> {
-        self.unseal_store()?;
-        let source = self.root.join("action-source");
-        let directory = source.join("actions/setup-velnor");
-        std::fs::create_dir_all(&directory).context("create the action source")?;
-        std::fs::write(directory.join("action.yml"), action).context("write action.yml")?;
-        git(&source, &["init", "--quiet", "-b", "main"])?;
-        git(&source, &["add", "."])?;
-        git(&source, &["commit", "--quiet", "--message", "action"])?;
-        let upstream = self.upstream();
-        std::fs::create_dir_all(&upstream).context("create the upstream")?;
-        git(&upstream, &["init", "--quiet", "--bare"])?;
-        git(
-            &source,
-            &["push", "--quiet", &upstream.to_string_lossy(), "main"],
-        )?;
-        let mirror = self.mirror();
-        std::fs::create_dir_all(mirror.with_file_name("")).context("create the mirror parent")?;
-        git(
-            &source,
-            &["clone", "--quiet", "--bare", ".", &mirror.to_string_lossy()],
-        )?;
-        git(&source, &["rev-parse", "HEAD"])
     }
 
     pub(crate) fn fake_git_marker(&self) -> PathBuf {

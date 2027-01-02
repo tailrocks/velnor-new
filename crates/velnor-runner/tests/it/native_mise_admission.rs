@@ -6,9 +6,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, ensure};
 
 use crate::exec_support::Ran;
-use crate::mise_world::{
-    SHA_PLACEHOLDER, VERSION, World, job_fixture, pinned_mise_action, real_action,
-};
+use crate::mise_world::{VERSION, World, job_fixture, pinned_mise_action};
 
 pub(crate) fn assert_refused(ran: &Ran, expected: &str) {
     assert!(ran.has_line(expected), "{expected}\n{}", ran.stdout);
@@ -121,31 +119,6 @@ fn mise_action_leaves_a_computed_input_to_its_step() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn setup_velnor_is_refused_before_any_step_runs() -> Result<()> {
-    let world = World::new()?;
-    let sha = world.publish_action(&real_action()?)?;
-    let fixture = job_fixture("setup_velnor_real_action");
-    let moved = world.with_text(&fixture, &[(SHA_PLACEHOLDER, "main")])?;
-    refused_before_any_step(
-        &world,
-        &moved,
-        "unsupported: setup-velnor reference 'main' is not a 40 digit commit sha",
-    )?;
-    let fork = world.with_text(
-        &fixture,
-        &[
-            (SHA_PLACEHOLDER, &sha),
-            ("\"s\": \"tailrocks/velnor-new\"", "\"s\": \"someone/fork\""),
-        ],
-    )?;
-    refused_before_any_step(
-        &world,
-        &fork,
-        "unsupported: setup-velnor is only supported in tailrocks/velnor-new, not someone/fork",
-    )
-}
-
 fn without_facts() -> Result<World> {
     let world = World::new()?;
     world.install_mise()?;
@@ -161,18 +134,4 @@ fn mise_action_without_trusted_facts_is_refused_before_any_step_runs() -> Result
         &job_fixture("mise_action_ok"),
         "unsupported: trusted facts: github context is missing",
     )
-}
-
-#[test]
-fn setup_velnor_without_trusted_facts_is_refused_before_any_step_runs() -> Result<()> {
-    let world = without_facts()?;
-    let sha = world.publish_action(&real_action()?)?;
-    let job = world.with_text(
-        &job_fixture("setup_velnor_real_action"),
-        &[
-            (SHA_PLACEHOLDER, &sha),
-            ("\"k\": \"repository_id\"", "\"k\": \"renamed_id\""),
-        ],
-    )?;
-    refused_before_any_step(&world, &job, "repository_id")
 }

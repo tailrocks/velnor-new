@@ -318,13 +318,15 @@ fn concurrent_jobs_serialize_on_mirror_lock() -> Result<()> {
 }
 
 #[test]
-fn checkout_rejects_ref_input_with_unsupported_message() -> Result<()> {
+fn checkout_rejects_an_unsupported_input_with_message() -> Result<()> {
     let rig = Rig::new()?;
     let scratch = Scratch::new()?;
-    let ran = rig.run("checkout_unsupported_ref", &rig.head, &scratch)?;
+    let ran = rig.run("checkout_unsupported_input", &rig.head, &scratch)?;
     assert_eq!(ran.code, Some(1));
     assert!(
-        ran.has_line("unsupported: actions/checkout input 'ref' is not supported by velnor-runner"),
+        ran.has_line(
+            "unsupported: actions/checkout input 'bogus' is not supported by velnor-runner"
+        ),
         "{}\n{}",
         ran.stdout,
         ran.stderr

@@ -14,7 +14,7 @@ const TOOLCHAIN: &[u8] = b"[toolchain]\nchannel = \"1.100.0\"\n";
 fn ready_line(world: &World) -> String {
     format!(
         "velnor: tools {} ready (installed nothing)",
-        world.tools_key()
+        world.activation_key()
     )
 }
 

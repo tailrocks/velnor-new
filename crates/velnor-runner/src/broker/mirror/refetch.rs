@@ -12,8 +12,7 @@ use crate::broker::facts::TrustedFacts;
 use crate::broker::git::{git, git_args, has_tree, update};
 use crate::broker::proto::Window;
 use crate::broker::repair::{Scanned, patch_packed, quarantine_corrupt, refs, tag_ref};
-use crate::broker::transfer::{Transfer, fetch_trusted, fetch_wanted};
-use crate::broker::trusted::TrustedRef;
+use crate::broker::transfer::{Transfer, fetch_wanted};
 
 const STAGE: &str = "refetch.velnor";
 const MAX_PATCHED: usize = 32;
@@ -106,7 +105,6 @@ pub(in crate::broker) enum Refetch<'a> {
         packed: &'a [String],
         all_refs: bool,
     },
-    Pin(&'a TrustedRef),
 }
 
 async fn adopt(
@@ -136,12 +134,6 @@ async fn adopt(
             patch_packed(stage, mirror, packed).await?;
             adopt_packs(stage, mirror).await?;
             adopt_refs(stage, mirror, *all_refs).await
-        }
-        Refetch::Pin(trusted) => {
-            fetch_trusted(stage, clone_url, trusted, env, Transfer::Refetch)
-                .await
-                .map_err(hinted)?;
-            adopt_packs(stage, mirror).await
         }
     }
 }

@@ -260,6 +260,11 @@ impl JobContext {
         if !env.iter().any(|(name, _)| name == "CI") {
             set_pair(&mut env, "CI", "true");
         }
+        set_pair(
+            &mut env,
+            "GIT_CONFIG_PARAMETERS",
+            "'core.fsmonitor=false' 'gc.auto=0' 'maintenance.auto=false'",
+        );
         if !self.path_prepend.is_empty() {
             let base = env
                 .iter()
@@ -270,6 +275,18 @@ impl JobContext {
             set_pair(&mut env, "PATH", &entries.join(":"));
         }
         env
+    }
+
+    pub(super) fn merge_step_outputs(&mut self, id: &str, outputs: &[(String, String)]) {
+        if let Some((_, entry)) = self
+            .steps
+            .iter_mut()
+            .find(|(key, _)| ordinal_ignore_case_eq(key, id))
+        {
+            for (name, value) in outputs {
+                super::contexts::set_output(&mut entry.outputs, name, value);
+            }
+        }
     }
 
     pub(super) fn record_step(&mut self, id: &str, entry: StepEntry) {

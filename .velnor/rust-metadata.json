@@ -1321,6 +1321,11 @@
               "manifest": null
             },
             {
+              "name": "blake3",
+              "kind": "normal",
+              "manifest": null
+            },
+            {
               "name": "clap",
               "kind": "normal",
               "manifest": null,
@@ -1432,11 +1437,6 @@
               ]
             },
             {
-              "name": "serde-saphyr",
-              "kind": "normal",
-              "manifest": null
-            },
-            {
               "name": "serde_json",
               "kind": "normal",
               "manifest": null,
@@ -1446,6 +1446,16 @@
             },
             {
               "name": "serde_path_to_error",
+              "kind": "normal",
+              "manifest": null
+            },
+            {
+              "name": "sha1_smol",
+              "kind": "normal",
+              "manifest": null
+            },
+            {
+              "name": "sha2",
               "kind": "normal",
               "manifest": null
             },
@@ -1517,6 +1527,11 @@
               "manifest": "crates/velnor-cache-rules/Cargo.toml"
             },
             {
+              "name": "velnor-cow",
+              "kind": "normal",
+              "manifest": "crates/velnor-cow/Cargo.toml"
+            },
+            {
               "name": "velnor-model",
               "kind": "normal",
               "manifest": "crates/velnor-model/Cargo.toml"
@@ -1554,11 +1569,6 @@
             },
             {
               "name": "serde-saphyr",
-              "kind": "dev",
-              "manifest": null
-            },
-            {
-              "name": "sha2",
               "kind": "dev",
               "manifest": null
             },
@@ -2884,7 +2894,7 @@
     "crates/velnor-runner-host/Cargo.toml": "c320713ef0a01c9f92b23e9de9cff4c3d51ff71a871e120870bebcf68d3e404f",
     "crates/velnor-runner-image-manifest/Cargo.toml": "88138fa1bdeb8d4db2fbcf5f126cfb43aa182904d1e40ae8a09e848999d6da04",
     "crates/velnor-runner-qualification/Cargo.toml": "ec7d6d10f70bd284156c4f5849d6b3ca6c9fe90eb97f0ac93d79c9d9663ad731",
-    "crates/velnor-runner/Cargo.toml": "5138e19b87368841f94694c5c6be605c1570f096d363044432e038b58f2faab6",
+    "crates/velnor-runner/Cargo.toml": "9638843532dd4317b10c515075665c00d27f7d3c51d17d8b104264d6c3f73e00",
     "crates/velnor-rust/Cargo.toml": "c9be26a0cb2e638e019b6660a3a1204aea86063f479c1ea015724dd6957ba5d8",
     "crates/velnor-sys/Cargo.toml": "72ca6b6d4b2b29950838792b8abad03dbf62f657e0e36f48be5f6183d77b7caa",
     "crates/velnor-test-support/Cargo.toml": "49ec531d224c06872e3d7b89032ffbcf60a195949b2fd68154bc8338dbb8dabf",
